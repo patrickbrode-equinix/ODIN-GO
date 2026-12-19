@@ -72,7 +72,7 @@ type DraftFeedback = {
   created_at: string;
 };
 type VoteSummary = { approve: number; needs_changes: number; total: number };
-type ViewMode = "all" | "month" | "quarter" | "year";
+type ViewMode = "all" | "month" | "quarter" | "year" | "custom";
 
 function formatMonth(value: string) {
   const [year, month] = value.split("-").map(Number);
@@ -206,7 +206,9 @@ export default function ShiftplanDrafts() {
   // The month of the opened draft travels along to the other planning views.
   const setSharedPlanningMonth = usePlanningDateStore((state) => state.setMonth);
   useEffect(() => { if (activeDraft?.month) setSharedPlanningMonth(Number(activeDraft.month.slice(0, 4)), Number(activeDraft.month.slice(5))); }, [activeDraft?.month, setSharedPlanningMonth]);
-  const [viewMode, setViewMode] = useState<ViewMode>(initialParams.get("view") === "year" ? "year" : initialParams.get("view") === "quarter" ? "quarter" : initialParams.get("view") === "month" ? "month" : "all");
+  const [viewMode, setViewMode] = useState<ViewMode>(
+    (["year", "quarter", "month", "custom"] as const).find((mode) => initialParams.get("view") === mode) || "all"
+  );
   const [editingMeta, setEditingMeta] = useState(false);
   const [metaTitle, setMetaTitle] = useState("");
   const [metaDescription, setMetaDescription] = useState("");
@@ -470,7 +472,7 @@ export default function ShiftplanDrafts() {
               {availableYears.map((year) => <option key={year} value={year}>{year}</option>)}
             </select>
             <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter">
-              {([["all", "Alle"], ["month", "Monat"], ["quarter", "Quartal"], ["year", "Jahr"]] as [ViewMode, string][]).map(([mode, label]) => (
+              {([["all", "Alle"], ["month", "Monat"], ["quarter", "Quartal"], ["year", "Jahr"], ["custom", "Monatsauswahl"]] as [ViewMode, string][]).map(([mode, label]) => (
                 <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)}
                   className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${viewMode === mode ? "border-blue-400 bg-blue-500/20 text-blue-100" : "border-slate-600 bg-slate-950 text-muted-foreground hover:text-foreground"}`}>{label}</button>
               ))}

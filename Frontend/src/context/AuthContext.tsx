@@ -41,6 +41,7 @@ const ADMIN_PAGE_KEYS = new Set([
   "shiftplan_control",
   "user_management",
   "protokoll",
+  "operations_admin",
 ]);
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);

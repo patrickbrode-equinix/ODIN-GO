@@ -1,0 +1,202 @@
+/* ------------------------------------------------ */
+/* ODIN OPERATIONS – TV DISPLAY API                  */
+/* /api/operations/display/*                        */
+/* Read-only, token-authenticated (never the admin    */
+/* login). Returns one pre-filtered, pre-paginated    */
+/* payload per request so the TV never has to decide  */
+/* what it is allowed to see.                         */
+/* ------------------------------------------------ */
+
+import express from "express";
+import db from "../db.js";
+import { requireDisplayToken } from "../middleware/requireDisplayToken.js";
+import { getKpiOverview } from "../services/operationsKpi.js";
+import { getShiftOverview } from "../services/operationsShiftOverview.js";
+
+const router = express.Router();
+router.use(requireDisplayToken);
+
+async function getProfile(profileId) {
+  if (!profileId) return defaultProfile();
+  const { rows } = await db.query(`SELECT * FROM ops_display_profiles WHERE id = $1`, [profileId]);
+  return rows[0] ? camelizeRow(rows[0]) : defaultProfile();
+}
+
+function defaultProfile() {
+  return {
+    slideConfig: [],
+    refreshIntervalSeconds: 60,
+    maxEntriesPerSlide: 4,
+    maxKpisPerSlide: 6,
+    maxNamesPerSlide: 8,
+    nameDisplayMode: "first_last_initial",
+    showClock: true,
+    showLastUpdated: true,
+    showCompletedEntries: false,
+    showHistoricalInfo: false,
+    emptySlideBehavior: "skip",
+    statusBarConfig: {},
+  };
+}
+
+/** Split a list into fixed-size pages so a slide never has to shrink its font to fit more content. */
+function paginate(items, pageSize) {
+  if (!items.length) return [[]];
+  const pages = [];
+  for (let i = 0; i < items.length; i += pageSize) pages.push(items.slice(i, i + pageSize));
+  return pages;
+}
+
+router.get("/config", async (req, res) => {
+  const profile = await getProfile(req.display.profileId);
+  res.json({ ok: true, display: { id: req.display.id, name: req.display.name, location: req.display.location }, profile });
+});
+
+router.get("/data", async (req, res) => {
+  try {
+    const profile = await getProfile(req.display.profileId);
+    const pageSize = profile.maxEntriesPerSlide || 4;
+    const namePageSize = profile.maxNamesPerSlide || 8;
+
+    const [kpisRaw, handovers, escalations, ideas, weeklyActions, shiftOverview] = await Promise.all([
+      getKpiOverview({ surface: "tv" }),
+      fetchHandoversForTv(profile.showCompletedEntries),
+      fetchEscalationsForTv(),
+      fetchIdeasForTv(),
+      fetchWeeklyActionsForTv(profile.showCompletedEntries),
+      getShiftOverview(),
+    ]);
+    const kpis = kpisRaw.map(sanitizeKpiForTv);
+
+    const shiftEntries = [...shiftOverview.active, ...shiftOverview.upcoming].map((entry) => ({
+      ...entry,
+      employeeName: formatEmployeeName(entry.employeeName, profile.nameDisplayMode),
+    }));
+
+    res.json({
+      ok: true,
+      generatedAt: new Date().toISOString(),
+      kpis: {
+        operational: kpis.filter((k) => k.kpi.category === "operational").slice(0, profile.maxKpisPerSlide || 6),
+        workforce: kpis.filter((k) => k.kpi.category === "workforce").slice(0, profile.maxKpisPerSlide || 6),
+      },
+      shiftOverview: {
+        asOf: shiftOverview.asOf,
+        counts: shiftOverview.counts,
+        pages: paginate(shiftEntries, namePageSize),
+        total: shiftEntries.length,
+      },
+      handovers: { pages: paginate(handovers, pageSize), total: handovers.length },
+      escalations: { pages: paginate(escalations, pageSize), total: escalations.length },
+      ideas: { pages: paginate(ideas, pageSize), total: ideas.length },
+      weeklyActions: { pages: paginate(weeklyActions, pageSize), total: weeklyActions.length },
+    });
+  } catch (error) {
+    console.error("OPS DISPLAY DATA ERROR:", error);
+    res.status(500).json({ ok: false, error: "DISPLAY_DATA_FAILED" });
+  }
+});
+
+// Admin-internal notes (KPI definition/value "comment", responsible/entered-by/created-by) can
+// reference confidential incidents or customers — they must never reach the TV, only the number,
+// its label/unit and the computed status/trend.
+export function sanitizeKpiForTv(entry) {
+  const { kpi, currentPeriod, status, trend, stale } = entry;
+  return {
+    kpi: {
+      id: kpi.id,
+      key: kpi.key,
+      name: kpi.name,
+      shortLabel: kpi.shortLabel,
+      category: kpi.category,
+      unit: kpi.unit,
+      unitLabel: kpi.unitLabel,
+      decimals: kpi.decimals,
+      targetValue: kpi.targetValue,
+      evaluationDirection: kpi.evaluationDirection,
+    },
+    currentPeriod: currentPeriod ? { value: currentPeriod.value, periodStart: currentPeriod.periodStart, periodEnd: currentPeriod.periodEnd } : null,
+    status,
+    trend,
+    stale,
+  };
+}
+
+// Mirrors the display profile's configured nameDisplayMode so the TV never shows more than was configured.
+function formatEmployeeName(name, mode) {
+  const trimmed = String(name || "").trim();
+  if (!trimmed) return "";
+  if (mode === "hidden") return "";
+  const parts = trimmed.split(/\s+/);
+  if (mode === "initials") return parts.map((part) => part[0]?.toUpperCase() || "").join("");
+  if (mode === "first_last_initial") {
+    if (parts.length < 2) return trimmed;
+    return `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`;
+  }
+  return trimmed; // 'full'
+}
+
+async function fetchHandoversForTv(showCompleted) {
+  const { rows } = await db.query(
+    `SELECT id, title, next_action AS "nextAction", category, priority, status, responsible_user_id AS "responsibleUserId", created_at AS "createdAt"
+       FROM ops_shift_handovers
+      WHERE visibility_tv = TRUE
+        AND (status IN ('open','in_progress') OR (status = 'resolved' AND $1))
+      ORDER BY priority = 'critical' DESC, created_at DESC
+      LIMIT 200`,
+    [Boolean(showCompleted)]
+  );
+  return rows;
+}
+
+async function fetchEscalationsForTv() {
+  const { rows } = await db.query(
+    `SELECT id, title, priority, support_needed AS "supportNeeded", responsible_user_id AS "responsibleUserId",
+            level_id AS "levelId", next_update_due AS "nextUpdateDue", status
+       FROM ops_escalations
+      WHERE visibility_tv = TRUE AND status NOT IN ('resolved','closed')
+      ORDER BY priority = 'critical' DESC, next_update_due ASC NULLS LAST
+      LIMIT 200`
+  );
+  return rows;
+}
+
+async function fetchIdeasForTv() {
+  const { rows } = await db.query(
+    `SELECT i.id, i.title, i.status,
+            COALESCE(array_agg(e.user_id) FILTER (WHERE e.user_id IS NOT NULL), '{}') AS "employeeIds"
+       FROM ops_improvement_ideas i
+       LEFT JOIN ops_idea_employees e ON e.idea_id = i.id
+      WHERE i.visibility_tv = TRUE AND i.status NOT IN ('rejected','archived')
+      GROUP BY i.id
+      ORDER BY i.created_at DESC
+      LIMIT 200`
+  );
+  return rows;
+}
+
+async function fetchWeeklyActionsForTv(showCompleted) {
+  const { rows } = await db.query(
+    `SELECT a.id, a.title, a.due_date AS "dueDate", a.priority, a.status,
+            COALESCE(array_agg(e.user_id) FILTER (WHERE e.user_id IS NOT NULL), '{}') AS "employeeIds"
+       FROM ops_weekly_actions a
+       LEFT JOIN ops_weekly_action_employees e ON e.action_id = a.id
+      WHERE a.visibility_tv = TRUE
+        AND (a.status IN ('open','in_progress','blocked') OR (a.status = 'completed' AND $1))
+      GROUP BY a.id
+      ORDER BY a.due_date ASC
+      LIMIT 200`,
+    [Boolean(showCompleted)]
+  );
+  return rows;
+}
+
+function camelizeRow(row) {
+  const out = {};
+  for (const [key, value] of Object.entries(row)) {
+    out[key.replace(/_([a-z])/g, (_, c) => c.toUpperCase())] = value;
+  }
+  return out;
+}
+
+export default router;

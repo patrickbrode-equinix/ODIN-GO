@@ -1,21 +1,41 @@
 import { alignBoundaryWeeks } from '../lib/weekConsistency.js';
 import { randomUUID } from 'node:crypto';
-import { getPlanningMonths, normalizeMetaText, MAX_TITLE_LENGTH, MAX_DESCRIPTION_LENGTH } from '../lib/planningPeriods.js';
+import { getPlanningMonths, resolveCustomMonths, isNextCalendarMonth, normalizeMetaText, MAX_TITLE_LENGTH, MAX_DESCRIPTION_LENGTH } from '../lib/planningPeriods.js';
 
-export async function generatePeriodDrafts({ year, quarter = null, note, title, description, createdBy, ownerId, pool, generateMonth }) {
-  const months = getPlanningMonths(year, quarter);
-  const planningBatch = { id: randomUUID(), type: quarter === null ? 'year' : 'quarter', year, quarter };
-  const periodLabel = quarter === null ? `Jahresplanung ${year}` : `Quartalsplanung Q${quarter} ${year}`;
+export async function generatePeriodDrafts({ year, quarter = null, months = null, note, title, description, createdBy, ownerId, pool, generateMonth }) {
+  // "months" (an explicit list of month numbers) generates a hand-picked, possibly non-contiguous
+  // selection within the year instead of a whole quarter/year; "quarter"/"year" stay as before.
+  const isCustomSelection = Array.isArray(months);
+  const monthIds = isCustomSelection ? resolveCustomMonths(year, months) : getPlanningMonths(year, quarter);
+  const batchType = isCustomSelection ? 'custom' : quarter === null ? 'year' : 'quarter';
+  const planningBatch = {
+    id: randomUUID(),
+    type: batchType,
+    year,
+    quarter: batchType === 'quarter' ? quarter : null,
+    months: batchType === 'custom' ? monthIds.map((monthId) => Number(monthId.slice(5))) : null,
+  };
+  const periodLabel = batchType === 'custom'
+    ? `Monatsauswahl ${year} (${monthIds.length} Monate)`
+    : quarter === null ? `Jahresplanung ${year}` : `Quartalsplanung Q${quarter} ${year}`;
   const normalizedTitle = normalizeMetaText(title, MAX_TITLE_LENGTH) ?? null;
   const normalizedDescription = normalizeMetaText(description, MAX_DESCRIPTION_LENGTH) ?? null;
   const generatedPlans = [];
   let carryState = null;
+  let previousMonthId = null;
   // One seed per batch: the months of a batch differ from each other (different weeks) but the batch differs from the previous one.
   const varietySeed = Math.floor(Math.random() * 1_000_000) + 1;
-  for (const month of months) {
+  for (const month of monthIds) {
     const mon = Number(month.slice(5));
-    const result = await generateMonth(year, mon, new Date(year, mon, 0).getDate(), createdBy, { carryState, varietySeed });
+    // Only hand the in-memory carry state straight to the next call when it is really the
+    // calendar's next month (true for every quarter/year run, and for a contiguous stretch of a
+    // custom selection). Otherwise - a gap in a custom selection, e.g. only Januar + März - fall
+    // back to null so the generator loads the real saved plan of the true previous month itself,
+    // instead of pretending the skipped month (Februar) never existed.
+    const carryStateForMonth = previousMonthId !== null && isNextCalendarMonth(previousMonthId, month) ? carryState : null;
+    const result = await generateMonth(year, mon, new Date(year, mon, 0).getDate(), createdBy, { carryState: carryStateForMonth, varietySeed });
     carryState = result.carryState;
+    previousMonthId = month;
     generatedPlans.push({ month, result });
   }
   // The week that crosses a month boundary is one week: align the codes on both sides (E1WE Monday + E1 Tuesday ...).
@@ -44,5 +64,5 @@ export async function generatePeriodDrafts({ year, quarter = null, note, title, 
   } finally {
     client.release();
   }
-  return { ok: true, year, quarter, groupId: planningBatch.id, title: normalizedTitle, description: normalizedDescription, generated: results, errors: [], total: results.length };
+  return { ok: true, year, quarter: planningBatch.quarter, months: planningBatch.months, groupId: planningBatch.id, title: normalizedTitle, description: normalizedDescription, generated: results, errors: [], total: results.length };
 }

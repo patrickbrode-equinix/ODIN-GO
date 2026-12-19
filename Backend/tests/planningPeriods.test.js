@@ -1,7 +1,7 @@
 ﻿import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
-import { getPlanningMonths, groupPlanningDrafts, buildDraftSheetHeaderText, sanitizeCellText } from '../lib/planningPeriods.js';
+import { getPlanningMonths, resolveCustomMonths, isNextCalendarMonth, groupPlanningDrafts, buildDraftSheetHeaderText, sanitizeCellText } from '../lib/planningPeriods.js';
 import { generatePeriodDrafts } from '../services/planningPeriodDrafts.js';
 import { buildExcelWorkbook } from '../routes/shiftplanControl.js';
 
@@ -11,6 +11,22 @@ test('quarter periods select exactly three consecutive months, including Q4', ()
   assert.equal(getPlanningMonths(2027).length, 12);
   for (const quarter of [0, 5, 1.5, NaN]) assert.throws(() => getPlanningMonths(2027, quarter));
   for (const year of [2026, 2028, 2041, 2027.5]) assert.throws(() => getPlanningMonths(year, 1));
+});
+
+test('resolveCustomMonths sorts, dedupes and validates an arbitrary month selection', () => {
+  assert.deepEqual(resolveCustomMonths(2027, [3, 1, 1, 7]), ['2027-01', '2027-03', '2027-07']);
+  assert.throws(() => resolveCustomMonths(2027, []));
+  assert.throws(() => resolveCustomMonths(2027, [0]));
+  assert.throws(() => resolveCustomMonths(2027, [13]));
+  assert.throws(() => resolveCustomMonths(2026, [1]));
+});
+
+test('isNextCalendarMonth only accepts the true calendar successor, including across a year boundary', () => {
+  assert.equal(isNextCalendarMonth('2027-01', '2027-02'), true);
+  assert.equal(isNextCalendarMonth('2026-12', '2027-01'), true);
+  assert.equal(isNextCalendarMonth('2027-01', '2027-03'), false); // gap
+  assert.equal(isNextCalendarMonth('2027-03', '2027-01'), false); // backwards
+  assert.equal(isNextCalendarMonth('2027-01', '2027-01'), false); // same month
 });
 
 function summary(id, month, batch, version = 1) {
@@ -84,6 +100,42 @@ test('quarter generation carries month state, stores a shared group ID and commi
     assert.equal(JSON.parse(params[6]).planningBatch.quarter, 1);
     assert.equal(params[9], 7);
   }
+});
+
+test('a custom month selection with a gap does not chain carry state across the skipped month', async () => {
+  const pool = fakePool();
+  const carry = [];
+  // Only Januar + März selected, Februar is skipped: März must not receive Januar's in-memory
+  // carry state (it would pretend Februar never happened) and instead let the generator reload
+  // the real previous month (Februar) itself, so it passes carryState: null for März.
+  const result = await generatePeriodDrafts({ year: 2027, months: [1, 3], createdBy: 'admin', ownerId: 7, pool,
+    async generateMonth(year, month, days, createdBy, options) { carry.push(options.carryState); return plan(month); } });
+  assert.deepEqual(carry, [null, null]);
+  assert.deepEqual(result.generated.map(entry => entry.month), ['2027-01', '2027-03']);
+  assert.deepEqual(result.months, [1, 3]);
+  const inserts = pool.calls.filter(call => call.sql.includes('INSERT'));
+  for (const { params } of inserts) {
+    assert.equal(JSON.parse(params[6]).planningBatch.type, 'custom');
+    assert.deepEqual(JSON.parse(params[6]).planningBatch.months, [1, 3]);
+  }
+});
+
+test('a contiguous custom month selection still chains carry state like a quarter run', async () => {
+  const pool = fakePool();
+  const carry = [];
+  const result = await generatePeriodDrafts({ year: 2027, months: [1, 2, 3], createdBy: 'admin', ownerId: 7, pool,
+    async generateMonth(year, month, days, createdBy, options) { carry.push(options.carryState); return plan(month); } });
+  assert.deepEqual(carry, [null, { lastMonth: 1 }, { lastMonth: 2 }]);
+  assert.equal(result.generated.length, 3);
+});
+
+test('groupPlanningDrafts groups a custom month selection and keeps its month list', () => {
+  const batch = { id: 'custom1', type: 'custom', year: 2027, months: [1, 3] };
+  const groups = groupPlanningDrafts([summary(1, '2027-01', batch), summary(2, '2027-03', batch)]);
+  const group = groups.find(entry => entry.id === 'custom1');
+  assert.equal(group.type, 'custom');
+  assert.deepEqual(group.months, [1, 3]);
+  assert.deepEqual(group.drafts.map(draft => draft.id), [1, 2]);
 });
 
 test('a failed period insert rolls back the complete group and releases the connection', async () => {

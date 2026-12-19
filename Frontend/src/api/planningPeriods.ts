@@ -20,9 +20,11 @@ export interface PlanningDraftSummary {
 
 export interface PlanningDraftGroup<D extends PlanningDraftSummary = PlanningDraftSummary> {
   id: string;
-  type: 'month' | 'quarter' | 'year';
+  type: 'month' | 'quarter' | 'year' | 'custom';
   year: number;
   quarter: number | null;
+  /** For type 'custom': the hand-picked month numbers (1-12) this batch was generated for. */
+  months?: number[] | null;
   title?: string | null;
   description?: string | null;
   created_at: string;

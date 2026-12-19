@@ -214,6 +214,17 @@ app.use("/api/admin/settings-audit", settingsAuditRoutes);
 import pollsRoutes from "./routes/polls.js";
 app.use("/api/polls", pollsRoutes);
 
+// ODIN Operations (KPIs, Shift Handover, Escalations, Continuous
+// Improvement, Weekly Actions, TV Display). Mount order matters: the more
+// specific /admin and /display prefixes must be registered before the
+// general /api/operations employee-read router.
+import operationsAdminRoutes from "./routes/operationsAdmin.js";
+import operationsDisplayRoutes from "./routes/operationsDisplay.js";
+import operationsRoutes from "./routes/operations.js";
+app.use("/api/operations/admin", operationsAdminRoutes);
+app.use("/api/operations/display", operationsDisplayRoutes);
+app.use("/api/operations", operationsRoutes);
+
 /* ------------------------------------------------ */
 /* GLOBAL ERROR HANDLER                             */
 /* Catches express.json() SyntaxError (malformed    */

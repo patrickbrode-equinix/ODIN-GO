@@ -16,7 +16,7 @@ type Props = {
   children: React.ReactNode;
 };
 
-const ADMIN_UNLOCK_PAGE_KEYS = new Set(["admin_settings", "shiftplan_control", "user_management", "protokoll"]);
+const ADMIN_UNLOCK_PAGE_KEYS = new Set(["admin_settings", "shiftplan_control", "user_management", "protokoll", "operations_admin"]);
 
 function AdminUnlockGate() {
   const { unlockAdmin } = useAuth();

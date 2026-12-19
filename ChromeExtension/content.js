@@ -2,11 +2,7 @@
   if (document.getElementById("shiftplanner-jarvis-host")) return;
 
   const DEFAULTS = { plannerUrl: "https://eqx-portal.corp.equinix.com", apiKey: "", employeeName: "" };
-  // Objects as text, so a copied console line is readable ("Object" otherwise hides everything).
-  const log = (...args) => console.info("[ODIN GO]", ...args.map((arg) => {
-    if (!arg || typeof arg !== "object") return arg;
-    try { return JSON.stringify(arg); } catch { return String(arg); }
-  }));
+  const log = (...args) => console.info("[ODIN GO]", ...args);
   log("Content-Script gestartet", { page: location.href });
   const host = document.createElement("div");
   host.id = "shiftplanner-jarvis-host";
@@ -15,24 +11,28 @@
 
   root.innerHTML = `
     <style>
-      :host { all: initial; pointer-events: none; }
+      /* Isolated, zero-size extension layer: does not occupy any Jarvis layout space. */
+      :host { all: initial; position:fixed; top:0; left:0; width:0; height:0; overflow:visible; z-index:2147483645; pointer-events:none; }
       /* The host itself never catches clicks meant for Jarvis; only the real controls do. */
-      .launcher, .app-menu, .backdrop.open { pointer-events: auto; }
+      /* A full, dedicated tenth navigation cell. Only this cell catches clicks. */
+      .launcher { pointer-events:auto !important; }
+      .lx-face, .lx-icon, .lx-text { pointer-events:none !important; }
+      .app-menu, .backdrop.open { pointer-events:auto; }
+      .backdrop:not(.open) { display:none !important; visibility:hidden !important; pointer-events:none !important; }
       * { box-sizing: border-box; }
       button, input { font: inherit; }
       /* Enterprise look: flat surfaces, hairline borders, one blue accent, no glow or animation. */
       /* Bottom navigation entry: icon above a small label, like the Jarvis items (Priority List, Smart Hands ...). */
-      .launcher { position: fixed; z-index: 2147483646; bottom: 0; left: 8px; display: none; width: 96px; height: 56px; padding: 0; overflow: hidden; user-select:none; border: 0; border-radius: 4px; background:transparent; color:#e7ebf0; font:500 11px/1.1 "Segoe UI",system-ui,Arial,sans-serif; cursor:pointer; transition:background .12s ease; }
+      .launcher { position: fixed; z-index: 2147483646; bottom: 0; left: 0; display: none; width: 10vw; height: 54px; padding: 0; overflow: visible; user-select:none; border: 0; border-radius: 0; background:transparent; color:#ffffff; font:400 11px/1.2 Arial,sans-serif; cursor:pointer; box-shadow:none; outline-offset:0; appearance:none; }
       .launcher.context-open { display: none !important; visibility: hidden; pointer-events: none; }
-      .launcher:hover { background:rgba(255,255,255,.1); }
-      .launcher:active { background:rgba(255,255,255,.16); }
+      .launcher:hover { background:transparent; }
+      .launcher:active { background:transparent; }
       .launcher:focus-visible { outline:2px solid #4a86e8; outline-offset:-2px; }
       .launcher img { display:none; }
-      .lx-face { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; width:100%; height:100%; }
-      .lx-icon { display:block; width:32px; height:32px; color:#e7ebf0; filter:drop-shadow(0 0 3px rgba(138,180,248,.35)); transition:color .12s ease,filter .12s ease; }
-      .launcher:hover .lx-icon { color:#8ab4f8; filter:drop-shadow(0 0 5px rgba(138,180,248,.7)); }
-      .lx-dots rect { fill:#8ab4f8; stroke:none; }
-      .lx-text { white-space:nowrap; color:#fff; }
+      .lx-face { position:relative; display:block; width:100%; height:100%; }
+      .lx-icon { position:absolute; display:block; width:30px; height:30px; color:#ffffff; filter:none; cursor:pointer; transition:color .12s ease; overflow:visible; }
+      .launcher:hover .lx-icon, .launcher:hover .lx-text { color:#7ac558 !important; filter:none; }
+      .lx-text { position:absolute; display:block; width:100%; max-width:100%; left:0; transform:none; text-align:center; white-space:nowrap; color:#ffffff; cursor:pointer; margin:0; padding:0; font-style:normal; text-shadow:none; }
       .odin-brand { flex:0 0 auto; display:flex; align-items:center; justify-content:center; height:72px; overflow:hidden; border-bottom:1px solid #2c3644; background:#0f141b; }
       .odin-brand img { display:block; width:auto; height:64px; max-width:88%; object-fit:contain; filter:none; opacity:1; }
       .odin-title { font-family:"Segoe UI",system-ui,Arial,sans-serif; font-weight:600; letter-spacing:.02em; text-shadow:none; }
@@ -44,7 +44,7 @@
       .app-choice strong { display: block; font-size: 13px; font-weight: 600; }
       .app-choice small { display: block; margin-top: 3px; color: #8c97a7; font-size: 11px; line-height: 1.3; }
       .backdrop { position: fixed; z-index: 2147483647; inset: 0; display: none; background: rgba(8,11,16,.55); }
-      .backdrop.open { display: block; }
+      .backdrop.open { display:block; visibility:visible; }
       .panel { position: absolute; top: 0; right: 0; width: min(1180px,100vw); max-width: 100vw; height: 100%; max-height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background:#0f141b; border-left:1px solid #2c3644; box-shadow:-8px 0 24px rgba(0,0,0,.3); color:#e7ebf0; font-family:"Segoe UI",system-ui,Arial,sans-serif; transition:width .18s ease; }
       .panel.expanded { width: 100vw; max-width: 100vw; }
       @media (max-width: 700px) { .panel { width: 100vw; border-left: 0; } .head { padding: 0 10px; } .staffing, .employee { display:none; } }
@@ -88,7 +88,7 @@
       .jarvis-notification footer { padding:0 20px 16px; color:#707b8b; font-size:11px; }
       .jarvis-notification button { border:0; background:transparent; color:#b9c2ce; cursor:pointer; font-size:20px; }
     </style>
-    <button class="launcher" type="button" aria-label="ODIN GO öffnen" title="ODIN GO öffnen"><span class="lx-face"><svg class="lx-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="2.4"/><path d="M3 9.6h18M8 2.6v3.8M16 2.6v3.8"/><g class="lx-dots"><rect x="6.2" y="12.2" width="3" height="2.4" rx=".6"/><rect x="10.5" y="12.2" width="3" height="2.4" rx=".6"/><rect x="14.8" y="12.2" width="3" height="2.4" rx=".6"/><rect x="6.2" y="16.3" width="3" height="2.4" rx=".6"/><rect x="10.5" y="16.3" width="3" height="2.4" rx=".6"/></g></svg><span class="lx-text">ODIN GO</span></span><img alt="ODIN GO" /></button>
+    <button class="launcher" type="button" aria-label="ODIN GO öffnen" title="ODIN GO öffnen"><span class="lx-face"><svg class="lx-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="3.25" y="5.45" width="25.5" height="23.3" rx="2.5" stroke="currentColor" stroke-width="2.55"/><path d="M4.55 12.1H27.45" stroke="currentColor" stroke-width="3.1"/><path d="M10.4 3.5v4.9M21.6 3.5v4.9" stroke="currentColor" stroke-width="3.3" stroke-linecap="round"/><g fill="currentColor"><rect x="7.45" y="15.7" width="4.35" height="3.55" rx=".55"/><rect x="13.85" y="15.7" width="4.35" height="3.55" rx=".55"/><rect x="20.25" y="15.7" width="4.35" height="3.55" rx=".55"/><rect x="7.45" y="21.4" width="4.35" height="3.55" rx=".55"/><rect x="13.85" y="21.4" width="4.35" height="3.55" rx=".55"/></g></svg><span class="lx-text">ODIN GO</span></span><img alt="ODIN GO" /></button>
     <div class="app-menu" role="menu" aria-label="Anwendung auswählen">
       <button class="app-choice" type="button" data-app="planner"><span class="app-symbol">S</span><span><strong>Schichtplaner</strong><small>Dienstplan, Drafts und Wellbeing</small></span></button>
       <button class="app-choice" type="button" data-app="notices"><span class="app-symbol">N</span><span><strong>Notifications</strong><small>Aktuelle Informationen und Anweisungen</small></span></button>
@@ -143,9 +143,44 @@
   const optionsButton = root.querySelector(".options");
   const tabsNode = root.querySelector(".tabs");
   const iframe = root.querySelector("iframe");
-  iframe.inert = true; // closed until the workspace is opened (see setWorkspaceOpen)
+  iframe.inert = true;
+  // Do not keep a cross-origin browsing context active underneath Jarvis.
+  // The element and its event listeners are retained; it is only inserted while needed.
+  iframe.remove();
+  const iframeMount = root.querySelector(".body");
   const offlineFallback = root.querySelector(".offline-fallback");
   const offlineFallbackClose = root.querySelector(".offline-fallback-close");
+  const visualProbe = document.createElement('section');
+  visualProbe.className = 'odin-visual-probe';
+  visualProbe.style.cssText = 'position:absolute;inset:0;z-index:50;display:none;align-items:center;justify-content:center;padding:24px;background:#101722;color:#edf2fa;font:14px/1.5 Arial,sans-serif;';
+  const visualProbeContent = document.createElement('div');
+  visualProbeContent.style.cssText = 'width:min(420px,95%);padding:24px;border:1px solid #506070;border-radius:8px;background:#202c3c;text-align:center;';
+  const visualProbeTitle = document.createElement('h2');
+  visualProbeTitle.textContent = 'ODIN GO – Isolierter Overlay-Test';
+  visualProbeTitle.style.cssText = 'font-size:18px;margin:0 0 12px;color:#fff;';
+  const visualProbeText = document.createElement('p');
+  visualProbeText.textContent = 'Hier ist bewusst keine ODIN-GO-Webseite und kein iframe geladen. Nach dem Schließen die Jarvis-Buttons testen.';
+  const visualProbeClose = document.createElement('button');
+  visualProbeClose.textContent = 'Testfenster schließen';
+  visualProbeClose.type = 'button';
+  visualProbeClose.style.cssText = 'padding:10px 18px;background:#3478cf;color:white;border:0;border-radius:6px;cursor:pointer;';
+  visualProbeContent.append(visualProbeTitle,visualProbeText,visualProbeClose);
+  visualProbe.appendChild(visualProbeContent);
+  iframeMount.appendChild(visualProbe);
+  let visualProbeOpen = false;
+  let activeDiagnosticMode = 'none';
+  let diagnosticFrameMode = 'normal'; // normal | blank-interactive | remote-passive
+  // Visible only for the E/F iframe isolation tests; kept inside our shadow root.
+  const iframeDiagnosticBar = document.createElement('div');
+  iframeDiagnosticBar.setAttribute('role', 'status');
+  iframeDiagnosticBar.style.cssText = 'position:absolute;z-index:100;top:10px;right:12px;max-width:min(520px,90%);display:none;gap:10px;align-items:center;padding:10px 12px;border:1px solid #5a738c;border-radius:6px;background:#1b2a3a;color:#f1f5f9;font:12px/1.4 Arial,sans-serif;box-shadow:0 3px 16px #0009;';
+  const iframeDiagnosticText = document.createElement('span');
+  const iframeDiagnosticClose = document.createElement('button');
+  iframeDiagnosticClose.type = 'button';
+  iframeDiagnosticClose.textContent = 'Test schließen';
+  iframeDiagnosticClose.style.cssText = 'white-space:nowrap;padding:6px 9px;color:white;background:#2563a8;border:0;border-radius:4px;cursor:pointer;font:inherit;';
+  iframeDiagnosticBar.append(iframeDiagnosticText, iframeDiagnosticClose);
+  panel.appendChild(iframeDiagnosticBar);
   offlineFallback.querySelector("img").src = chrome.runtime.getURL("icons/odin-unavailable.png");
   let iframeLoadTimeout = 0;
   const employeeNode = root.querySelector(".employee");
@@ -214,98 +249,123 @@
   }
 
   function notifyPanelVisible(visible) {
+    // Only send to a frame that has authenticated itself via ODIN_GO_APP_READY.
+    // src can already point to the ODIN app while the actual frame is still about:blank.
+    if (!iframeReady || !iframeAppReady) return;
     try {
-      iframe.contentWindow?.postMessage({ type: "ODIN_GO_PANEL_VISIBLE", visible }, new URL(normalizeBaseUrl()).origin);
+      const targetOrigin = new URL(normalizeBaseUrl()).origin;
+      const expectedUrl = new URL(iframe.getAttribute("src") || "about:blank", document.baseURI);
+      if (expectedUrl.origin !== targetOrigin) return;
+      iframe.contentWindow?.postMessage({ type: "ODIN_GO_PANEL_VISIBLE", visible }, targetOrigin);
     } catch {
-      // The app may not be loaded yet; it asks again when it is ready.
+      // Navigation in progress, application will request visibility after its handshake.
     }
   }
 
-  // Element that had the focus in Jarvis before ODIN GO opened; it gets the focus back on close.
+  // Closing the panel invalidates outstanding async open requests.
+  let workspaceGeneration = 0;
   let focusBeforeOpen = null;
-  // Last element of the Jarvis page that had the focus (the click on the ODIN GO button moves the focus
-  // to the extension itself, so it has to be tracked beforehand).
   let lastPageFocus = null;
   document.addEventListener("focusin", (event) => {
     const target = event.target;
-    if (target instanceof Element && target !== host && !host.contains(target) && !target.closest(`[${NAV_ENTRY_ATTRIBUTE}]`)) lastPageFocus = target;
-  }, { capture: true, passive: true });
+    if (target instanceof Element && target !== host && !host.contains(target)) lastPageFocus = target;
+  }, { capture:true, passive:true });
 
-  // After closing: is the Jarvis page really free? Logs what lies on top of the page and repairs the one case we can
-  // influence (our own host element). The line in the browser console tells us the cause if buttons ever hang.
-  function verifyPageInteractive() {
-    try {
-      if (backdrop.classList.contains("open")) return;
-      const entryRect = navEntry && navEntry.isConnected ? navEntry.getBoundingClientRect() : null;
-      const points = [
-        [window.innerWidth / 2, 40],
-        [window.innerWidth / 2, window.innerHeight / 2],
-        entryRect ? [entryRect.left + entryRect.width / 2, entryRect.top + entryRect.height / 2] : [window.innerWidth / 2, window.innerHeight - 30],
-      ];
-      const probes = points.map(([x, y]) => {
-        const element = document.elementFromPoint(x, y);
-        return {
-          at: `${Math.round(x)},${Math.round(y)}`,
-          element: element ? `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}.${String(element.className || "").toString().slice(0, 40)}` : "none",
-          ours: Boolean(element) && (element === host || host.contains(element)),
-          pointerEvents: element ? window.getComputedStyle(element).pointerEvents : "",
-        };
-      });
-      const state = {
-        probes,
-        hasFocus: document.hasFocus(),
-        activeElement: document.activeElement ? document.activeElement.tagName.toLowerCase() : "none",
-        htmlInert: document.documentElement.inert === true,
-        bodyInert: document.body.inert === true,
-        bodyPointerEvents: window.getComputedStyle(document.body).pointerEvents,
-        htmlPointerEvents: window.getComputedStyle(document.documentElement).pointerEvents,
-      };
-      if (probes.some((probe) => probe.ours)) {
-        // Something of ours is on top although the workspace is closed: recreate the host element.
-        host.remove();
-        document.documentElement.appendChild(host);
-        log("Nachprüfung nach dem Schließen: ODIN GO lag noch über der Seite und wurde entfernt", state);
-      } else {
-        log("Nachprüfung nach dem Schließen: Seite ist frei", state);
-      }
-    } catch (error) {
-      log("Nachprüfung nach dem Schließen fehlgeschlagen", String(error));
-    }
-  }
-
-  function setWorkspaceOpen(open) {
+  function setWorkspaceOpen(open, { probe = false } = {}) {
+    workspaceGeneration += 1;
+    if (open) focusBeforeOpen = lastPageFocus?.isConnected ? lastPageFocus : null;
     if (open) {
-      focusBeforeOpen = lastPageFocus && lastPageFocus.isConnected ? lastPageFocus : null;
+      visualProbeOpen = !!probe;
+      // Mount the cross-origin iframe only for normal application mode.
+      if (!visualProbeOpen && !iframe.isConnected) iframeMount.insertBefore(iframe, offlineFallback);
     }
-    // A closed (hidden) app must not keep keyboard focus or a mouse capture: inert makes the whole
-    // embedded page unreachable until the workspace is opened again.
-    iframe.inert = !open;
+    // Keep probe and the normal application mutually exclusive.
+    visualProbe.style.display = open && visualProbeOpen ? 'flex' : 'none';
+
+    // Close synchronously. No hidden full-screen layer may continue intercepting Jarvis.
+    if (!visualProbeOpen) notifyPanelVisible(open);
     backdrop.classList.toggle("open", open);
+    backdrop.hidden = !open;
+    backdrop.style.setProperty("display", open ? "block" : "none", "important");
+    backdrop.style.pointerEvents = open ? "auto" : "none";
+    backdrop.style.visibility = open ? "visible" : "hidden";
+    backdrop.setAttribute("aria-hidden", String(!open));
+    panel.inert = !open;
+    const passiveRemoteFrame = diagnosticFrameMode === 'remote-passive';
+    iframe.inert = !open || visualProbeOpen || passiveRemoteFrame;
+    iframe.style.pointerEvents = open && !visualProbeOpen && !passiveRemoteFrame ? "auto" : "none";
+    iframe.tabIndex = passiveRemoteFrame ? -1 : 0;
+    iframeDiagnosticBar.style.display = open && (diagnosticFrameMode === 'blank-interactive' || passiveRemoteFrame) ? 'flex' : 'none';
     launcher.classList.toggle("context-open", open);
-    launcher.style.setProperty("display", open ? "none" : "", "important");
     launcher.setAttribute("aria-expanded", String(open));
-    // The iframe stays loaded while the panel is closed; let it pause clocks and polling.
-    notifyPanelVisible(open);
+    launcher.style.display = open ? "none" : "block";
+
     if (open) {
       appMenu.style.display = "none";
     } else {
-      // Hand the focus back to Jarvis so its buttons react at once after closing.
-      try { iframe.blur(); } catch { /* cross-origin frames may refuse */ }
-      // Deliberately no focus() on a Jarvis element: Mendix widgets run on-enter/on-leave microflows on focus changes,
-      // which re-render the page. Only the window itself gets the focus back.
-      try { window.focus(); } catch { /* focus is best effort */ }
-      focusBeforeOpen = null;
-      // Closed means closed: the embedded app is emptied, so it cannot keep focus, a mouse capture or timers
-      // behind the Jarvis page (this was the problem after closing the full-screen window). Opening loads it again.
       iframeReady = false;
       iframeAppReady = false;
       iframeSessionSignature = "";
       window.clearTimeout(iframeLoadTimeout);
-      window.setTimeout(() => { if (!backdrop.classList.contains("open")) iframe.src = "about:blank"; }, 0);
-      window.setTimeout(verifyPageInteractive, 600);
-      window.requestAnimationFrame(() => positionLauncher());
+      offlineFallback.classList.remove("open");
+      // Fully release the cross-origin browsing context instead of hiding it.
+      // This tests whether a parked iframe is involved in Mendix's busy-action state.
+      if (iframe.isConnected) iframe.remove();
+      iframe.removeAttribute('src');
+      iframe.removeAttribute('srcdoc');
+      iframe.style.display = 'block';
+      iframeSessionSignature = '';
+      iframeDiagnosticBar.style.display = 'none';
+      diagnosticFrameMode = 'normal';
+      focusBeforeOpen = null; // never programmatically focus a native Mendix control
+      visualProbeOpen = false;
+      window.requestAnimationFrame(positionLauncher);
+      scheduleJarvisClickDiagnostics();
+      console.info('[ODIN GO][TEST CLOSED] ' + JSON.stringify({
+        mode:activeDiagnosticMode, at:new Date().toISOString(),
+        iframeDetached:!iframe.isConnected, backdropHidden:backdrop.style.display==='none',
+        launcherVisible:launcher.style.display==='block', documentHasFocus:document.hasFocus()
+      }));
+      activeDiagnosticMode = 'none';
     }
   }
+
+  // Read-only diagnostics: report plain JSON, not collapsed Chrome 'Object'.
+  // The next six *real* native clicks after close identify whether Jarvis
+  // receives click events and whether another layer is hit-tested instead.
+  let remainingClickDiagnostics = 0;
+  function scheduleJarvisClickDiagnostics() { remainingClickDiagnostics = 6; }
+  function briefElement(element) {
+    if (!(element instanceof Element)) return null;
+    return {
+      tag: element.tagName.toLowerCase(),
+      class: typeof element.className === 'string' ? element.className.slice(0, 110) : '',
+      role: element.getAttribute('role') || '',
+    };
+  }
+  document.addEventListener('click', (event) => {
+    if (!remainingClickDiagnostics || backdrop.classList.contains('open')) return;
+    remainingClickDiagnostics--;
+    const x = event.clientX, y = event.clientY;
+    const actualTarget = event.composedPath()[0];
+    // A microtask runs after propagation, so defaultPrevented reflects all
+    // synchronous page listeners; never cancel, stop or synthesize events.
+    queueMicrotask(() => {
+      const top = document.elementFromPoint(x,y);
+      const info = {
+        phase: 'after click propagation',
+        target: briefElement(actualTarget),
+        top: briefElement(top),
+        nativeControl: briefElement(actualTarget instanceof Element ? actualTarget.closest('button,a,[role="button"],input') : null),
+        insideExtension: event.composedPath().includes(host),
+        defaultPrevented: event.defaultPrevented,
+        backdropOpen: backdrop.classList.contains('open'),
+        backdropDisplay: getComputedStyle(backdrop).display,
+        active: briefElement(document.activeElement),
+      };
+      console.info('[ODIN GO][CLICK JSON] ' + JSON.stringify(info));
+    });
+  }, {capture:true,passive:true});
 
   function isVisible(element) {
     const rect = element.getBoundingClientRect();
@@ -463,344 +523,477 @@
     if (response?.ok && !serverPosition && localPosition) void persistLauncherPosition(localPosition);
   }
 
-  // The launcher sits in the free area of the bottom navigation, directly left of "Priority List",
-  // at the same height as the other entries. Without that item (other Jarvis page) it sits bottom left.
+  // Strict overlay-only integration: never add pseudo-slots, attributes or styles
+  // to the native Mendix navigation container. Reflowing the native bar can cause
+  // repeated Mendix widget resize and event lifecycle work.
+
   let cachedNavAnchor = null;
   let cachedNavAnchorAt = 0;
   let cachedNavLabel = null;
   let lastLauncherPlacement = "";
-  const NAV_LABELS = ["Priority List", "Smart Hands", "Trouble Tickets", "CC Installs", "Installs", "Deinstalls", "Other Activities", "IBX Request Central", "Equinix Service Hub"];
-  let cachedNavBar = null;
-  let cachedNavItems = [];
-
-  /**
-   * Finds the real bottom navigation by its nine menu names: every name must sit in the lower part of the page,
-   * the closest common ancestor is the bar, and the bar's direct children that contain a name are the entries.
-   * Returns the first entry or null (then the floating button is used).
-   */
   function findBottomNavAnchor() {
-    // The text search is cheap but not free: reuse the result while it is still on the page.
-    if (cachedNavAnchor && cachedNavAnchor.isConnected && cachedNavBar?.isConnected && Date.now() - cachedNavAnchorAt < 30_000) return cachedNavAnchor;
+    // The text search walks the whole page: reuse the entry while it is still on the page and
+    // search again only when it is gone or after 30 seconds.
+    if (cachedNavAnchor && cachedNavAnchor.isConnected && Date.now() - cachedNavAnchorAt < 4_000) return cachedNavAnchor;
     cachedNavAnchor = null;
     cachedNavLabel = null;
-    cachedNavBar = null;
-    cachedNavItems = [];
     cachedNavAnchorAt = Date.now();
-    const condition = NAV_LABELS.map((label) => `normalize-space(text())='${label}'`).join(" or ");
-    const result = document.evaluate(`//*[${condition}]`, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
-    const labels = [];
+    const result = document.evaluate("//*[normalize-space(text())='Priority List']", document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
     for (let index = 0; index < result.snapshotLength; index++) {
       const label = result.snapshotItem(index);
-      if (!label || host.contains(label) || label.closest(`[${NAV_ENTRY_ATTRIBUTE}]`)) continue;
+      if (!label || host.contains(label)) continue;
       const rect = label.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0 || rect.top < window.innerHeight * 0.7) continue;
-      labels.push(label);
-    }
-    if (labels.length < 3) return null;
-
-    // closest common ancestor of all names
-    let bar = labels[0].parentElement;
-    while (bar && !labels.every((label) => bar.contains(label))) bar = bar.parentElement;
-    if (!bar || bar.getBoundingClientRect().width < window.innerWidth * 0.5) return null;
-
-    // entries: the direct children of the bar that contain a name (the same level for every name)
-    const items = [];
-    for (const label of labels) {
+      if (rect.width <= 0 || rect.height <= 0 || rect.top < window.innerHeight * 0.75) continue;
+      // The navigation entry: the widest ancestor that is still a single item (not the whole bar).
       let item = label;
-      while (item.parentElement && item.parentElement !== bar) item = item.parentElement;
-      if (item.parentElement === bar && !items.includes(item)) items.push(item);
-    }
-    items.sort((left, right) => left.getBoundingClientRect().left - right.getBoundingClientRect().left);
-    if (items.length < 3) return null;
-    const tops = items.map((item) => item.getBoundingClientRect().top);
-    if (Math.max(...tops) - Math.min(...tops) > 12) return null; // no single row: not the bar
-
-    cachedNavBar = bar;
-    cachedNavItems = items;
-    cachedNavAnchor = items[0];
-    cachedNavLabel = firstTextElement(items[0]);
-    return items[0];
-  }
-  /* ── ODIN GO entry inside the Jarvis bottom navigation ──
-     The entry is a copy of an existing (inactive) Jarvis entry, so size, font, colours, hover and above all the
-     spacing come from the page itself: the bar distributes all entries evenly, ours included. If the bar cannot be
-     found (other Jarvis page) the floating button below is used instead. */
-  const NAV_ENTRY_ATTRIBUTE = "data-odin-go-entry";
-  let navEntry = null;
-
-  function firstTextElement(root) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    let node;
-    while ((node = walker.nextNode())) {
-      if (String(node.textContent || "").trim()) return node.parentElement;
+      while (item.parentElement && item.parentElement.getBoundingClientRect().width < window.innerWidth * 0.3) item = item.parentElement;
+      cachedNavAnchor = item;
+      cachedNavLabel = label;
+      return item;
     }
     return null;
   }
-  function nodePath(root, node) {
-    const path = [];
-    let current = node;
-    while (current && current !== root) {
-      const parent = current.parentNode;
-      if (!parent) return null;
-      path.unshift(Array.prototype.indexOf.call(parent.childNodes, current));
-      current = parent;
-    }
-    return path;
-  }
-  function nodeAt(root, path) {
-    let current = root;
-    for (const index of path || []) current = current?.childNodes?.[index] || null;
-    return current;
-  }
-  function isGreenish(color) {
-    const match = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(String(color || ""));
-    if (!match) return false;
-    const [red, green, blue] = [Number(match[1]), Number(match[2]), Number(match[3])];
-    return green > red + 25 && green > blue + 25;
-  }
-  function removeNavEntry() {
-    if (navEntry) navEntry.remove();
-    navEntry = null;
+
+  function reportDiagnosticMode(mode, event) {
+    activeDiagnosticMode = mode;
+    console.info('[ODIN GO][TEST START] ' + JSON.stringify({
+      mode, at: new Date().toISOString(),
+      hasJarvisFocus: document.hasFocus(),
+      target: event ? (event.altKey ? 'Alt' : event.shiftKey ? 'Shift' : event.ctrlKey ? 'Ctrl' : 'Normal') : 'Normal'
+    }));
   }
 
-  function buildNavEntry(template, entries) {
-    const label = firstTextElement(template);
-    if (!label) return null;
-    const labelStyle = window.getComputedStyle(label);
-    const labelRect = label.getBoundingClientRect();
-    // Jarvis draws the footer icons as a ::before pseudo-element (30x30 background image), not as an element.
-    const pseudoStyle = window.getComputedStyle(template, "::before");
-    const pseudoIcon = Boolean(pseudoStyle.content) && !["none", "normal"].includes(pseudoStyle.content)
-      && parseFloat(pseudoStyle.width) >= 10 && parseFloat(pseudoStyle.height) >= 10;
-    const siblingEntries = (entries && entries.length ? entries : [template]).filter((child) => child !== navEntry);
-    // The icon is the largest element above the label (an img, svg or a wrapper around a font icon).
-    let icon = null;
-    let largest = 0;
-    for (const element of (pseudoIcon ? [] : template.querySelectorAll("*"))) {
-      if (element === label || label.contains(element) || element.contains(label)) continue;
-      const rect = element.getBoundingClientRect();
-      if (rect.width < 10 || rect.height < 10 || rect.width > 90 || rect.height > 90 || rect.bottom > labelRect.top + 4) continue;
-      if (rect.width * rect.height > largest) { largest = rect.width * rect.height; icon = element; }
-    }
-    const iconRect = icon ? icon.getBoundingClientRect() : null;
-    const iconStyle = icon ? window.getComputedStyle(icon) : null;
-    const labelPath = nodePath(template, label);
-    const iconPath = icon ? nodePath(template, icon) : null;
-    if (!labelPath) return null;
-
-    const clone = template.cloneNode(true);
-    // The copy must never look like one of the page's own widgets. Mendix (Dojo/dijit) identifies widgets by the
-    // attribute widgetid and finds them by their unique names (mx-name-menuBar3-0): a duplicate confuses its widget
-    // registry, its focus tracking and its event handling. So every identifying attribute and every unique name is removed;
-    // the shared classes stay, so the copy still looks exactly like the other entries.
-    for (const element of [clone, ...clone.querySelectorAll("*")]) {
-      for (const attribute of [...element.attributes]) {
-        const name = attribute.name.toLowerCase();
-        if (name === "widgetid" || name === "id" || name === "href" || name === "name" || name === "for" || name.startsWith("data-") || name.startsWith("aria-controls") || name === "aria-current" || name === "aria-selected" || name === "onclick") {
-          element.removeAttribute(attribute.name);
-        }
-      }
-      for (const token of [...element.classList]) {
-        if (/active|selected|current/i.test(token) || /^mx-name-.+-\d+$/.test(token) || /^mx-name-index-/.test(token)) element.classList.remove(token);
-      }
-    }
-    if (pseudoIcon) {
-      // Keep only the classes every entry shares (layout, font, hover colour); entry-specific ones (e.g. PL-link)
-      // select the icon image and the badge must not be copied.
-      const shared = [...template.classList].filter((token) => siblingEntries.every((entry) => entry.classList.contains(token)));
-      clone.className = shared.join(" ");
-      clone.querySelectorAll("[class*=badge i]").forEach((badge) => badge.remove());
-    }
-    clone.setAttribute(NAV_ENTRY_ATTRIBUTE, "1");
-    clone.setAttribute("role", "button");
-    clone.setAttribute("tabindex", "0");
-    clone.setAttribute("title", "ODIN GO öffnen");
-    clone.setAttribute("aria-label", "ODIN GO öffnen");
-    clone.style.cursor = "pointer";
-
-    const cloneLabel = nodeAt(clone, labelPath);
-    if (!cloneLabel) return null;
-    cloneLabel.textContent = "ODIN GO";
-
-    if (pseudoIcon) {
-      const activeSibling = siblingEntries.map((entry) => firstTextElement(entry)).find((element) => element && isGreenish(window.getComputedStyle(element).color));
-      applyNavEntryIconStyle({
-        width: parseFloat(pseudoStyle.width),
-        height: parseFloat(pseudoStyle.height),
-        color: labelStyle.color,
-        hoverColor: activeSibling ? window.getComputedStyle(activeSibling).color : "#7ac558",
+  // Isolation fix: the normal launcher NEVER inserts a remote browsing context
+  // into the Jarvis/Mendix tab. Background opens a separate extension popup,
+  // whose address contains an opaque session ID, not the application key.
+  let openingIsolatedWorkspace = false;
+  async function openWorkspace() {
+    if (openingIsolatedWorkspace) return;
+    openingIsolatedWorkspace = true;
+    reportDiagnosticMode('ISOLATED-popup');
+    try {
+      // Opening must never wait for the backend: when it is slow or down (504) the click would otherwise do
+      // nothing at all. Identity and admin session are tried briefly; the popup opens in any case.
+      const withTimeout = (promise, ms, label) => Promise.race([
+        Promise.resolve(promise).catch((error) => { console.warn('[ODIN GO][OPEN] ' + label + ' fehlgeschlagen: ' + String(error?.message || error)); return null; }),
+        new Promise((resolve) => setTimeout(() => { console.warn('[ODIN GO][OPEN] ' + label + ' nach ' + ms + ' ms übersprungen'); resolve(null); }, ms)),
+      ]);
+      await withTimeout(loadSettings(), 2500, 'Einstellungen');
+      if (!identityToken) await withTimeout(verifyJarvisIdentity({ showPrompt:false, forceRetry:true }), 3000, 'Identitätsprüfung');
+      await withTimeout(restoreAdminAccess(), 2500, 'Admin-Sitzung');
+      const error = plannerUrlError();
+      if (error) throw new Error(error);
+      const workspaceUrl = buildUrl(remoteWorkspacePath);
+      const response = await chrome.runtime.sendMessage({
+        type: 'OPEN_ISOLATED_WORKSPACE', workspaceUrl
       });
-      attachNavEntryEvents(clone);
-      return clone;
+      if (!response?.ok) throw new Error(response?.message || 'Chrome-Fenster konnte nicht geöffnet werden.');
+      console.info('[ODIN GO][ISOLATED] ' + JSON.stringify({ok:true,iframeInsideJarvis:iframe.isConnected}));
+    } catch (error) {
+      const message = String(error?.message || error);
+      console.error('[ODIN GO][ISOLATED ERROR] ' + message);
+      visualProbeTitle.textContent = 'ODIN GO konnte nicht geöffnet werden';
+      visualProbeText.textContent = message;
+      setWorkspaceOpen(true,{probe:true});
+    } finally {
+      openingIsolatedWorkspace = false;
     }
-    const size = iconRect ? Math.round(Math.min(iconRect.width, iconRect.height)) : 24;
-    const holder = document.createElement("span");
-    holder.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="2.4"/><path d="M3 9.6h18M8 2.6v3.8M16 2.6v3.8"/><g fill="currentColor" stroke="none"><rect x="6.2" y="12.2" width="3" height="2.4" rx=".6"/><rect x="10.5" y="12.2" width="3" height="2.4" rx=".6"/><rect x="14.8" y="12.2" width="3" height="2.4" rx=".6"/><rect x="6.2" y="16.3" width="3" height="2.4" rx=".6"/><rect x="10.5" y="16.3" width="3" height="2.4" rx=".6"/></g></svg>`;
-    const svg = holder.firstElementChild;
-    svg.style.cssText = `display:block;flex:0 0 auto;color:${labelStyle.color};margin:${iconStyle ? iconStyle.margin : "0 auto"}`;
-    const cloneIcon = iconPath ? nodeAt(clone, iconPath) : null;
-    if (cloneIcon && ["img", "svg", "i", "canvas"].includes(cloneIcon.tagName.toLowerCase())) {
-      cloneIcon.replaceWith(svg);
-    } else if (cloneIcon) {
-      cloneIcon.replaceChildren(svg);
-      cloneIcon.style.backgroundImage = "none";
-      cloneIcon.style.webkitMaskImage = "none";
-      cloneIcon.style.maskImage = "none";
-      svg.style.margin = "auto";
-    } else {
-      cloneLabel.parentNode?.insertBefore(svg, cloneLabel);
-    }
-
-    attachNavEntryEvents(clone);
-    return clone;
   }
 
-  function attachNavEntryEvents(entry) {
-    const open = (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      void openWorkspace();
-    };
-    entry.addEventListener("click", open);
-    entry.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") open(event); });
-  }
-
-  // Icon of the entry as a ::before background image, exactly like the Jarvis entries (same box, same position).
-  function applyNavEntryIconStyle({ width, height, color, hoverColor }) {
-    const svg = (stroke) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.4"/><path d="M3 9.6h18M8 2.6v3.8M16 2.6v3.8"/><g fill="${stroke}" stroke="none"><rect x="6.2" y="12.2" width="3" height="2.4" rx=".6"/><rect x="10.5" y="12.2" width="3" height="2.4" rx=".6"/><rect x="14.8" y="12.2" width="3" height="2.4" rx=".6"/><rect x="6.2" y="16.3" width="3" height="2.4" rx=".6"/><rect x="10.5" y="16.3" width="3" height="2.4" rx=".6"/></g></svg>`;
-    const uri = (stroke) => `url("data:image/svg+xml,${encodeURIComponent(svg(stroke))}")`;
-    let style = document.getElementById("odin-go-nav-style");
-    if (!style) {
-      style = document.createElement("style");
-      style.id = "odin-go-nav-style";
-      document.head.appendChild(style);
+  // C: Exercise the entire extension-side startup (settings, Mendix identity
+  // lookup, admin session), but NEVER create or load a remote iframe.
+  // A/B alone did not distinguish the remote page from this startup work.
+  async function openIdentityOnly() {
+    if (backdrop.classList.contains('open')) return;
+    reportDiagnosticMode('C-startup-without-iframe');
+    visualProbeTitle.textContent = 'ODIN GO – Test C: Initialisierung ohne iframe';
+    visualProbeText.textContent = 'Die normale Erweiterungs-Initialisierung wird ausgeführt, aber die ODIN-GO-Webseite NICHT geladen. Bitte das Fenster schließen und Jarvis testen.';
+    setWorkspaceOpen(true, {probe:true});
+    const generation = workspaceGeneration;
+    try {
+      await loadSettings();
+      if (generation !== workspaceGeneration) return;
+      await verifyJarvisIdentity({showPrompt:false});
+      if (generation !== workspaceGeneration) return;
+      await restoreAdminAccess();
+      if (generation !== workspaceGeneration) return;
+      console.info('[ODIN GO][TEST C READY] ' + JSON.stringify({
+        mode:'C-startup-without-iframe', iframeConnected:iframe.isConnected,
+        identityAvailable:!!identityToken
+      }));
+      visualProbeText.textContent = 'Initialisierung abgeschlossen. Kein iframe geladen. Testfenster schließen und die Jarvis-Buttons prüfen.';
+    } catch(error) {
+      console.warn('[ODIN GO][TEST C ERROR]',String(error?.message||error));
     }
-    style.textContent = `[${NAV_ENTRY_ATTRIBUTE}]::before{content:"";background:${uri(color)} no-repeat center / ${Math.round(width)}px ${Math.round(height)}px !important}
-[${NAV_ENTRY_ATTRIBUTE}]:hover::before{background-image:${uri(hoverColor)} !important}`;
   }
 
-  // Off on purpose: every insert/remove inside the Mendix bar triggers Mendix's own resize detection, which re-runs
-  // _loadAndShowContent/_showPage and its microflows (seen in the console stack: removeNavEntry -> childList -> _showPage).
-  // That left Jarvis buttons "clickable but nothing loads". The floating button below never touches the page's DOM.
-  const INJECT_INTO_PAGE_NAV = false;
+  // D: Load ODIN GO into the isolated iframe without running the extra
+  // identity/admin startup normally performed when opening the workspace.
+  // A previously established user session may still be reused.
+  async function openIframeOnly() {
+    if (backdrop.classList.contains('open')) return;
+    reportDiagnosticMode('D-iframe-without-new-identity');
+    setWorkspaceOpen(true);
+    const generation = workspaceGeneration;
+    try {
+      await loadSettings();
+      if (generation !== workspaceGeneration) return;
+      selectTab('shiftplan',remoteWorkspacePath);
+      console.info('[ODIN GO][TEST D READY] ' + JSON.stringify({
+        mode:'D-iframe-without-new-identity', iframeConnected:iframe.isConnected,
+        frameHasSrc:!!iframe.getAttribute('src')
+      }));
+    } catch(error) {
+      console.warn('[ODIN GO][TEST D ERROR]',String(error?.message||error));
+    }
+  }
+  // E: A completely local, interactive iframe. No ODIN-GO app, credentials,
+  // identity lookup or network traffic. Click INSIDE the frame to give it focus.
+  function openBlankInteractiveFrame() {
+    if (backdrop.classList.contains('open')) return;
+    reportDiagnosticMode('E-blank-interactive-iframe');
+    diagnosticFrameMode = 'blank-interactive';
+    iframeDiagnosticText.textContent = 'Test E: In die graue iframe-Fläche klicken, dann hier schließen.';
+    setWorkspaceOpen(true);
+    iframe.srcdoc = `<!doctype html><html lang="de"><meta charset="utf-8"><title>ODIN GO Test E</title>
+      <body style="font:18px Arial,sans-serif;background:#dce2ea;color:#152235;padding:48px;">
+      <h2>Test E – Leeres iframe</h2><p>Bitte hier hineinklicken, dann oben rechts „Test schließen“ wählen.</p>
+      <button type="button" style="font:inherit;padding:10px 18px;">Fokus im iframe testen</button>
+      <p>Keine ODIN-GO-Webanwendung geladen.</p></body></html>`;
+    console.info('[ODIN GO][TEST E READY] ' + JSON.stringify({iframeConnected:iframe.isConnected, mode:activeDiagnosticMode}));
+  }
 
-  function injectNavEntry(anchor) {
-    if (!INJECT_INTO_PAGE_NAV) return false;
-    const bar = cachedNavBar;
-    const items = cachedNavItems.filter((item) => item.isConnected && item !== navEntry);
-    if (!bar || items.length < 3 || !items.includes(anchor)) return false;
-    if (navEntry && navEntry.isConnected && navEntry.parentElement === bar) return true;
-    removeNavEntry();
-    const plain = items.find((item) => {
-      const label = firstTextElement(item);
-      return label && !isGreenish(window.getComputedStyle(label).color);
-    });
-    const entry = buildNavEntry(plain || items[0], items);
-    if (!entry) return false;
-    bar.insertBefore(entry, items[0]);
-    // The entry must sit in the same row as the others (same top, comparable height); otherwise take it out again.
-    const entryRect = entry.getBoundingClientRect();
-    const referenceRect = items[0].getBoundingClientRect();
-    const sameRow = entryRect.width > 0 && Math.abs(entryRect.top - referenceRect.top) <= 10 && Math.abs(entryRect.height - referenceRect.height) <= 14;
-    if (!sameRow) {
-      entry.remove();
-      log("ODIN-GO-Eintrag passt nicht in die Leiste und wurde nicht eingefügt", {
-        entry: { top: Math.round(entryRect.top), height: Math.round(entryRect.height), width: Math.round(entryRect.width) },
-        reference: { top: Math.round(referenceRect.top), height: Math.round(referenceRect.height) },
-        bar: `${bar.tagName.toLowerCase()}.${String(bar.className || "").slice(0, 60)}`,
-      });
+  // F: Load the actual ODIN-GO page but prevent interaction or frame focus.
+  // It still loads and may postMessage; only the application itself is not operated.
+  async function openPassiveRemoteFrame() {
+    if (backdrop.classList.contains('open')) return;
+    reportDiagnosticMode('F-remote-loaded-no-interaction');
+    diagnosticFrameMode = 'remote-passive';
+    iframeDiagnosticText.textContent = 'Test F: ODIN GO nur laden lassen, NICHT darin klicken. Hier schließen.';
+    setWorkspaceOpen(true);
+    const generation = workspaceGeneration;
+    try {
+      await loadSettings();
+      if (generation !== workspaceGeneration) return;
+      selectTab('shiftplan', remoteWorkspacePath);
+      // selectTab can change display: it must never reenable mouse / keyboard.
+      iframe.inert = true;
+      iframe.style.pointerEvents = 'none';
+      iframe.tabIndex = -1;
+      console.info('[ODIN GO][TEST F READY] ' + JSON.stringify({iframeConnected:iframe.isConnected, srcPresent:!!iframe.getAttribute('src'), mode:activeDiagnosticMode}));
+    } catch(error) {
+      console.warn('[ODIN GO][TEST F ERROR] ' + String(error?.message||error));
+    }
+  }
+
+  // NAVIGATION: Visual-only mimic of native Jarvis footer.
+  // The extension never edits a Mendix element or creates a placeholder slot.
+  // Separate popup launch is intentionally untouched.
+  // 10 equal virtual footer slots: visual alignment ONLY. The native DOM is not
+  // moved, copied or reparented; CSS individual `translate` leaves Mendix layout
+  // dimensions and click handlers intact. All original inline styles are kept for
+  // restoration; never style a parent that contains more than one footer item.
+  const NAV_CAPTIONS = [
+    'Priority List', 'Smart Hands', 'Trouble Tickets', 'CC Installs',
+    'Installs', 'Deinstalls', 'Other Activities', 'IBX Request Central',
+    'Equinix Service Hub'
+  ];
+  const nativeSlotOffsets = new Map();
+  let uniformFooterEnabled = false;
+  let lastFooterDiagnostic = '';
+  function restoreFooterEntries(keep = new Set()) {
+    for (const [node, meta] of nativeSlotOffsets) {
+      if (keep.has(node)) continue;
+      if (node.isConnected && node.style.translate === meta.ownedValue) {
+        if (meta.oldValue) node.style.setProperty('translate', meta.oldValue, meta.oldPriority);
+        else node.style.removeProperty('translate');
+      }
+      nativeSlotOffsets.delete(node);
+    }
+  }
+  function locateFooterItem(caption, captions) {
+    const others = captions.filter(x => x.node !== caption.node).map(x => x.node);
+    let current = caption.node;
+    let chosen = null;
+    for (let step = 0; current && step < 10; step++, current = current.parentElement) {
+      if (current === document.body || current === document.documentElement) break;
+      if (others.some(n => current.contains(n))) break;
+      const r = current.getBoundingClientRect();
+      if (r.width > Math.max(350, window.innerWidth * .27) || r.height > 110) break;
+      // The whole item must contain the icon above the caption, not just the text.
+      if (r.width >= Math.max(60, caption.rect.width + 14) &&
+          r.height >= caption.rect.height + 17 &&
+          r.top <= caption.rect.top - 16 &&
+          r.bottom >= caption.rect.bottom - 2) chosen = current;
+    }
+    return chosen;
+  }
+  function alignFooterTenSlots() {
+    if (window.innerWidth < 1120) {
+      restoreFooterEntries();
+      uniformFooterEnabled = false;
       return false;
     }
-    navEntry = entry;
-    log("ODIN-GO-Eintrag in die Leiste eingefügt", {
-      bar: `${bar.tagName.toLowerCase()}.${String(bar.className || "").slice(0, 60)}`,
-      entries: items.length,
-      template: `${(plain || items[0]).tagName.toLowerCase()}.${String((plain || items[0]).className || "").slice(0, 60)}`,
+    const captions = NAV_CAPTIONS.map(nativeCaption);
+    if (captions.some(x => !x) ||
+        captions.some((x,i) => i && Math.abs(x.rect.top - captions[0].rect.top) > 7)) {
+      restoreFooterEntries();
+      uniformFooterEnabled = false;
+      return false;
+    }
+    const items = captions.map(c => locateFooterItem(c, captions));
+    if (items.some(x => !x) || new Set(items).size !== items.length) {
+      restoreFooterEntries();
+      uniformFooterEnabled = false;
+      return false;
+    }
+    // Never override preexisting per-element translate rules from Jarvis.
+    for (const node of items) {
+      const prior = nativeSlotOffsets.get(node);
+      if (!prior && node.style.translate && node.style.translate !== 'none') {
+        restoreFooterEntries();
+        uniformFooterEnabled = false;
+        return false;
+      }
+      if (prior && node.style.translate !== prior.ownedValue) {
+        restoreFooterEntries();
+        uniformFooterEnabled = false;
+        return false;
+      }
+    }
+    // Positions are based on unshifted centers, so repeated scans cannot drift.
+    const slot = window.innerWidth / (NAV_CAPTIONS.length + 1);
+    const proposed = items.map((node, i) => {
+      const old = nativeSlotOffsets.get(node);
+      const actualCenter = (captions[i].rect.left + captions[i].rect.right) / 2;
+      const originalCenter = actualCenter - (old?.offset || 0);
+      return Math.round((slot * (i + 1.5) - originalCenter) * 100) / 100;
     });
+    // Fail closed if Jarvis has changed the bottom menu unexpectedly.
+    if (proposed.some((px) => !Number.isFinite(px) || Math.abs(px) > window.innerWidth * .28)) {
+      restoreFooterEntries();
+      uniformFooterEnabled = false;
+      return false;
+    }
+    const current = new Set(items);
+    restoreFooterEntries(current);
+    items.forEach((node, i) => {
+      const old = nativeSlotOffsets.get(node) || {
+        oldValue:node.style.getPropertyValue('translate'),
+        oldPriority:node.style.getPropertyPriority('translate'), offset:0, ownedValue:''
+      };
+      const value = `${proposed[i]}px`;
+      if (old.ownedValue !== value) node.style.translate = value;
+      nativeSlotOffsets.set(node, {...old, offset:proposed[i], ownedValue:value});
+    });
+    uniformFooterEnabled = true;
+    const report = `${Math.round(window.innerWidth)}:${proposed.map(x=>Math.round(x)).join(',')}`;
+    if (lastFooterDiagnostic !== report) {
+      lastFooterDiagnostic = report;
+      console.info('[ODIN GO][TEN SLOTS] '+JSON.stringify({
+        slotWidth:Math.round(slot*10)/10, nativeOffsets:proposed.map(Math.round),
+        nativeEntries:NAV_CAPTIONS.length, overlaySlot:0
+      }));
+    }
     return true;
   }
-  async function openWorkspace() {
-    setWorkspaceOpen(true);
-    await loadSettings();
-    await verifyJarvisIdentity({ showPrompt: false });
-    await restoreAdminAccess();
-    selectTab("shiftplan", remoteWorkspacePath);
-  }
-  function positionLauncher() {
-    const anchor = findBottomNavAnchor();
-    // Preferred: an entry inside the Jarvis navigation (identical look and spacing). The floating button is the fallback.
-    if (anchor && injectNavEntry(anchor)) {
-      launcher.style.setProperty('display', 'none', 'important');
-      lastLauncherPlacement = '';
-      return;
+  let stableLauncherGeometry = null;
+  let stableLauncherViewport = '';
+  let lastMeasurement = null;
+  let lastMeasurementKey = '';
+  let measuredTwoConsecutiveFrames = false;
+  let navLastSeenAt = 0;
+
+  function nativeCaption(text) {
+    const matches = document.evaluate("//*[normalize-space(text())='" + text + "']", document,
+      null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+    let best = null;
+    for (let index=0; index<matches.snapshotLength; index++) {
+      const node=matches.snapshotItem(index);
+      if (!(node instanceof Element) || host.contains(node)) continue;
+      const r=node.getBoundingClientRect();
+      if (r.width < 23 || r.width > 175 || r.height < 8 || r.height > 34 ||
+          r.top < window.innerHeight - 145 || r.bottom > window.innerHeight+3) continue;
+      if (getComputedStyle(node).visibility==='hidden') continue;
+      // Prefer the actual leaf text over an enclosing menu wrapper.
+      if (!best || r.width<best.rect.width) best={node,rect:r};
     }
-    removeNavEntry();
-    launcher.style.removeProperty('display');
-    let width = 96;
-    let height = 56;
-    let left = 8;
-    let top = window.innerHeight - height;
-    let iconSize = 26;
-    let padTop = 8;
-    let gap = 4;
-    let font = { family: '"Segoe UI",system-ui,Arial,sans-serif', size: 11, weight: "500", spacing: "normal", lineHeight: "1.1" };
-    if (anchor) {
-      const rect = anchor.getBoundingClientRect();
-      height = Math.max(40, Math.round(rect.height));
-      width = Math.min(110, Math.max(72, Math.round(height * 1.7)));
-      top = Math.round(rect.top);
-      left = Math.max(4, Math.round(rect.left / 2 - width / 2));
-      // Take the look from the Jarvis entry itself: label font and the position of icon and label inside the box.
-      if (cachedNavLabel) {
-        const style = window.getComputedStyle(cachedNavLabel);
-        const labelRect = cachedNavLabel.getBoundingClientRect();
-        font = { family: style.fontFamily, size: parseFloat(style.fontSize) || 11, weight: style.fontWeight, spacing: style.letterSpacing, lineHeight: style.lineHeight };
-        const iconElement = [...anchor.querySelectorAll('img,svg,i,span,div')].find((element) => {
-          if (element === cachedNavLabel || cachedNavLabel.contains(element) || element.contains(cachedNavLabel)) return false;
-          const iconRect = element.getBoundingClientRect();
-          return iconRect.width >= 12 && iconRect.width <= 64 && iconRect.height >= 12 && iconRect.height <= 64 && iconRect.bottom <= labelRect.top + 4;
-        });
-        if (iconElement) {
-          const iconRect = iconElement.getBoundingClientRect();
-          iconSize = Math.round(Math.max(iconRect.width, iconRect.height));
-          padTop = Math.max(0, Math.round(iconRect.top - rect.top));
-          gap = Math.max(0, Math.round(labelRect.top - iconRect.bottom));
+    return best;
+  }
+
+  function findNavigationIcon(caption) {
+    // Native Jarvis icons can be SVGs, font icons (<i>) or icons using ::before.
+    // Pick the centered, visibly sized icon immediately above this caption.
+    // Jarvis footer items are <a> with a .glyphicon span or an <img> followed by the label text.
+    const anchor=caption.node.closest ? caption.node.closest('a') : null;
+    const direct=anchor && anchor.querySelector(':scope > .glyphicon, :scope > img, :scope > svg, :scope > i');
+    if (direct) {
+      const dr=direct.getBoundingClientRect();
+      if (dr.width>=12 && dr.width<=56 && dr.height>=10) {
+        // <img> is height-limited (16px) but 20px wide: the glyph box is the wider side.
+        const size=Math.max(dr.width,dr.height);
+        return {left:dr.left+(dr.width-size)/2,top:dr.top+(dr.height-size)/2,width:size,height:size,right:dr.right,bottom:dr.bottom};
+      }
+    }
+    const labelCenter=caption.rect.left+caption.rect.width/2;
+    let container=caption.node.parentElement;
+    let winner=null, winnerScore=Infinity;
+    for (let level=0; container && level<6; level++,container=container.parentElement) {
+      const cr=container.getBoundingClientRect();
+      if (cr.width > Math.min(420,window.innerWidth*.27) || cr.height > 135) break;
+      for (const el of container.querySelectorAll('svg,img,i,[class*="fa-"],[class*="icon"]')) {
+        if (caption.node.contains(el) || el===caption.node) continue;
+        const r=el.getBoundingClientRect();
+        if (r.width < 17 || r.height < 17 || r.width > 56 || r.height > 56 ||
+            r.bottom > caption.rect.top+5 || r.top < caption.rect.top-87) continue;
+        const center=r.left+r.width/2;
+        const dx=Math.abs(center-labelCenter);
+        if (dx>46) continue;
+        const gap=Math.abs(caption.rect.top-r.bottom);
+        const score=dx*2.3+Math.abs(gap-3)*.38+Math.abs(Math.max(r.width,r.height)-30)*.10;
+        if (score<winnerScore) {winner=r;winnerScore=score;}
+      }
+    }
+    return winner;
+  }
+
+  function fontSizeForIcon(caption) {
+    return parseFloat(getComputedStyle(caption.node).fontSize)||12;
+  }
+
+  function measureNativeNavigation() {
+    const priority=nativeCaption('Priority List');
+    const smart=nativeCaption('Smart Hands');
+    if (!priority || !smart ||
+        Math.abs(priority.rect.top-smart.rect.top)>3 ||
+        smart.rect.left<=priority.rect.left ||
+        priority.rect.left < 68) return null;
+    const iconA=findNavigationIcon(priority), iconB=findNavigationIcon(smart);
+    if (iconA && iconB && Math.abs(iconA.top-iconB.top)>4) return null;
+    const cssA=getComputedStyle(priority.node),cssB=getComputedStyle(smart.node);
+    // Active Jarvis section is green. Mirror the *inactive* button typography,
+    // so ODIN GO does not incorrectly look selected when Priority List is active.
+    const isAccent=(color)=>{const m=String(color).match(/\d+(?:\.\d+)?/g);if(!m||m.length<3)return false;const rgb=m.slice(0,3).map(Number);return Math.max(...rgb)-Math.min(...rgb)>35;};
+    const captionCss=isAccent(cssA.color)&&!isAccent(cssB.color)?cssB:cssA;
+    const iconSize=iconA ? Math.round(Math.max(iconA.width,iconA.height)) : 31;
+    // Native icons are ~2.5x the caption size; never render ours visibly smaller than that.
+    const visualSize=Math.max(14,Math.min(42,iconSize));
+    const iconY=iconA ? iconA.top+(iconA.height-visualSize)/2 : priority.rect.top-visualSize-4;
+    // Match positions in viewport coordinates; both icon and caption move as one unit.
+    const top=Math.max(0,Math.floor(Math.min(iconY,priority.rect.top)-1));
+    const labelTop=Math.round(priority.rect.top-top);
+    const captionCenter=priority.rect.left+priority.rect.width/2;
+    const available=Math.floor(priority.rect.left-8);
+    // The native first item starts too close to the left edge for another equal-width slot.
+    // Keep the overlay left-aligned and preserve every original navigation button.
+    const width=uniformFooterEnabled ? window.innerWidth / 10 : Math.max(68,Math.min(100,available));
+    // Effective rendered size: calibrate against the real text width so CSS zoom,
+    // transforms or nested wrappers in Jarvis cannot make the label smaller than the native ones.
+    const textWidth=(node)=>{try{const r=document.createRange();r.selectNodeContents(node);return r.getBoundingClientRect().width;}catch{return 0;}};
+    const computedSize=parseFloat(captionCss.fontSize)||12;
+    let fontSize=computedSize;
+    try {
+      const ctx=document.createElement('canvas').getContext('2d');
+      ctx.font=`${captionCss.fontStyle||'normal'} ${captionCss.fontWeight||'400'} ${computedSize}px ${captionCss.fontFamily||'Arial,sans-serif'}`;
+      const ref=ctx.measureText('Priority List').width;
+      const real=textWidth(priority.node);
+      if (ref>0 && real>0) {
+        const ratio=real/ref;
+        if (ratio>0.6 && ratio<1.8) fontSize=Math.round(computedSize*ratio*10)/10;
+      }
+    } catch {}
+    const labelLineHeight=(parseFloat(captionCss.lineHeight)||Math.round(fontSize*1.2));
+    return {
+      left:0, top, width,
+      height:Math.max(44,Math.min(80,Math.ceil(priority.rect.bottom-top+2))),
+      iconTop:Math.round(iconY-top),iconSize:visualSize,
+      labelTop,
+      fontFamily:captionCss.fontFamily||'Arial,sans-serif',
+      fontSize:Math.max(10,Math.min(18,fontSize)),
+      fontWeight:captionCss.fontWeight||'400',
+      fontSpacing:captionCss.letterSpacing||'normal',
+      fontLineHeight:captionCss.lineHeight==='normal' ? `${labelLineHeight}px`:captionCss.lineHeight,
+      fontColor:captionCss.color||'#ffffff',
+      nativeIconCenter:iconA ? Math.round(iconA.left+iconA.width/2):Math.round(captionCenter),
+      nativeLabelCenter:Math.round(captionCenter)
+    };
+  }
+
+  function applyNavigationGeometry(layout) {
+    if (!layout) return;
+    const icon=launcher.querySelector('.lx-icon');
+    const label=launcher.querySelector('.lx-text');
+    launcher.style.bottom='auto';
+    launcher.style.left=`${layout.left}px`;
+    launcher.style.top=`${layout.top}px`;
+    launcher.style.width=`${layout.width}px`;
+    launcher.style.height=`${layout.height}px`;
+    icon.style.width=`${layout.iconSize}px`;
+    icon.style.height=`${layout.iconSize}px`;
+    icon.style.left=`${Math.round((layout.width-layout.iconSize)/2)}px`;
+    icon.style.top=`${layout.iconTop}px`;
+    label.style.top=`${layout.labelTop}px`;
+    label.style.fontFamily=layout.fontFamily;
+    label.style.fontSize=`${layout.fontSize}px`;
+    label.style.fontWeight=layout.fontWeight;
+    label.style.letterSpacing=layout.fontSpacing;
+    label.style.lineHeight=layout.fontLineHeight;
+    label.style.color=layout.fontColor;
+    if (!backdrop.classList.contains('open')) launcher.style.display='block';
+    appMenu.style.left=`${layout.left}px`;
+    appMenu.style.top=`${Math.max(0,layout.top-8)}px`;
+  }
+
+  function positionLauncher() {
+    alignFooterTenSlots();
+    const viewport=`${window.innerWidth}x${window.innerHeight}`;
+    if (stableLauncherViewport!==viewport) {
+      stableLauncherViewport=viewport;
+      stableLauncherGeometry=null;
+      lastMeasurement=null;
+      lastMeasurementKey='';
+      measuredTwoConsecutiveFrames=false;
+    }
+    if (!stableLauncherGeometry) {
+      const m=measureNativeNavigation();
+      if (m) {
+        navLastSeenAt=Date.now();
+        const key=[m.top,m.iconTop,m.labelTop,m.iconSize,m.fontSize,m.width,m.fontFamily].join(':');
+        if (key===lastMeasurementKey) {
+          stableLauncherGeometry=m;
+          console.info('[ODIN GO][NAV LOCKED] '+JSON.stringify({
+            iconY:m.top+m.iconTop,labelY:m.top+m.labelTop,
+            iconSize:m.iconSize,fontSize:m.fontSize,width:m.width
+          }));
         } else {
-          iconSize = Math.round(height * 0.5);
+          lastMeasurementKey=key;
+          lastMeasurement=m;
+          if (!measuredTwoConsecutiveFrames) {
+            measuredTwoConsecutiveFrames=true;
+            requestAnimationFrame(()=>requestAnimationFrame(positionLauncher));
+          }
         }
       }
     }
-    const placement = `${top}:${left}:${height}:${width}:${iconSize}:${padTop}:${gap}:${font.size}:${font.family}`;
-    if (placement === lastLauncherPlacement && launcher.style.display === "block") return;
-    lastLauncherPlacement = placement;
-    const face = launcher.querySelector('.lx-face');
-    const icon = launcher.querySelector('.lx-icon');
-    const label = launcher.querySelector('.lx-text');
-    launcher.style.bottom = 'auto';
-    launcher.style.top = `${Math.max(0, top)}px`;
-    launcher.style.left = `${left}px`;
-    launcher.style.right = 'auto';
-    launcher.style.width = `${width}px`;
-    launcher.style.height = `${height}px`;
-    if (face) { face.style.justifyContent = 'flex-start'; face.style.paddingTop = `${padTop}px`; face.style.gap = `${gap}px`; }
-    if (icon) { icon.style.width = `${iconSize}px`; icon.style.height = `${iconSize}px`; }
-    if (label) {
-      label.style.fontFamily = font.family;
-      label.style.fontSize = `${font.size}px`;
-      label.style.fontWeight = font.weight;
-      label.style.letterSpacing = font.spacing;
-      label.style.lineHeight = font.lineHeight;
-      label.style.color = '#ffffff';
-    }
-    launcher.style.display = 'block';
-    appMenu.style.top = `${Math.max(0, top - 8)}px`;
-    appMenu.style.left = `${left}px`;
+    // No temporary, wrongly aligned button during Jarvis boot or font swaps.
+    // If Jarvis has no recognizable footer at all, use a conservative fallback.
+    const g=stableLauncherGeometry ||
+      ((Date.now()-navigationStartMs>4500) ? lastMeasurement || {
+        left:0,top:Math.max(0,window.innerHeight-57),width:(uniformFooterEnabled ? window.innerWidth/10 : 80),height:55,
+        iconTop:4,iconSize:30,labelTop:36,
+        fontFamily:'Arial,sans-serif',fontSize:12,fontWeight:'400',
+        fontSpacing:'normal',fontLineHeight:'13px',fontColor:'#ffffff'
+      } : null);
+    if (!g) return;
+    applyNavigationGeometry(g);
   }
+  const navigationStartMs=Date.now();
   const baseTabs = [
     ["shiftplan", "Dienstplan", "/shiftplan"],
     ["drafts", "Drafts", "/drafts"],
     ["week", "Wochenplan", "/shiftplan/week"],
     ["day", "Tagesplan", "/tagesplanung"],
+    ["operations", "Operations", "/operations"],
     ["wellbeing", "Wellbeing", "/wellbeing"],
     ["preferences", "Settings", "/preferences"],
     ["admin", "Settings Admin", "/admin-settings"],
@@ -891,7 +1084,9 @@
     if (id === "admin" && !adminToken && !hasPasswordlessAdminAccess()) {
       adminLogin.classList.add("open");
       iframe.style.display = "none";
-      window.setTimeout(() => adminPasswordInput.focus(), 0);
+      window.setTimeout(() => {
+        if (backdrop.classList.contains('open')) adminPasswordInput.focus();
+      }, 0);
     } else if (path) {
       const urlError = plannerUrlError();
       if (urlError) {
@@ -928,8 +1123,17 @@
 
   iframe.addEventListener("load", () => {
     iframeReady = iframe.getAttribute("src") !== "about:blank";
+    if (activeDiagnosticMode.startsWith('E-') || activeDiagnosticMode.startsWith('F-')) {
+      console.info('[ODIN GO][FRAME LOAD] ' + JSON.stringify({
+        mode:activeDiagnosticMode, documentHasFocus:document.hasFocus(),
+        activeTag:document.activeElement?.tagName || 'none',
+        frameInert:iframe.inert, frameConnected:iframe.isConnected,
+      }));
+    }
   });
-  iframe.addEventListener("error", () => offlineFallback.classList.add("open"));
+  iframe.addEventListener("error", () => {
+    if (backdrop.classList.contains('open')) offlineFallback.classList.add('open');
+  });
 
   async function loadSettings() {
     // Policy > values saved on this PC > Chrome sync (merged by the service worker).
@@ -996,16 +1200,12 @@
     return candidates[0]?.element || null;
   }
 
-  async function restoreSavedJarvisIdentity() {
-    const saved = await chrome.storage.local.get("odinGoJarvisIdentity");
-    const identity = saved.odinGoJarvisIdentity;
-    if (!identity || typeof identity !== "object" || !String(identity.email || identity.jarvisUserName || "").trim()) return;
-    jarvisSessionIdentity = {
-      email: String(identity.email || "").trim().toLowerCase(),
-      displayName: String(identity.displayName || "").trim(),
-      jarvisUserName: String(identity.jarvisUserName || identity.email || "").trim(),
-    };
-    void verifyJarvisIdentity({ showPrompt: false });
+  // 0.9.35: A saved username is NOT proof of the current Jarvis SSO user.
+  // This extension is used on shared terminals. Discard the legacy cache and
+  // obtain identity from the authenticated Mendix page for each page session.
+  async function clearLegacyIdentityCache() {
+    try { await chrome.storage.local.remove("odinGoJarvisIdentity"); }
+    catch (error) { console.warn("[ODIN GO] Alter Identitätscache konnte nicht gelöscht werden.", error?.message); }
   }
 
   function performOneTimeProfileProbe() {
@@ -1021,9 +1221,10 @@
       window.setTimeout(() => void verifyJarvisIdentity({ showPrompt: false, preferLive: true }), 100);
       return;
     }
-    profileButtonUsedForProbe = profileButton;
-    profileButton.click();
-    window.setTimeout(() => void verifyJarvisIdentity({ showPrompt: false, preferLive: true }), 550);
+    // Never programmatically click a Jarvis profile control. Mendix may treat
+    // synthetic clicks as UI state transitions unrelated to ODIN GO.
+    // The identity can still be resolved from a saved session or after the
+    // user opens their own profile menu.
   }
 
   function readJarvisIdentity({ preferLive = false } = {}) {
@@ -1042,7 +1243,7 @@
       candidates.push({ element, email, rect: element.getBoundingClientRect() });
     }
     const matches = candidates
-      .filter(({ rect }) => rect.top < 620 && rect.width >= 1 && rect.width < 900 && rect.height < 600)
+      .filter(({ rect }) => rect.top >= 0 && rect.top < 300 && rect.left > window.innerWidth * 0.50 && rect.width >= 1 && rect.width < 900 && rect.height < 300)
       .sort((left, right) => (right.rect.left - left.rect.left) || (left.rect.width * left.rect.height) - (right.rect.width * right.rect.height));
 
     const match = matches[0];
@@ -1067,46 +1268,29 @@
 
   let lastPageSessionProbeAt = 0;
   /**
-   * Second source for the Jarvis user: the Mendix client object of the page (read by the service
-   * worker in the page's own JavaScript world). It works even when the profile menu was never opened
-   * and the DOM probe finds nothing. At most once per 30 seconds.
+   * Read the CURRENT authenticated Mendix session instead of trusting cached
+   * profile text. A short in-memory cache only avoids repeated page injections.
+   * Never reuse this information across Jarvis page reloads or different users.
    */
-  async function readJarvisSessionFromPage() {
-    if (Date.now() - lastPageSessionProbeAt < 30_000) return null;
+  async function readJarvisSessionFromPage({ force = false } = {}) {
+    if (!force && Date.now() - lastPageSessionProbeAt < 30_000) return jarvisSessionIdentity;
     lastPageSessionProbeAt = Date.now();
     const response = await chrome.runtime.sendMessage({ type: "READ_JARVIS_SESSION" }).catch(() => null);
     if (!response?.ok) return null;
     const { email, userName, displayName } = response.session || {};
-    log("Jarvis-Benutzer aus der Mendix-Sitzung gelesen");
-    return { email: String(email || "").toLowerCase(), displayName: displayName || "", jarvisUserName: userName || email || "" };
-  }
-
-  /**
-   * The Mendix session often only knows the user name ("nschauer"). The e-mail shown in the Jarvis profile menu
-   * is a second, reliable identifier, so it is read as well (open menu, or the menu is opened once and closed again).
-   */
-  let emailProbeAttempted = false;
-  async function enrichIdentityWithEmail(identity) {
-    if (!identity || identity.email) return identity;
-    const merge = (found) => ({
-      email: found.email,
-      displayName: found.displayName || identity.displayName || "",
-      jarvisUserName: identity.jarvisUserName || "",
+    const identity = {
+      email: String(email || "").trim().toLowerCase(),
+      displayName: String(displayName || "").trim(),
+      jarvisUserName: String(userName || "").trim(),
+    };
+    if (!identity.jarvisUserName && !identity.email) return null;
+    // Preserve the exact Mendix login name; do not synthesize a corporate email
+    // or guess a staff member from the display name.
+    jarvisSessionIdentity = identity;
+    log("Aktuelle Jarvis-Sitzung erkannt", {
+      jarvisUserName: identity.jarvisUserName, hasEmail: Boolean(identity.email)
     });
-    const live = readJarvisIdentity({ preferLive: true });
-    if (live?.email) return merge(live);
-    if (emailProbeAttempted) return identity;
-    const active = document.activeElement;
-    if (document.visibilityState !== "visible" || (active instanceof HTMLElement && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)))) return identity;
-    const profileButton = findJarvisProfileButton();
-    if (!profileButton) return identity;
-    emailProbeAttempted = true;
-    const wasOpen = profileButton.getAttribute("aria-expanded") === "true";
-    if (!wasOpen) profileButton.click();
-    await new Promise((resolve) => window.setTimeout(resolve, 600));
-    const found = readJarvisIdentity({ preferLive: true });
-    if (!wasOpen && profileButton.isConnected && profileButton.getAttribute("aria-expanded") !== "false") profileButton.click();
-    return found?.email ? merge(found) : identity;
+    return identity;
   }
 
   // Without a recognised Jarvis user the scans must not run forever: back off 15 s, 30 s ... up to 5 min.
@@ -1117,14 +1301,13 @@
     identityBackoffUntil = Date.now() + Math.min(300_000, 15_000 * 2 ** Math.min(identityFailures - 1, 5));
   }
 
-  async function verifyJarvisIdentity({ showPrompt = true, preferLive = false } = {}) {
+  async function verifyJarvisIdentity({ showPrompt = true, preferLive = false, forceRetry = false } = {}) {
     if (identityVerificationPending) return false;
-    if (!showPrompt && !preferLive && Date.now() < identityBackoffUntil) return false;
-    // Jarvis renders the account popover asynchronously. Keep a previously
-    // verified device identity when the live popover is not available yet.
-    let identity = readJarvisIdentity({ preferLive })
-      || (preferLive ? jarvisSessionIdentity : null)
-      || await readJarvisSessionFromPage();
+    if (!forceRetry && !showPrompt && !preferLive && Date.now() < identityBackoffUntil) return false;
+    // Prefer current SSO in the Mendix client. A visible profile menu is a
+    // fallback, NEVER a saved identity from an earlier Chrome session.
+    const pageIdentity = await readJarvisSessionFromPage({ force: forceRetry || preferLive || showPrompt });
+    const identity = pageIdentity || readJarvisIdentity({ preferLive: true });
     if (!identity) {
       log("Kein Jarvis-Profil erkannt; Backend-Aufruf wird noch nicht gestartet.");
       noteIdentityFailure();
@@ -1138,10 +1321,10 @@
       return false;
     }
 
-    if ((identity.email || identity.jarvisUserName) === lastRejectedEmail && Date.now() - lastRejectedAt < 30_000 && !showPrompt) return false;
+    const rejectionKey = `${identity.jarvisUserName.toLowerCase()}|${identity.email.toLowerCase()}`;
+    if (!forceRetry && rejectionKey === lastRejectedEmail && Date.now() - lastRejectedAt < 30_000 && !showPrompt) return false;
 
     identityVerificationPending = true;
-    identity = await enrichIdentityWithEmail(identity).catch(() => identity);
     const response = await chrome.runtime.sendMessage({ type: "VERIFY_JARVIS_IDENTITY", identity })
       .catch(() => null)
       .finally(() => { identityVerificationPending = false; });
@@ -1149,7 +1332,7 @@
     if (!response?.ok) {
       verifiedUser = null;
       identityToken = "";
-      lastRejectedEmail = identity.email || identity.jarvisUserName || "";
+      lastRejectedEmail = rejectionKey;
       lastRejectedAt = Date.now();
       noteIdentityFailure();
       employeeNode.textContent = identity.email || identity.jarvisUserName || "Jarvis-Benutzer";
@@ -1166,13 +1349,8 @@
     identityToken = response.token;
     lastRejectedEmail = "";
     lastRejectedAt = 0;
-    void chrome.storage.local.set({
-      odinGoJarvisIdentity: {
-        email: verifiedUser.email || identity.email || "",
-        displayName: verifiedUser.displayName || identity.displayName || "",
-        jarvisUserName: identity.jarvisUserName || identity.email || verifiedUser.email || "",
-      },
-    });
+    // Deliberately do NOT persist SSO usernames across page sessions or staff.
+    // The VM remains authoritative for employee mapping and permissions.
     // Close the menu again when ODIN GO opened it only for the first read.
     if (profileButtonUsedForProbe) {
       // Close the menu only when it is still open; a click on a closed menu would reopen it.
@@ -1195,7 +1373,14 @@
     return `${Number(item?.id)}:${String(item?.occurrence_key || (item?.preview ? "preview" : "current"))}`;
   }
 
+  // The notification is shown in its own Chrome window (notification.html), not inside Jarvis. The in-page card
+  // below is only the fallback when Chrome refuses to open the window.
+  let notificationWindowOpen = false;
   function closeCurrentNotification() {
+    if (notificationWindowOpen) {
+      notificationWindowOpen = false;
+      void chrome.runtime.sendMessage({ type: "CLOSE_NOTIFICATION_WINDOW" }).catch(() => {});
+    }
     notificationPopup.classList.remove("open");
     notificationPopup.classList.remove("instruction");
     if (activeNotificationKey) queuedNotificationIds.delete(activeNotificationKey);
@@ -1205,7 +1390,7 @@
   }
 
   function showNextJarvisNotification() {
-    if (notificationPopup.classList.contains("open")) return;
+    if (notificationPopup.classList.contains("open") || notificationWindowOpen) return;
     const item = pendingNotifications.shift();
     if (!item) return;
     markNotificationReceived(item);
@@ -1215,8 +1400,15 @@
     notificationTitle.textContent = item.title || "Notification";
     notificationBody.textContent = item.body || "";
     notificationMeta.textContent = `Erstellt von ${item.created_by || "Unbekannt"}${item.created_at ? ` · ${new Date(item.created_at).toLocaleString("de-DE")}` : ""}`;
-    notificationPopup.classList.toggle("instruction", item.notification_kind === "instruction");
-    notificationPopup.classList.add("open");
+    notificationWindowOpen = true;
+    void chrome.runtime.sendMessage({ type: "OPEN_NOTIFICATION_WINDOW", item, identityToken }).catch(() => null).then((response) => {
+      if (response?.ok) return;
+      // Fallback: show the card inside the page.
+      notificationWindowOpen = false;
+      console.warn("ODIN GO: Notification-Fenster konnte nicht geöffnet werden, Anzeige in der Seite.", response?.message || "");
+      notificationPopup.classList.toggle("instruction", item.notification_kind === "instruction");
+      notificationPopup.classList.add("open");
+    });
     notificationClose.onclick = async () => {
       const notificationKey = getNotificationKey(item);
       closeCurrentNotification();
@@ -1233,6 +1425,21 @@
       }, 180);
     };
   }
+
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message?.type !== "NOTIFICATION_WINDOW_CLOSED") return;
+    if (!notificationWindowOpen && !activeNotification) return;
+    const item = activeNotification;
+    const key = message.key || (item ? getNotificationKey(item) : "");
+    notificationWindowOpen = false;
+    closeCurrentNotification();
+    // Closed without confirming: hidden for this session; it returns after the next page load.
+    if (!message.dismissed && key) sessionSnoozedNotifications.add(key);
+    window.setTimeout(() => {
+      showNextJarvisNotification();
+      if (item && !item.preview) void loadJarvisNotifications();
+    }, 180);
+  });
 
   async function loadJarvisNotifications() {
     if (!identityToken || notificationLoadPending) return;
@@ -1363,63 +1570,27 @@
     }
   });
 
-  launcher.addEventListener("pointerdown", (event) => {
-    return; // fixed placement in the bottom navigation: no dragging
-    if (event.button !== 0) return;
-    const rect = launcher.getBoundingClientRect();
-    launcherDrag = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      startLeft: rect.left,
-      startTop: rect.top,
-      moved: false,
-    };
-    launcher.classList.add("dragging");
-    launcher.setPointerCapture(event.pointerId);
-    event.stopPropagation();
-  });
+  // Launcher is stationary. Do not capture or cancel Jarvis pointer events.
 
-  launcher.addEventListener("pointermove", (event) => {
-    if (!launcherDrag || launcherDrag.pointerId !== event.pointerId) return;
-    const deltaX = event.clientX - launcherDrag.startX;
-    const deltaY = event.clientY - launcherDrag.startY;
-    if (!launcherDrag.moved && Math.hypot(deltaX, deltaY) < 4) return;
-    launcherDrag.moved = true;
-    applyLauncherPosition(launcherPositionFromPixels(launcherDrag.startLeft + deltaX, launcherDrag.startTop + deltaY));
-    event.preventDefault();
-    event.stopPropagation();
-  });
-
-  function finishLauncherDrag(event) {
-    if (!launcherDrag || launcherDrag.pointerId !== event.pointerId) return;
-    const moved = launcherDrag.moved;
-    launcherDrag = null;
-    launcher.classList.remove("dragging");
-    try { launcher.releasePointerCapture(event.pointerId); } catch {}
-    if (moved && launcherPosition) {
-      suppressLauncherClick = true;
-      void persistLauncherPosition(launcherPosition);
-      window.setTimeout(() => { suppressLauncherClick = false; }, 250);
-      event.preventDefault();
-    }
-    event.stopPropagation();
-  }
-
-  launcher.addEventListener("pointerup", finishLauncherDrag);
-  launcher.addEventListener("pointercancel", finishLauncherDrag);
-
-  launcher.addEventListener("click", () => {
+  // Stable entry point: modifier keys no longer reopen a cross-origin iframe
+  // inside the Mendix document. Old diagnostics are kept as inert code for audit.
+  launcher.addEventListener("click", (event) => {
     if (suppressLauncherClick) return;
+    event.preventDefault();
     void openWorkspace();
   });
+  iframeDiagnosticClose.addEventListener('click', () => setWorkspaceOpen(false));
+  visualProbeClose.addEventListener('click', () => setWorkspaceOpen(false));
   closeButton.addEventListener("click", () => setWorkspaceOpen(false));
   offlineFallbackClose.addEventListener("click", () => setWorkspaceOpen(false));
   backdrop.addEventListener("click", (event) => { if (event.target === backdrop) setWorkspaceOpen(false); });
   optionsButton.addEventListener("click", () => chrome.runtime.sendMessage({ type: "OPEN_OPTIONS" }));
   expandButton.addEventListener("click", () => setWindowExpanded(!panel.classList.contains("expanded")));
 
-  for (const eventName of ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick', 'keydown', 'keyup', 'keypress', 'beforeinput', 'input']) {
+  // Deliberately do NOT swallow pointerdown/mousedown/mouseup/click at the document boundary.
+  // The overlay physically covers Jarvis, and native Mendix controls aren't the target.
+  // Swallowing only part of a pointer sequence may leave global Mendix state hanging.
+  for (const eventName of ['keydown', 'keyup', 'keypress', 'beforeinput', 'input']) {
     root.querySelector('.panel').addEventListener(eventName, (event) => event.stopPropagation());
   }
 
@@ -1445,7 +1616,7 @@
   chrome.storage.local.get("odinGoWindowExpanded").then((saved) => {
     if (saved?.odinGoWindowExpanded === true) setWindowExpanded(true);
   }).catch(() => {});
-  void restoreSavedJarvisIdentity();
+  void clearLegacyIdentityCache();
   window.setTimeout(performOneTimeProfileProbe, 900);
   // Jarvis is a DOM-heavy single-page app. Everything below runs on its main
   // thread, so the identity scans must stay rare and must never run inside a
@@ -1520,9 +1691,38 @@
       positionLauncher();
     });
   }, { passive: true });
+  window.setTimeout(positionLauncher, 800);
   window.setTimeout(positionLauncher, 2000);
   window.setTimeout(positionLauncher, 7000);
   window.setTimeout(positionLauncher, 15000);
-  // The Jarvis page is a single-page app: keep the entry next to "Priority List" after navigation.
-  window.setInterval(() => { if (document.visibilityState === "visible" && !backdrop.classList.contains("open")) positionLauncher(); }, 4000);
+  // Recalculate the floating overlay as Jarvis navigates. No DOM injection.
+  // Jarvis may replace its navigation after the first paint. Two verified readings
+  // are required before adopting any *real* layout change. No native DOM writes.
+  let pendingNavChangeKey = '';
+  function refreshNativeNavigation() {
+    if (document.visibilityState !== 'visible' || backdrop.classList.contains('open')) return;
+    if (!stableLauncherGeometry) { positionLauncher(); return; }
+    alignFooterTenSlots();
+    const newer = measureNativeNavigation();
+    if (!newer) { pendingNavChangeKey=''; return; }
+    const old=stableLauncherGeometry;
+    const needsUpdate = Math.abs(newer.top-old.top)>2 ||
+      Math.abs(newer.iconTop-old.iconTop)>2 ||
+      Math.abs(newer.labelTop-old.labelTop)>2 ||
+      Math.abs(newer.iconSize-old.iconSize)>2 ||
+      Math.abs(newer.width-old.width)>3 ||
+      Math.abs(newer.fontSize-old.fontSize)>.5 || newer.fontFamily!==old.fontFamily;
+    if (!needsUpdate) {pendingNavChangeKey='';return;}
+    const key=[newer.top,newer.iconTop,newer.labelTop,newer.iconSize,newer.fontSize,newer.fontFamily,newer.width].join(':');
+    if (key!==pendingNavChangeKey) {
+      pendingNavChangeKey=key;
+      window.setTimeout(refreshNativeNavigation,300);
+      return;
+    }
+    stableLauncherGeometry=newer;
+    pendingNavChangeKey='';
+    applyNavigationGeometry(newer);
+    console.info('[ODIN GO][NAV ADJUSTED] '+JSON.stringify({iconY:newer.top+newer.iconTop,labelY:newer.top+newer.labelTop}));
+  }
+  window.setInterval(refreshNativeNavigation,5000);
 })();

@@ -208,10 +208,12 @@ export function GroupedDraftList<D extends PlanningDraftSummary>({ groups, activ
     {entries.map(entry => {
       if (entry.kind === 'draft') return renderDraft(entry.draft, true);
       const { group } = entry;
-      const defaultTitle = group.type === 'year' ? `${de ? 'Jahresplanung' : 'Year plan'} ${group.year}` : `${de ? 'Quartalsplanung' : 'Quarter plan'} Q${group.quarter} ${group.year}`;
-      const title = group.title || defaultTitle;
       const monthCount = new Set(group.drafts.map(draft => draft.month)).size;
-      const expected = group.type === 'year' ? 12 : 3;
+      const defaultTitle = group.type === 'year' ? `${de ? 'Jahresplanung' : 'Year plan'} ${group.year}`
+        : group.type === 'custom' ? `${de ? 'Monatsauswahl' : 'Month selection'} ${group.year}`
+          : `${de ? 'Quartalsplanung' : 'Quarter plan'} Q${group.quarter} ${group.year}`;
+      const title = group.title || defaultTitle;
+      const expected = group.type === 'year' ? 12 : group.type === 'custom' ? (group.months?.length ?? monthCount) : 3;
       const containsActive = activeId !== undefined && group.drafts.some(draft => draft.id === activeId);
       const open = openState[group.id] ?? containsActive;
       const editable = isEditableGroupId(group.id);

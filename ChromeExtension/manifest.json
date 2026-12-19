@@ -1,17 +1,25 @@
 {
   "manifest_version": 3,
   "name": "ODIN GO",
-  "version": "0.9.27",
-  "description": "Stabile Jarvis-Bruecke fuer die zentral auf der VM aktualisierte ODIN-GO-Oberflaeche.",
+  "version": "0.9.38",
+  "description": "ODIN GO 0.9.35: current Jarvis session first, no persistent staff identity cache, isolated popup retained.",
   "icons": {
     "16": "icons/odin-go.png",
     "32": "icons/odin-go.png",
     "48": "icons/odin-go.png",
     "128": "icons/odin-go.png"
   },
-  "permissions": ["storage", "scripting"],
-  "storage": { "managed_schema": "managed_schema.json" },
-  "host_permissions": ["<all_urls>"],
+  "permissions": [
+    "storage",
+    "scripting",
+    "windows"
+  ],
+  "storage": {
+    "managed_schema": "managed_schema.json"
+  },
+  "host_permissions": [
+    "<all_urls>"
+  ],
   "background": {
     "service_worker": "service-worker.js"
   },
@@ -20,14 +28,22 @@
       "matches": [
         "https://jarvis-emea.equinix.com/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["icons/odin-go.png", "icons/odin-go-hero.png", "icons/odin-unavailable.png"],
-      "matches": ["https://jarvis-emea.equinix.com/*"]
+      "resources": [
+        "icons/odin-go.png",
+        "icons/odin-go-hero.png",
+        "icons/odin-unavailable.png"
+      ],
+      "matches": [
+        "https://jarvis-emea.equinix.com/*"
+      ]
     }
   ],
   "options_page": "options.html"

@@ -14,6 +14,7 @@ import {
   Expand,
   FileText,
   FolderKanban,
+  Gauge,
   HelpCircle,
   LockKeyhole,
   MessageSquare,
@@ -59,6 +60,8 @@ const ShiftHandover = lazy(() => import("./ShiftHandover"));
 const TeamHandovers = lazy(() => import("./TeamHandovers"));
 const PollsPanel = lazy(() => import("../PollsPanel").then((module) => ({ default: module.PollsPanel })));
 const EqixHistoryPanel = lazy(() => import("../EqixHistoryPanel"));
+const OperationsAdmin = lazy(() => import("./OperationsAdmin"));
+const OperationsDashboard = lazy(() => import("./OperationsDashboard"));
 
 type Staffing = { early: number; late: number; night: number };
 type WorkspaceTab = { id: string; label: { de: string; en: string }; path: string; icon: LucideIcon; group: "primary" | "support" | "admin"; admin?: boolean };
@@ -102,12 +105,13 @@ type WeatherSnapshot = {
  * areas. Everything else (handover, other-team tickets, feedback, personal wishes, payroll, admin settings) stays in
  * the extension. The data is the same, so changes made on the web are visible in the extension at once.
  */
-const WEB_ALLOWED_TAB_IDS = new Set(["shiftplan", "week", "day", "generator", "drafts", "users", "notifications", "projects", "polls"]);
+const WEB_ALLOWED_TAB_IDS = new Set(["shiftplan", "week", "day", "generator", "drafts", "users", "notifications", "projects", "polls", "operations"]);
 
 const PRIMARY_TABS: WorkspaceTab[] = [
   { id: "shiftplan", label: { de: "Dienstplan", en: "Shift Plan" }, path: "/shiftplan", icon: CalendarDays, group: "primary" },
   { id: "week", label: { de: "Wochenplan", en: "Weekly Plan" }, path: "/week", icon: CalendarRange, group: "primary" },
   { id: "day", label: { de: "Tagesplan", en: "Daily Plan" }, path: "/day", icon: CalendarClock, group: "primary" },
+  { id: "operations", label: { de: "Operations", en: "Operations" }, path: "/operations", icon: Gauge, group: "primary" },
   { id: "handover", label: { de: "Schichtübergabe", en: "Shift Handover" }, path: "/handover", icon: ArrowRightLeft, group: "primary" },
   { id: "team-handovers", label: { de: "Fremdteam-Tickets", en: "Other Team Tickets" }, path: "/team-handovers", icon: ClipboardList, group: "primary" },
   { id: "projects", label: { de: "Projekte", en: "Projects" }, path: "/projects", icon: FolderKanban, group: "primary" },
@@ -126,12 +130,14 @@ const ADMIN_TABS: WorkspaceTab[] = [
   { id: "admin", label: { de: "Admin-Einstellungen", en: "Admin Settings" }, path: "/admin-settings", icon: LockKeyhole, group: "admin", admin: true },
   { id: "generator", label: { de: "Generator", en: "Generator" }, path: "/generator", icon: LockKeyhole, group: "admin", admin: true },
   { id: "users", label: { de: "Benutzerverwaltung", en: "User Management" }, path: "/users", icon: LockKeyhole, group: "admin", admin: true },
+  { id: "operations-admin", label: { de: "Operations", en: "Operations" }, path: "/operations-admin", icon: Gauge, group: "admin", admin: true },
 ];
 
 const TAB_HELP: Record<string, { de: string; en: string }> = {
   shiftplan: { de: "Monatsansicht des Dienstplans. Hier siehst du alle Schichten, die Schichtzeiten, Warnungen, Feiertage und den Stand des letzten Excel-Uploads.", en: "Monthly shift-plan view. See all shifts, shift times, warnings, holidays, and the most recent Excel upload." },
   week: { de: "Wochenansicht für die operative Planung. Du kannst die Besetzung pro Tag prüfen, Rollen sehen und berechtigte Änderungen direkt für die Woche durchführen.", en: "Weekly operational planning view. Review daily coverage, see roles, and make authorised changes for the week." },
   day: { de: "Tagesansicht für den laufenden Betrieb. Sie zeigt die aktuelle Früh-, Spät- und Nachtschicht sowie deren Status und Besetzung.", en: "Daily operations view. It shows the current early, late, and night shifts along with their status and staffing." },
+  operations: { de: "KPIs, Schichtübergabe, Eskalationen, Verbesserungsideen und Weekly Actions auf einen Blick. Nur Leseansicht, Details öffnen sich beim Antippen.", en: "KPIs, shift handover, escalations, improvement ideas and weekly actions at a glance. Read-only, tap for details." },
   handover: { de: "Schichtübergaben für wichtige Informationen zwischen Teams und Schichten. Einträge können nach Erstellungsdatum eingesehen und verwaltet werden.", en: "Shift handovers for important information between teams and shifts. Entries can be reviewed and managed by creation date." },
   projects: { de: "Übersicht laufender Projekte, Zuständigkeiten und Fortschritte. Nutze diesen Bereich für Projektinformationen außerhalb der täglichen Schichtplanung.", en: "Overview of ongoing projects, responsibilities, and progress. Use this area for project information outside daily shift planning." },
   notifications: { de: "Erstelle und verwalte Benachrichtigungen für Mitarbeiter. Empfänger, Wiederholung und Status werden hier gepflegt.", en: "Create and manage employee notifications. Recipients, recurrence, and status are maintained here." },
@@ -143,6 +149,7 @@ const TAB_HELP: Record<string, { de: string; en: string }> = {
   admin: { de: "Zentrale Administration für Schichtregeln, Sicherheit, Wellbeing, Systemoptionen und Protokolle.", en: "Central administration for shift rules, security, wellbeing, system options, and audit logs." },
   generator: { de: "Erstelle, prüfe und übernimm Schichtplanentwürfe. Der Generator berücksichtigt Arbeitszeit, harte Ausschlüsse und die hinterlegten Planungsregeln.", en: "Create, review, and activate schedule drafts. The generator considers working hours, hard exclusions, and configured planning rules." },
   users: { de: "Verwalte Mitarbeiter, Zugriffe, Namen und E-Mail-Adressen. Hier werden auch Einstellungen ausgewählter Mitarbeiter gepflegt.", en: "Manage employees, access, names, and email addresses. Settings for selected employees are maintained here as well." },
+  "operations-admin": { de: "Zentrale Verwaltung von KPIs, Schichtübergabe, Eskalationen, Verbesserungsideen, Weekly Actions und der TV-Anzeige.", en: "Central management of KPIs, shift handover, escalations, improvement ideas, weekly actions, and the TV display." },
 };
 
 function PageLoader() {
@@ -642,6 +649,7 @@ export default function OdinGoWorkspace() {
             <Route path="drafts" element={<PageGuard pageKey="shiftplan_drafts"><ShiftplanDrafts /></PageGuard>} />
             <Route path="week" element={<PageGuard pageKey="shiftplan"><div className="h-full min-h-0 overflow-hidden"><Weekplan /></div></PageGuard>} />
             <Route path="day" element={<PageGuard pageKey="shiftplan"><div className="h-full min-h-0 overflow-hidden"><TagesplanungPage /></div></PageGuard>} />
+            <Route path="operations" element={<PageGuard pageKey="operations"><OperationsDashboard /></PageGuard>} />
             <Route path="handover" element={webBlocked("handover", <ShiftHandover />)} />
             <Route path="team-handovers" element={webBlocked("team-handovers", <TeamHandovers />)} />
             <Route path="preferences" element={isWebSession ? <Navigate to={`../shiftplan${location.search}`} replace /> : <PageGuard pageKey="settings"><UserPreferencesPage /></PageGuard>} />
@@ -649,6 +657,7 @@ export default function OdinGoWorkspace() {
             <Route path="admin-settings" element={webBlocked("admin", <PageGuard pageKey="admin_settings" min="write"><AdminSettings /></PageGuard>)} />
             <Route path="generator" element={<PageGuard pageKey="shiftplan_control" min="write"><ShiftplanControlCenter /></PageGuard>} />
             <Route path="users" element={<PageGuard pageKey="user_management" min="write"><Users /></PageGuard>} />
+            <Route path="operations-admin" element={webBlocked("operations-admin", <PageGuard pageKey="operations_admin" min="write"><OperationsAdmin /></PageGuard>)} />
             <Route path="projects" element={<ProjectsPage />} />
              <Route path="notifications" element={<JarvisNotifications />} />
              <Route path="feedback" element={webBlocked("feedback", <FeedbackPage />)} />

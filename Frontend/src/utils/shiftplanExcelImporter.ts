@@ -567,9 +567,14 @@ function parseLayoutB(
 /* HAUPTFUNKTION                                    */
 /* ------------------------------------------------ */
 
-export async function parseShiftplanExcel(file: File | Blob | ArrayBuffer): Promise<ParseResult> {
+export interface ParseShiftplanExcelOptions {
+  /** Overrides the year guessed from the filename for sheets whose own name/content carries no year. */
+  yearHint?: number | null;
+}
+
+export async function parseShiftplanExcel(file: File | Blob | ArrayBuffer, options: ParseShiftplanExcelOptions = {}): Promise<ParseResult> {
   const sourceFileName = typeof File !== "undefined" && file instanceof File ? file.name : "";
-  const sourceYear = parseYearFromFileName(sourceFileName);
+  const sourceYear = options.yearHint || parseYearFromFileName(sourceFileName);
   const buffer =
     file instanceof ArrayBuffer
       ? file
@@ -585,6 +590,7 @@ export async function parseShiftplanExcel(file: File | Blob | ArrayBuffer): Prom
   const log: ImportLogEntry[] = [];
 
   let lastYearForReference: number | null = null;
+  let lastMonthForReference: number | null = null;
 
   log.push({ level: "info", message: `Workbook geladen: ${workbook.SheetNames.length} Sheet(s) – [${workbook.SheetNames.join(", ")}]` });
 
@@ -644,15 +650,21 @@ export async function parseShiftplanExcel(file: File | Blob | ArrayBuffer): Prom
       continue;
     }
 
-    // Jahreswechsel-Logik
+    // Jahreswechsel-Logik: ohne eigenes Jahr im Sheet wird das Jahr aus dem vorherigen
+    // Sheet fortgeschrieben (z. B. Dezember -> Januar -> Februar bleibt 2027, nicht wieder
+    // der Dateiname/aktuelles Jahr). Nur ein Rückwärtssprung im Monat (z. B. 12 -> 1) zählt
+    // als Jahreswechsel.
     if (!year) {
-      if (month === 1 && lastYearForReference) {
-        year = lastYearForReference + 1;
+      if (lastMonthForReference !== null && month < lastMonthForReference) {
+        year = (lastYearForReference as number) + 1;
+      } else if (lastYearForReference !== null) {
+        year = lastYearForReference;
       } else {
         year = sourceYear || new Date().getFullYear();
       }
     }
     lastYearForReference = year;
+    lastMonthForReference = month;
 
     /* 3) Layout-spezifisches Parsing */
     let parsed: ParsedSheet | null = null;

@@ -7,6 +7,9 @@ import IntroSplash from "./components/IntroSplash";
 /* Public – small, always needed immediately */
 const OdinGoWorkspace = lazy(() => import("./components/pages/OdinGoWorkspace"));
 
+/* Standalone TV display: its own token auth, no nav/login, never wrapped in the workspace shell. */
+const OperationsTvDisplay = lazy(() => import("./components/pages/OperationsTvDisplay"));
+
 /* The shift plan is the landing page of the extension: load its chunk in parallel with the
  * workspace shell instead of after it (removes one network round trip from every open). */
 if (typeof window !== "undefined" && /^\/odin-go\/shiftplan\/?$/.test(window.location.pathname)) {
@@ -84,6 +87,7 @@ export default function App() {
       <ExtensionNavigationBridge />
       <Suspense fallback={<PageLoader />}>
         <Routes>
+          <Route path="/odin-go/operations/display" element={<OperationsTvDisplay />} />
           <Route path="/odin-go/*" element={<ProtectedOdinGoWorkspace />} />
 
           {LEGACY_REDIRECTS.map(([from, to]) => (

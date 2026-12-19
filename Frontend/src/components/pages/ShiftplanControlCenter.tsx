@@ -159,13 +159,14 @@ export default function ShiftplanControlCenter() {
   const [activeDraft, setActiveDraft] = useState<Draft | null>(null);
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [planningMode, setPlanningMode] = useState<'month' | 'quarter' | 'year'>('month');
+  const [planningMode, setPlanningMode] = useState<'month' | 'quarter' | 'year' | 'custom'>('month');
   const [selectedQuarter, setSelectedQuarter] = useState(1);
   const [selectedPlanningYear, setSelectedPlanningYear] = useState<number>(PLANNING_YEARS[0]);
+  const [selectedCustomMonths, setSelectedCustomMonths] = useState<number[]>([]);
   const [genTitle, setGenTitle] = useState('');
   const [genDescription, setGenDescription] = useState('');
   const [confirmGenerate, setConfirmGenerate] = useState(false);
-  const [genResult, setGenResult] = useState<{ scope: 'month' | 'quarter' | 'year'; year: number; quarter?: number | null; count: number; expected: number } | null>(null);
+  const [genResult, setGenResult] = useState<{ scope: 'month' | 'quarter' | 'year' | 'custom'; year: number; quarter?: number | null; count: number; expected: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmActivate, setConfirmActivate] = useState(false);
   const [planningBasis, setPlanningBasis] = useState<any>(null);
@@ -181,7 +182,10 @@ export default function ShiftplanControlCenter() {
 
   // Year derived from selected month
   const selectedMonthYear = parseInt(selectedMonth.split('-')[0]);
-  const draftListYear = planningMode === 'quarter' || planningMode === 'year' ? selectedPlanningYear : selectedMonthYear;
+  const draftListYear = planningMode === 'quarter' || planningMode === 'year' || planningMode === 'custom' ? selectedPlanningYear : selectedMonthYear;
+  const toggleCustomMonth = (month: number) => setSelectedCustomMonths((current) => (
+    current.includes(month) ? current.filter((value) => value !== month) : [...current, month].sort((a, b) => a - b)
+  ));
 
   // Only the open planning years can be generated (2026 is already planned; matches the backend, PLANNING_YEARS).
   const monthOptions = PLANNING_YEARS.flatMap((year) => Array.from({ length: 12 }, (_, index) => `${year}-${String(index + 1).padStart(2, '0')}`));
@@ -276,6 +280,13 @@ export default function ShiftplanControlCenter() {
         if (res.data.draft?.id) await loadDraft(res.data.draft.id);
         setGenResult({ scope: 'month', year: selectedMonthYear, count: 1, expected: 1 });
         setTab('draft');
+      } else if (planningMode === 'custom') {
+        const res = await api.post('/shiftplan-control/drafts/generate-months', { year: selectedPlanningYear, months: selectedCustomMonths, ...meta });
+        const generated: any[] = Array.isArray(res.data?.generated) ? res.data.generated : [];
+        if (generated[0]?.month) setSelectedMonth(generated[0].month);
+        setGenResult({ scope: 'custom', year: Number(res.data?.year) || selectedPlanningYear, count: generated.length, expected: selectedCustomMonths.length });
+        await loadDrafts();
+        setTab('overview');
       } else {
         const res = await api.post(`/shiftplan-control/drafts/generate-${quarter ? 'quarter' : 'year'}`, { year: selectedPlanningYear, ...(quarter ? { quarter } : {}), ...meta });
         const generated: any[] = Array.isArray(res.data?.generated) ? res.data.generated : [];
@@ -481,7 +492,7 @@ export default function ShiftplanControlCenter() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
             <div className="inline-flex rounded-lg border border-indigo-500/30 bg-background/80 p-0.5" role="group" aria-label={isGerman ? 'Planungszeitraum' : 'Planning period'}>
-              {([['month', isGerman ? 'Monat' : 'Month'], ['quarter', isGerman ? 'Quartal' : 'Quarter'], ['year', isGerman ? 'Jahr' : 'Year']] as const).map(([mode, label]) => (
+              {([['month', isGerman ? 'Monat' : 'Month'], ['quarter', isGerman ? 'Quartal' : 'Quarter'], ['year', isGerman ? 'Jahr' : 'Year'], ['custom', isGerman ? 'Monate auswählen' : 'Select months']] as const).map(([mode, label]) => (
                 <button
                   key={mode}
                   type="button"
@@ -533,6 +544,38 @@ export default function ShiftplanControlCenter() {
             )}
           </div>
 
+          {planningMode === 'custom' && (
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label={isGerman ? 'Monate auswählen' : 'Select months'}>
+                {Array.from({ length: 12 }, (_, index) => index + 1).map((month) => {
+                  const selected = selectedCustomMonths.includes(month);
+                  const label = new Intl.DateTimeFormat(locale, { month: 'short' }).format(new Date(selectedPlanningYear, month - 1, 1));
+                  return (
+                    <button
+                      key={month}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={generating}
+                      onClick={() => toggleCustomMonth(month)}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold capitalize transition disabled:opacity-50 ${selected ? 'border-emerald-500/60 bg-emerald-600 text-white' : 'border-border/40 bg-background/80 text-muted-foreground hover:text-foreground'}`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <button type="button" disabled={generating} onClick={() => setSelectedCustomMonths(Array.from({ length: 12 }, (_, index) => index + 1))} className="underline hover:text-foreground disabled:opacity-50">
+                  {isGerman ? 'Alle auswählen' : 'Select all'}
+                </button>
+                <button type="button" disabled={generating || selectedCustomMonths.length === 0} onClick={() => setSelectedCustomMonths([])} className="underline hover:text-foreground disabled:opacity-50">
+                  {isGerman ? 'Auswahl aufheben' : 'Clear'}
+                </button>
+                <span>{selectedCustomMonths.length} {isGerman ? 'Monate ausgewählt' : 'months selected'}</span>
+              </div>
+            </div>
+          )}
+
           <div className="grid gap-3 md:grid-cols-2">
             <label className="space-y-1 text-xs font-semibold text-muted-foreground">
               {isGerman ? 'Titel' : 'Title'}
@@ -561,7 +604,7 @@ export default function ShiftplanControlCenter() {
           <div className="flex flex-wrap items-center gap-3">
             <button
               onClick={handleGenerate}
-              disabled={generating || confirmGenerate}
+              disabled={generating || confirmGenerate || (planningMode === 'custom' && selectedCustomMonths.length === 0)}
               className={`flex items-center gap-1.5 text-xs px-4 py-2 rounded-lg text-white transition disabled:opacity-50 font-medium ${planningMode === 'month' ? 'bg-blue-600 hover:bg-blue-500' : 'bg-emerald-600 hover:bg-emerald-500'}`}
             >
               {planningMode === 'month' ? <Play className="w-3.5 h-3.5" /> : <Calendar className="w-3.5 h-3.5" />}
@@ -571,16 +614,18 @@ export default function ShiftplanControlCenter() {
                   ? (isGerman ? `Monatsplan ${monthLabel(selectedMonth, locale)} erstellen` : `Generate plan ${monthLabel(selectedMonth, locale)}`)
                   : planningMode === 'quarter'
                     ? (isGerman ? `Quartalsplanung Q${selectedQuarter} ${selectedPlanningYear} erstellen` : `Generate quarter plan Q${selectedQuarter} ${selectedPlanningYear}`)
-                    : (isGerman ? `Jahresplanung ${selectedPlanningYear} erstellen` : `Generate year plan ${selectedPlanningYear}`)}
+                    : planningMode === 'custom'
+                      ? (isGerman ? `${selectedCustomMonths.length} Monate ${selectedPlanningYear} erstellen` : `Generate ${selectedCustomMonths.length} months ${selectedPlanningYear}`)
+                      : (isGerman ? `Jahresplanung ${selectedPlanningYear} erstellen` : `Generate year plan ${selectedPlanningYear}`)}
             </button>
             {confirmGenerate && (
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-100">
                 <span>
                   {isGerman
-                    ? `${planningMode === 'quarter' ? `Q${selectedQuarter} ${selectedPlanningYear} (3 Monate)` : `${selectedPlanningYear} (12 Monate)`} als zusammenhängende Planung generieren?`
-                    : `Generate a connected plan for ${planningMode === 'quarter' ? `Q${selectedQuarter} ${selectedPlanningYear}` : selectedPlanningYear}?`}
+                    ? `${planningMode === 'quarter' ? `Q${selectedQuarter} ${selectedPlanningYear} (3 Monate)` : planningMode === 'custom' ? `${selectedPlanningYear} (${selectedCustomMonths.length} ausgewählte Monate)` : `${selectedPlanningYear} (12 Monate)`} als zusammenhängende Planung generieren?`
+                    : `Generate a connected plan for ${planningMode === 'quarter' ? `Q${selectedQuarter} ${selectedPlanningYear}` : planningMode === 'custom' ? `${selectedCustomMonths.length} selected months in ${selectedPlanningYear}` : selectedPlanningYear}?`}
                 </span>
-                <button type="button" onClick={() => void runGenerate()} className="rounded-md bg-emerald-600 px-3 py-1 font-bold text-white hover:bg-emerald-500">{isGerman ? 'Ja, generieren' : 'Yes, generate'}</button>
+                <button type="button" disabled={planningMode === 'custom' && selectedCustomMonths.length === 0} onClick={() => void runGenerate()} className="rounded-md bg-emerald-600 px-3 py-1 font-bold text-white hover:bg-emerald-500 disabled:opacity-50">{isGerman ? 'Ja, generieren' : 'Yes, generate'}</button>
                 <button type="button" onClick={() => setConfirmGenerate(false)} className="rounded-md border border-border/40 px-3 py-1 text-muted-foreground hover:text-foreground">{t('common.cancel')}</button>
               </div>
             )}
@@ -592,7 +637,7 @@ export default function ShiftplanControlCenter() {
               <span className="flex-1">
                 {genResult.scope === 'month'
                   ? (isGerman ? 'Monatsplan erstellt.' : 'Monthly plan generated.')
-                  : `${genResult.quarter ? `Q${genResult.quarter} ${genResult.year}` : `${isGerman ? 'Jahresplanung' : 'Year plan'} ${genResult.year}`}: ${genResult.count}/${genResult.expected} ${isGerman ? 'Monate erstellt.' : 'months generated.'}`}
+                  : `${genResult.quarter ? `Q${genResult.quarter} ${genResult.year}` : genResult.scope === 'custom' ? `${isGerman ? 'Monatsauswahl' : 'Month selection'} ${genResult.year}` : `${isGerman ? 'Jahresplanung' : 'Year plan'} ${genResult.year}`}: ${genResult.count}/${genResult.expected} ${isGerman ? 'Monate erstellt.' : 'months generated.'}`}
               </span>
               <a className="underline hover:text-white" href={`/odin-go/drafts?view=${genResult.scope}&year=${genResult.year}${genResult.quarter ? `&quarter=${genResult.quarter}` : ''}`}>
                 {isGerman ? 'Zu den Entwürfen' : 'Go to drafts'}
@@ -606,15 +651,20 @@ export default function ShiftplanControlCenter() {
       <EnterpriseFeatureHero
         tone="indigo"
         eyebrow={t('sc.subtitle')}
-        title={planningMode === 'month' ? monthLabel(selectedMonth, locale) : planningMode === 'quarter' ? `Q${selectedQuarter} ${selectedPlanningYear}` : `${isGerman ? 'Jahresplanung' : 'Year plan'} ${selectedPlanningYear}`}
+        title={planningMode === 'month' ? monthLabel(selectedMonth, locale)
+          : planningMode === 'quarter' ? `Q${selectedQuarter} ${selectedPlanningYear}`
+          : planningMode === 'custom' ? `${isGerman ? 'Monatsauswahl' : 'Month selection'} ${selectedPlanningYear}`
+          : `${isGerman ? 'Jahresplanung' : 'Year plan'} ${selectedPlanningYear}`}
         description={planningMode === 'month'
           ? (isGerman ? 'Erstellt einen Monats-Draft mit vollständiger Stunden- und Serienprüfung.' : 'Creates one monthly draft with complete hours and series validation.')
           : planningMode === 'quarter'
           ? (isGerman ? 'Erstellt drei zusammenhängende Monats-Drafts in einer ausklappbaren Quartalsgruppe.' : 'Creates three connected monthly drafts in a collapsible quarter group.')
+          : planningMode === 'custom'
+          ? (isGerman ? 'Erstellt Drafts nur für die ausgewählten Monate. Lücken in der Auswahl werden erkannt: ein nicht ausgewählter Monat wird nicht übersprungen, sondern der nächste ausgewählte Monat schließt an den tatsächlich zuletzt gespeicherten Plan an.' : 'Creates drafts only for the selected months. Gaps in the selection are detected: a skipped month is not pretended away, the next selected month continues from the actual last saved plan.')
           : (isGerman ? 'Erstellt zwölf zusammenhängende Monats-Drafts in einer ausklappbaren Jahresgruppe.' : 'Creates twelve connected monthly drafts in a collapsible year group.')}
         metrics={[
-          { label: isGerman ? 'Zeitraum' : 'Period', value: planningMode === 'month' ? monthLabel(selectedMonth, locale) : planningMode === 'quarter' ? `Q${selectedQuarter} ${selectedPlanningYear}` : selectedPlanningYear },
-          { label: isGerman ? 'Modus' : 'Mode', value: planningMode === 'month' ? (isGerman ? 'Monatlich' : 'Monthly') : planningMode === 'quarter' ? (isGerman ? 'Quartalsweise' : 'Quarterly') : (isGerman ? 'Jährlich' : 'Yearly') },
+          { label: isGerman ? 'Zeitraum' : 'Period', value: planningMode === 'month' ? monthLabel(selectedMonth, locale) : planningMode === 'quarter' ? `Q${selectedQuarter} ${selectedPlanningYear}` : planningMode === 'custom' ? `${selectedCustomMonths.length}/${12} ${selectedPlanningYear}` : selectedPlanningYear },
+          { label: isGerman ? 'Modus' : 'Mode', value: planningMode === 'month' ? (isGerman ? 'Monatlich' : 'Monthly') : planningMode === 'quarter' ? (isGerman ? 'Quartalsweise' : 'Quarterly') : planningMode === 'custom' ? (isGerman ? 'Monatsauswahl' : 'Custom selection') : (isGerman ? 'Jährlich' : 'Yearly') },
           { label: 'Status', value: generating ? (isGerman ? 'Wird erstellt' : 'Generating') : (isGerman ? 'Bereit' : 'Ready') },
         ]}
       />

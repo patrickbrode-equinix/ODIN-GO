@@ -11,7 +11,7 @@ import pool from '../db.js';
 import { applyActiveShiftModes } from '../lib/shiftModes.js';
 import { config } from '../config/index.js';
 import ExcelJS from 'exceljs';
-import { assertPlanningYear, getPlanningMonths, groupPlanningDrafts, normalizeMetaText, sanitizeCellText, buildDraftSheetHeaderText, MAX_TITLE_LENGTH, MAX_DESCRIPTION_LENGTH } from '../lib/planningPeriods.js';
+import { assertPlanningYear, getPlanningMonths, resolveCustomMonths, groupPlanningDrafts, normalizeMetaText, sanitizeCellText, buildDraftSheetHeaderText, MAX_TITLE_LENGTH, MAX_DESCRIPTION_LENGTH } from '../lib/planningPeriods.js';
 import { generatePeriodDrafts } from '../services/planningPeriodDrafts.js';
 import { recomputeConstraintsInternal } from './constraints.js';
 import { syncEmployeeContacts } from '../lib/employeeContactsSync.js';
@@ -7671,8 +7671,9 @@ export async function buildExcelWorkbook(drafts, period = null, options = {}) {
 
   // If multiple months, add summary sheet
   if (drafts.length > 1) {
-    const summaryLabel = period?.type === 'quarter' ? `Quartalsübersicht Q${period.quarter} ${period.year}` : 'Jahresübersicht';
-    const summaryWs = workbook.addWorksheet(period?.type === 'quarter' ? 'Quartalsübersicht' : 'Jahresübersicht');
+    const summarySheetName = period?.type === 'quarter' ? 'Quartalsübersicht' : period?.type === 'custom' ? 'Planungsübersicht' : 'Jahresübersicht';
+    const summaryLabel = period?.type === 'quarter' ? `Quartalsübersicht Q${period.quarter} ${period.year}` : period?.type === 'custom' ? `Planungsübersicht ${period.year}` : 'Jahresübersicht';
+    const summaryWs = workbook.addWorksheet(summarySheetName);
     const groupTitle = period?.title ?? drafts.find(d => d.title)?.title;
     const groupDescription = period?.description ?? drafts.find(d => d.description)?.description;
     summaryWs.getCell(1, 1).value = sanitizeCellText(groupTitle && String(groupTitle).trim() ? String(groupTitle).trim() : `ODIN Schichtplan – ${summaryLabel}`);
@@ -7756,7 +7757,8 @@ function buildOverviewContext({ drafts, period, isManagement, isTeam, variantLab
   const monthLabel = (month) => { const [year, mon] = String(month).split('-').map(Number); return `${MONTH_NAMES_DE[mon]} ${year}`; };
   const periodLabel = period?.type === 'quarter' ? `Quartalsplanung Q${period.quarter} ${period.year}`
     : period?.type === 'year' ? `Jahresplanung ${period.year}`
-      : firstMonth === lastMonth ? monthLabel(firstMonth) : `${monthLabel(firstMonth)} bis ${monthLabel(lastMonth)}`;
+      : period?.type === 'custom' ? `Planung ${period.year} (${drafts.length} Monate ausgewählt)`
+        : firstMonth === lastMonth ? monthLabel(firstMonth) : `${monthLabel(firstMonth)} bis ${monthLabel(lastMonth)}`;
   const number = (value, digits = 0) => value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
   const kpis = [
@@ -7918,7 +7920,9 @@ router.get('/drafts/groups/:groupId/excel', managementExportGuard, async (req, r
     const variant = exportVariant(req);
     const workbook = await buildExcelWorkbook(rows, { ...group, title: groupTitle, description: groupDescription }, exportOptions(req));
     const suffix = variantFileSuffix(variant);
-    const filename = group.type === 'quarter' ? `ODIN_Quartalsplanung_Q${group.quarter}_${group.year}_${suffix}.xlsx` : `ODIN_Jahresplanung_${group.year}_${suffix}.xlsx`;
+    const filename = group.type === 'quarter' ? `ODIN_Quartalsplanung_Q${group.quarter}_${group.year}_${suffix}.xlsx`
+      : group.type === 'custom' ? `ODIN_Monatsauswahl_${group.year}_${suffix}.xlsx`
+        : `ODIN_Jahresplanung_${group.year}_${suffix}.xlsx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     await workbook.xlsx.write(res);
@@ -8160,6 +8164,29 @@ router.post(['/drafts/generate-year', '/drafts/generate-quarter'], requirePageAc
   catch (error) { return res.status(400).json({ ok: false, error: error.message }); }
   try {
     const result = await generatePeriodDrafts({ year, quarter, note: req.body?.note,
+      title: req.body?.title, description: req.body?.description,
+      createdBy: req.user?.displayName || req.user?.email || req.user?.loginName || 'system', ownerId: getAuthenticatedUserId(req),
+      pool, generateMonth: generateShiftPlan });
+    res.json(result);
+  } catch (error) {
+    console.error('Period generation error:', error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+/* ------------------------------------------------ */
+/* GENERATE DRAFTS FOR A HAND-PICKED MONTH SELECTION */
+/* (not just month/quarter/year: any subset of a     */
+/* planning year's 12 months, chosen in the UI)      */
+/* ------------------------------------------------ */
+
+router.post('/drafts/generate-months', requirePageAccess('shiftplan_control', 'write'), async (req, res) => {
+  const year = Number(req.body?.year);
+  const months = Array.isArray(req.body?.months) ? req.body.months.map(Number) : [];
+  try { resolveCustomMonths(year, months); }
+  catch (error) { return res.status(400).json({ ok: false, error: error.message }); }
+  try {
+    const result = await generatePeriodDrafts({ year, months, note: req.body?.note,
       title: req.body?.title, description: req.body?.description,
       createdBy: req.user?.displayName || req.user?.email || req.user?.loginName || 'system', ownerId: getAuthenticatedUserId(req),
       pool, generateMonth: generateShiftPlan });

@@ -133,6 +133,8 @@ const SHIFT_IMPORT_COPY = {
     overwriteNow: "Jetzt überschreiben",
     skippedSheetsSingle: "Sheet übersprungen",
     skippedSheetsPlural: "Sheets übersprungen",
+    yearLabel: "Jahr des ersten Monats in der Datei",
+    yearHint: "Die Datei nennt die Monate oft ohne Jahr (z. B. Dezember, Januar, Februar). Hier festlegen, für welches Jahr der erste Monat steht – spätere Monate werden automatisch fortgeschrieben.",
   },
   en: {
     trigger: "Import",
@@ -178,6 +180,8 @@ const SHIFT_IMPORT_COPY = {
     overwriteNow: "Overwrite now",
     skippedSheetsSingle: "sheet skipped",
     skippedSheetsPlural: "sheets skipped",
+    yearLabel: "Year of the first month in the file",
+    yearHint: "The file often names months without a year (e.g. December, January, February). Set which year the first month belongs to here – later months are carried forward automatically.",
   },
 } as const;
 
@@ -198,17 +202,26 @@ export function ShiftImportDialog({ onImportSuccess }: Props) {
   const [unknownCodes, setUnknownCodes] = useState<string[]>([]);
   const [importReview, setImportReview] = useState<ImportReview | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  // Year of the first/earliest month in the file. Guessed from the filename so the UI has a
+  // starting value, but the import often spans a year boundary (e.g. Dec-Feb) and sheets rarely
+  // carry their own year, so the user can correct it explicitly instead of relying on the guess.
+  const [importYear, setImportYear] = useState<number>(() => new Date().getFullYear());
+  const [importYearTouched, setImportYearTouched] = useState(false);
 
-  const analyzeFile = async (f: File) => {
+  const guessYearFromFileName = (name: string): number | null => {
+    const matches = [...name.matchAll(/(20\d{2})/g)];
+    return matches.length > 0 ? Number(matches[matches.length - 1][1]) : null;
+  };
+
+  const analyzeFile = async (f: File, yearOverride?: number) => {
     setFile(f);
     setAnalyzing(true);
     try {
-      let year = new Date().getFullYear();
-      const yearMatch = f.name.match(/(20\d{2})/);
-      if (yearMatch) year = Number(yearMatch[1]);
+      const year = yearOverride ?? (importYearTouched ? importYear : (guessYearFromFileName(f.name) ?? importYear));
+      setImportYear(year);
 
       const { parseShiftplanExcel } = await import("../../utils/shiftplanExcelImporter");
-      const parseResult = await parseShiftplanExcel(f);
+      const parseResult = await parseShiftplanExcel(f, { yearHint: year });
       const rawPlans = parseResult.data;
       const skipped = parseResult.skippedSheets;
       const normalized = normalizePlansByMonth(rawPlans, year);
@@ -269,6 +282,12 @@ export function ShiftImportDialog({ onImportSuccess }: Props) {
     if (f && (f.name.endsWith(".xlsx") || f.name.endsWith(".xls") || f.name.endsWith(".xlsm"))) analyzeFile(f);
   };
 
+  const handleYearChange = (year: number) => {
+    setImportYearTouched(true);
+    setImportYear(year);
+    if (file) void analyzeFile(file, year);
+  };
+
   const handleConfirm = async () => {
     if (!parsedData) return;
     setUploading(true);
@@ -321,6 +340,7 @@ export function ShiftImportDialog({ onImportSuccess }: Props) {
     setUnknownCodes([]);
     setImportReview(null);
     setImportResult(null);
+    setImportYearTouched(false);
   };
 
   const updateImportedEmployee = (name: string, patch: Partial<ReviewImportedEmployee>) => {
@@ -421,6 +441,23 @@ export function ShiftImportDialog({ onImportSuccess }: Props) {
                 <button onClick={reset} className="text-muted-foreground hover:text-foreground p-1 rounded">
                   <X className="w-4 h-4" />
                 </button>
+              </div>
+
+              <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3 space-y-1.5">
+                <label className="flex items-center justify-between gap-3 text-xs font-semibold text-foreground">
+                  {copy.yearLabel}
+                  <select
+                    value={importYear}
+                    disabled={analyzing}
+                    onChange={(event) => handleYearChange(Number(event.target.value))}
+                    className="rounded-md border border-indigo-500/30 bg-background/80 px-2 py-1 text-sm font-bold text-foreground"
+                  >
+                    {Array.from({ length: 6 }, (_, index) => new Date().getFullYear() - 2 + index).map((year) => (
+                      <option key={year} value={year}>{year}</option>
+                    ))}
+                  </select>
+                </label>
+                <p className="text-[11px] text-muted-foreground leading-relaxed">{copy.yearHint}</p>
               </div>
 
               <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3">

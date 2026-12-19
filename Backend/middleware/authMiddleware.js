@@ -171,6 +171,7 @@ export async function requireAuth(req, res, next) {
       shiftplan: "view",
       settings: "write",
       tv_dashboard: "view",
+      operations: "view", // ODIN Operations: read-only for regular employees (extension + web)
     };
 
     req.user = {

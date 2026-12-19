@@ -348,6 +348,30 @@ describe("Multi-sheet workbook", () => {
   });
 });
 
+describe("3-month rollover without explicit year in the sheet names", () => {
+  it("continues the year across Dezember -> Januar -> Februar instead of resetting on Februar", async () => {
+    const dez = [[null, "Insert here ↓", 1, 2, 3], [null, "Test, User", "E1", "E1", "E1"]];
+    const jan = [[null, "Insert here ↓", 1, 2, 3], [null, "Test, User", "L1", "L1", "L1"]];
+    const feb = [[null, "Insert here ↓", 1, 2, 3], [null, "Test, User", "N", "N", "N"]];
+    const result = await parseShiftplanExcel(makeWorkbook({ Dezember: dez, Januar: jan, Februar: feb }));
+
+    const thisYear = new Date().getFullYear();
+    const nextYear = thisYear + 1;
+    expect(Object.keys(result.sheets).sort()).toEqual([`${thisYear}-12`, `${nextYear}-01`, `${nextYear}-02`]);
+  });
+
+  it("does not require a year in the filename or sheet names when yearHint is given", async () => {
+    const dez = [[null, "Insert here ↓", 1, 2, 3], [null, "Test, User", "E1", "E1", "E1"]];
+    const jan = [[null, "Insert here ↓", 1, 2, 3], [null, "Test, User", "L1", "L1", "L1"]];
+    const feb = [[null, "Insert here ↓", 1, 2, 3], [null, "Test, User", "N", "N", "N"]];
+    const result = await parseShiftplanExcel(makeWorkbook({ Dezember: dez, Januar: jan, Februar: feb }), { yearHint: 2026 });
+
+    expect(result.sheets["2026-12"]).toBeDefined();
+    expect(result.sheets["2027-01"]).toBeDefined();
+    expect(result.sheets["2027-02"]).toBeDefined();
+  });
+});
+
 describe("Real provided workbooks", () => {
   it.each([
     "../../../3 Months.xlsm",
