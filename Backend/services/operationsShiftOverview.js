@@ -83,10 +83,13 @@ export async function getShiftOverview({ at = new Date(), timeZone = config.OPER
   const todayKey = dateKeyInTimeZone(now, timeZone);
   const yesterdayKey = addDaysToDateKey(todayKey, -1);
 
-  const [definitions, todaysShifts, yesterdaysShifts, leadRoles] = await Promise.all([
+  const tomorrowKey = addDaysToDateKey(todayKey, 1);
+
+  const [definitions, todaysShifts, yesterdaysShifts, tomorrowsShifts, leadRoles] = await Promise.all([
     loadDefinitionsByCode(),
     loadShiftsForDay(todayKey),
     loadShiftsForDay(yesterdayKey),
+    loadShiftsForDay(tomorrowKey),
     loadLeadRolesForDate(todayKey),
   ]);
 
@@ -129,6 +132,14 @@ export async function getShiftOverview({ at = new Date(), timeZone = config.OPER
   const upcoming = entries.filter((entry) => entry.status === 'upcoming');
   const ended = entries.filter((entry) => entry.status === 'ended');
 
+  // Tomorrow's shifts: used by the TV single-shift slides as "next start" once today's shift of that type is over.
+  const nextDay = [];
+  for (const row of tomorrowsShifts) {
+    const entry = buildEntry(row, tomorrowKey);
+    if (entry) nextDay.push(entry);
+  }
+  nextDay.sort((left, right) => left.startsAt.localeCompare(right.startsAt));
+
   return {
     asOf: now.toISOString(),
     date: todayKey,
@@ -137,5 +148,6 @@ export async function getShiftOverview({ at = new Date(), timeZone = config.OPER
     active,
     upcoming,
     ended,
+    nextDay,
   };
 }

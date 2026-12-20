@@ -72,6 +72,9 @@ export const TV_SLIDE_CATEGORIES = Object.freeze([
   "escalations",
   "continuous_improvement",
   "weekly_actions",
+  "shift_early",
+  "shift_late",
+  "shift_night",
 ]);
 
 // Suggested defaults only (section 39 of the spec) — every value is
@@ -84,6 +87,9 @@ export const TV_SLIDE_DEFAULT_DURATIONS_SECONDS = Object.freeze({
   escalations: 30,
   continuous_improvement: 25,
   weekly_actions: 20,
+  shift_early: 20,
+  shift_late: 20,
+  shift_night: 20,
 });
 
 export const CHAR_LIMITS = Object.freeze({

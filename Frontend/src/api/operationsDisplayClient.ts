@@ -94,7 +94,11 @@ export interface DisplayDataResponse {
   generatedAt: string;
   topBar: TvTopBar | null;
   kpis: { operational: unknown[]; workforce: unknown[] };
-  shiftOverview: { asOf: string; timeZone?: string; counts: Record<string, number>; groups: TvShiftGroup[]; pages: unknown[][]; total: number };
+  shiftOverview: {
+    asOf: string; timeZone?: string; counts: Record<string, number>; groups: TvShiftGroup[]; pages: unknown[][]; total: number;
+    /** Einzel-Schichtfolien: laufende/kommende Schicht des Typs, sonst die nächste (isNext). null = nichts geplant. */
+    singleShifts?: Partial<Record<"shift_early" | "shift_late" | "shift_night", { group: TvShiftGroup; isNext: boolean } | null>>;
+  };
   handovers: { pages: unknown[][]; total: number };
   escalations: { pages: unknown[][]; total: number };
   ideas: { pages: unknown[][]; total: number };

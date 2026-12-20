@@ -12,7 +12,8 @@
 
 export type TvCategory =
   | "shift_overview" | "operational_performance" | "workforce_performance"
-  | "shift_handover" | "escalations" | "continuous_improvement" | "weekly_actions";
+  | "shift_handover" | "escalations" | "continuous_improvement" | "weekly_actions"
+  | "shift_early" | "shift_late" | "shift_night";
 
 /** pinned = "dauerhaft anzeigen": sind in einer Zone Einträge angeheftet, rotiert die Zone nur noch über diese. */
 export interface TvZoneItem { category: TvCategory; durationSeconds: number; pinned?: boolean }
@@ -28,9 +29,20 @@ export const TV_CATEGORY_LABELS: Record<TvCategory, { de: string; en: string; de
   escalations: { de: "Eskalationen", en: "Escalations", defaultDuration: 30 },
   continuous_improvement: { de: "Verbesserungsideen", en: "Improvement ideas", defaultDuration: 25 },
   weekly_actions: { de: "Weekly Actions", en: "Weekly actions", defaultDuration: 20 },
+  shift_early: { de: "Schicht Früh", en: "Early shift", defaultDuration: 20 },
+  shift_late: { de: "Schicht Spät", en: "Late shift", defaultDuration: 20 },
+  shift_night: { de: "Schicht Nacht", en: "Night shift", defaultDuration: 20 },
 };
 
+/** Alle wählbaren Kategorien (Editor). */
 export const TV_CATEGORY_ORDER: TvCategory[] = [
+  "shift_overview", "operational_performance", "workforce_performance", "shift_handover",
+  "escalations", "continuous_improvement", "weekly_actions",
+  "shift_early", "shift_late", "shift_night",
+];
+
+/** Die klassische Vollbild-Rotation enthält die Einzel-Schichtfolien nicht; sie müssen bewusst ausgewählt werden. */
+export const TV_DEFAULT_ROTATION: TvCategory[] = [
   "shift_overview", "operational_performance", "workforce_performance", "shift_handover",
   "escalations", "continuous_improvement", "weekly_actions",
 ];
@@ -43,7 +55,7 @@ export function newNodeId(prefix = "n"): string {
 
 /** Builds the classic single full-screen rotation from the slide list of a profile. */
 export function layoutFromSlideConfig(slideConfig: Array<{ category: string; enabled: boolean; order: number; durationSeconds: number }> | undefined | null): TvZoneNode {
-  const rows = Array.isArray(slideConfig) && slideConfig.length ? slideConfig : TV_CATEGORY_ORDER.map((category, order) => ({
+  const rows = Array.isArray(slideConfig) && slideConfig.length ? slideConfig : TV_DEFAULT_ROTATION.map((category, order) => ({
     category, enabled: true, order, durationSeconds: TV_CATEGORY_LABELS[category].defaultDuration,
   }));
   const items = [...rows]
@@ -139,7 +151,7 @@ export const TV_LAYOUT_PRESETS: Array<{ id: string; de: string; en: string; buil
     id: "full",
     de: "Vollbild-Rotation",
     en: "Full-screen rotation",
-    build: () => ({ kind: "zone", id: newNodeId("z"), items: TV_CATEGORY_ORDER.map((c) => item(c)) }),
+    build: () => ({ kind: "zone", id: newNodeId("z"), items: TV_DEFAULT_ROTATION.map((c) => item(c)) }),
   },
   {
     id: "half-two",

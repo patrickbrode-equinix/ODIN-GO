@@ -15,6 +15,9 @@ const ZONE_COLORS: Record<TvCategory, string> = {
   escalations: "#ef6a6a",
   continuous_improvement: "#22c3d6",
   weekly_actions: "#e0a43a",
+  shift_early: "#e6b445",
+  shift_late: "#4a86e8",
+  shift_night: "#8b6bd6",
 };
 
 const inputCls = "rounded-md border border-border/40 bg-background/80 px-2 py-1 text-sm text-foreground";

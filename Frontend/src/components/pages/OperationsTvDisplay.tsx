@@ -3,7 +3,7 @@ import { createDisplayClient, TvLoginError, type DisplayDataResponse, type Displ
 import { activeZoneItems, collectZones, computeZoneAreas, resolveLayout, type TvLayoutNode, type TvZoneNode } from "../operations/tvLayout";
 import { formatCountdown, formatShiftWindow, getShiftCountdown } from "../operations/shiftCountdown";
 import { AnimatePresence, motion } from "framer-motion";
-import { AnimatedNumber, RollingText } from "../widgets/MotionWidgets";
+import { AnimatedNumber } from "../widgets/MotionWidgets";
 import { FieldHelp } from "../ui/FieldHelp";
 
 
@@ -19,7 +19,14 @@ import { FieldHelp } from "../ui/FieldHelp";
 
 type SlideCategory =
   | "shift_overview" | "operational_performance" | "workforce_performance"
-  | "shift_handover" | "escalations" | "continuous_improvement" | "weekly_actions";
+  | "shift_handover" | "escalations" | "continuous_improvement" | "weekly_actions"
+  | "shift_early" | "shift_late" | "shift_night";
+
+/** Einzel-Schichtfolien: jede Schichtart als eigene Folie. */
+const SINGLE_SHIFT_SLIDES = ["shift_early", "shift_late", "shift_night"] as const;
+type SingleShiftSlide = (typeof SINGLE_SHIFT_SLIDES)[number];
+const isSingleShiftSlide = (category: string): category is SingleShiftSlide =>
+  (SINGLE_SHIFT_SLIDES as readonly string[]).includes(category);
 
 interface VirtualSlide {
   category: SlideCategory;
@@ -50,6 +57,9 @@ const CATEGORY_META: Record<SlideCategory, { title: string; color: string }> = {
   escalations: { title: "Eskalationen", color: PALETTE.bad },
   continuous_improvement: { title: "Verbesserungsideen", color: "#22c3d6" },
   weekly_actions: { title: "Weekly Actions", color: PALETTE.warn },
+  shift_early: { title: "Schicht Früh", color: PALETTE.early },
+  shift_late: { title: "Schicht Spät", color: PALETTE.late },
+  shift_night: { title: "Schicht Nacht", color: PALETTE.night },
 };
 
 const KPI_TONE: Record<string, { label: string; color: string }> = {
@@ -86,9 +96,9 @@ export default function OperationsTvDisplay() {
     return () => { cancelled = true; };
   }, [client]);
 
-  // Local clock, always running regardless of data connectivity.
+  // Stale-Prüfung alle 15 s. Die sichtbare Uhr tickt in den Leisten selbst, damit nicht die ganze Seite jede Sekunde neu rendert.
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
+    const id = setInterval(() => setNow(new Date()), 15_000);
     return () => clearInterval(id);
   }, []);
 
@@ -170,7 +180,6 @@ export default function OperationsTvDisplay() {
       profile={profile}
       data={data}
       display={display}
-      now={now}
       lastDataAt={lastDataAt}
       isStale={isStale}
     />
@@ -210,6 +219,13 @@ function pagesForCategory(category: SlideCategory, data: DisplayDataResponse | n
     case "escalations": return data.escalations.pages;
     case "continuous_improvement": return data.ideas.pages;
     case "weekly_actions": return data.weeklyActions.pages;
+    case "shift_early":
+    case "shift_late":
+    case "shift_night": {
+      // Eine Folie pro Schichtart; ohne geplante Schicht des Typs entfällt sie (bzw. Leerhinweis).
+      const slot = data.shiftOverview.singleShifts?.[category];
+      return slot ? [[slot]] : [];
+    }
     default: return [];
   }
 }
@@ -265,9 +281,9 @@ function ZoneView({ zone, area, data, profile, paused, step }: {
             <motion.div
               key={safeIndex}
               className="h-full"
-              initial={{ opacity: 0, x: 140 * step.dir, filter: "blur(12px)", scale: 0.98 }}
-              animate={{ opacity: 1, x: 0, filter: "blur(0px)", scale: 1 }}
-              exit={{ opacity: 0, x: -140 * step.dir, filter: "blur(12px)", scale: 0.98 }}
+              initial={{ opacity: 0, x: 140 * step.dir, scale: 0.98 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: -140 * step.dir, scale: 0.98 }}
               transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
             >
               <SlideContent slide={current} profile={profile} data={data} />
@@ -304,9 +320,9 @@ function LayoutNodeView({ node, areas, data, profile, paused, step }: {
   );
 }
 
-function SlideRotationStage({ profile, data, display, now, lastDataAt, isStale }: {
+function SlideRotationStage({ profile, data, display, lastDataAt, isStale }: {
   profile: DisplayProfileConfig; data: DisplayDataResponse | null; display: DisplayIdentity;
-  now: Date; lastDataAt: Date | null; isStale: boolean;
+  lastDataAt: Date | null; isStale: boolean;
 }) {
   const [meetingMode, setMeetingMode] = useState(false);
   const [showControls, setShowControls] = useState(false);
@@ -363,12 +379,12 @@ function SlideRotationStage({ profile, data, display, now, lastDataAt, isStale }
       <div className="tv-aurora" style={{ background: "radial-gradient(40% 35% at 25% 30%, rgba(91,141,239,0.26), transparent 70%), radial-gradient(35% 30% at 75% 70%, rgba(139,107,214,0.24), transparent 70%), radial-gradient(30% 25% at 60% 20%, rgba(63,191,121,0.12), transparent 70%)" }} />
       <div className="tv-grid" />
       <div className="relative flex h-full flex-col">
-        {data?.topBar && <TopBarStrip topBar={data.topBar as TvTopBar} now={now} timeZone={data.shiftOverview.timeZone || "Europe/Berlin"} />}
+        {data?.topBar && <TopBarStrip topBar={data.topBar as TvTopBar} timeZone={data.shiftOverview.timeZone || "Europe/Berlin"} />}
         <div className="min-h-0 flex-1 px-10 pt-8 pb-6">
           <LayoutNodeView node={layout} areas={areas} data={data} profile={profile} paused={meetingMode} step={step} />
         </div>
         {showStatusBar && (
-          <StatusBar display={display} now={now} lastDataAt={lastDataAt} isStale={isStale} profile={profile}
+          <StatusBar display={display} lastDataAt={lastDataAt} isStale={isStale} profile={profile}
             slideCount={0} currentIndex={0} meetingMode={meetingMode} />
         )}
       </div>
@@ -400,15 +416,14 @@ const TV_KEYFRAMES = `
 .tv-slide-in { animation: tvSlideIn 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .tv-progress { width: 0%; animation-name: tvProgress; animation-timing-function: linear; animation-fill-mode: forwards; }
 .tv-live-dot { animation: tvPulse 2s ease-in-out infinite; }
-.tv-aurora { position: absolute; inset: -20%; pointer-events: none; animation: tvAurora 28s ease-in-out infinite; filter: blur(60px); opacity: 0.9; }
-.tv-grid { position: absolute; inset: 0; pointer-events: none; opacity: 0.05; background-image: linear-gradient(rgba(255,255,255,0.9) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.9) 1px, transparent 1px); background-size: 64px 64px; animation: tvGridDrift 40s linear infinite; mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%); -webkit-mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%); }
+.tv-aurora { position: absolute; inset: -20%; pointer-events: none; opacity: 0.9; }
+.tv-grid { position: absolute; inset: 0; pointer-events: none; opacity: 0.05; background-image: linear-gradient(rgba(255,255,255,0.9) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.9) 1px, transparent 1px); background-size: 64px 64px; mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%); -webkit-mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%); }
 .tv-ring { animation: tvRing 1.2s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.tv-gradient-text { background-size: 200% 100%; animation: tvShimmer 9s linear infinite; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
-.tv-glass { background: linear-gradient(145deg, rgba(255,255,255,0.10), rgba(255,255,255,0.03)); box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 24px 60px -28px rgba(0,0,0,0.8); backdrop-filter: blur(14px); }
+.tv-gradient-text { -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.tv-glass { background: linear-gradient(145deg, rgba(255,255,255,0.10), rgba(255,255,255,0.03)), #0d1424; box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 24px 60px -28px rgba(0,0,0,0.8); }
 .tv-accent-border { position: relative; }
-.tv-accent-border::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; background: linear-gradient(120deg, transparent 0%, var(--accent, #5b8def) 35%, transparent 70%); background-size: 300% 100%; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: tvBorderSweep 6s linear infinite; pointer-events: none; }
-.tv-glow { animation: tvGlowBreath 3.5s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .tv-aurora, .tv-gradient-text, .tv-live-dot, .tv-grid, .tv-accent-border::before, .tv-glow { animation: none; } }
+.tv-accent-border::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; background: linear-gradient(120deg, transparent 0%, var(--accent, #5b8def) 35%, transparent 70%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
+.tv-glow { opacity: 0.8; }
 `;
 
 /** Gradient text in the category/status colour: a bright, premium headline without clutter. */
@@ -431,13 +446,14 @@ function MeetingModeControls({ meetingMode, onTogglePause, onPrev, onNext, onRes
   );
 }
 
-function StatusBar({ display, now, lastDataAt, isStale, profile, slideCount, currentIndex, meetingMode }: {
-  display: DisplayIdentity; now: Date; lastDataAt: Date | null; isStale: boolean; profile: DisplayProfileConfig;
+function StatusBar({ display, lastDataAt, isStale, profile, slideCount, currentIndex, meetingMode }: {
+  display: DisplayIdentity; lastDataAt: Date | null; isStale: boolean; profile: DisplayProfileConfig;
   slideCount: number; currentIndex: number; meetingMode: boolean;
 }) {
+  const now = useClockDate();
   const liveColor = isStale ? PALETTE.warn : PALETTE.good;
   return (
-    <div className="flex items-center justify-between border-t border-white/10 bg-black/30 px-12 py-3 backdrop-blur-sm">
+    <div className="flex items-center justify-between border-t border-white/10 bg-black/60 px-12 py-3">
       <div className="flex min-w-0 items-center gap-4">
         <img src="/odin-assets/odin-go-hero.png" alt="ODIN GO" draggable={false} className="h-7 w-auto opacity-90" />
         <span className="h-6 w-px bg-white/10" />
@@ -516,6 +532,16 @@ function SlideBody({ slide, data, profile }: { slide: VirtualSlide; data: Displa
       </div>
     );
   }
+  if (isSingleShiftSlide(slide.category)) {
+    const slot = data.shiftOverview.singleShifts?.[slide.category];
+    const timeZone = data.shiftOverview.timeZone || "Europe/Berlin";
+    if (!slot) return null;
+    return (
+      <div className="flex h-full flex-col">
+        <ShiftPillar group={slot.group} index={0} timeZone={timeZone} isNext={slot.isNext} />
+      </div>
+    );
+  }
   if (slide.category === "operational_performance" || slide.category === "workforce_performance") {
     const kpis = (slide.category === "operational_performance" ? data.kpis.operational : data.kpis.workforce) as any[];
     return (
@@ -564,6 +590,11 @@ function initialsOf(name: string): string {
 /* Jede Schicht ist ein eigener Block mit allen Mitarbeitenden. */
 /* Pro Schicht läuft genau eine Uhr mit Fortschrittsring.     */
 /* ———————————————————————————————— */
+
+/** The current time as a Date, updated once per second inside the calling component only. */
+function useClockDate(): Date {
+  return new Date(useNowMs(1000));
+}
 
 /** Re-renders only the subscriber once per tick; the countdown stays exact without re-rendering the whole screen. */
 function useNowMs(intervalMs: number): number {
@@ -620,12 +651,17 @@ const SHIFT_RING_CIRCUMFERENCE = 2 * Math.PI * SHIFT_RING_RADIUS;
  *  - finished: "Beendet", no countdown.
  * The ring is the shift's progress; it only moves while the shift runs.
  */
-function ShiftPillar({ group, index, timeZone }: { group: TvShiftGroup; index: number; timeZone: string }) {
+function ShiftPillar({ group, index, timeZone, isNext = false }: {
+  group: TvShiftGroup; index: number; timeZone: string; isNext?: boolean;
+}) {
   const nowMs = useNowMs(1000);
   const color = group.colorHex || SHIFT_TYPE_COLOR[group.shiftType] || PALETTE.late;
   const countdown = group.windowStart && group.windowEnd ? getShiftCountdown(group.windowStart, group.windowEnd, nowMs) : null;
   const phase = countdown?.phase ?? "ended";
-  const phaseStyle = PHASE_STYLE[phase];
+  // Nächste Schicht (heute beendet, Beginn morgen): die Uhr zählt bis zum Beginn, das Etikett sagt das.
+  const phaseStyle = isNext && phase === "upcoming"
+    ? { label: "Nächster Beginn", color: PHASE_STYLE.upcoming.color }
+    : PHASE_STYLE[phase];
   const progress = phase === "active" ? Math.min(1, Math.max(0, countdown?.progress ?? 0)) : 0;
   const ringOffset = SHIFT_RING_CIRCUMFERENCE * (1 - progress);
   const win = group.windowStart && group.windowEnd ? formatShiftWindow(group.windowStart, group.windowEnd, timeZone) : null;
@@ -642,7 +678,7 @@ function ShiftPillar({ group, index, timeZone }: { group: TvShiftGroup; index: n
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ delay: index * 0.14, duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
     >
-      <span className="tv-glow pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full blur-3xl" style={{ background: `${color}55` }} />
+      <span className="tv-glow pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full" style={{ background: `radial-gradient(circle, ${color}66 0%, transparent 70%)` }} />
 
       <div className="relative flex items-start justify-between gap-4">
         <div className="min-w-0">
@@ -670,7 +706,6 @@ function ShiftPillar({ group, index, timeZone }: { group: TvShiftGroup; index: n
               animate={{ strokeDashoffset: phase === "ended" ? SHIFT_RING_CIRCUMFERENCE : ringOffset }}
               initial={false}
               transition={{ duration: 1, ease: "linear" }}
-              style={{ filter: `drop-shadow(0 0 12px ${phaseStyle.color})` }}
             />
           </svg>
           <div className="text-center">
@@ -682,7 +717,7 @@ function ShiftPillar({ group, index, timeZone }: { group: TvShiftGroup; index: n
                   {phase === "active" ? "Restzeit bis Schichtende" : "noch bis Schichtbeginn"}
                 </div>
                 <div className="mt-1 text-4xl font-bold tabular-nums tracking-tight text-white" style={{ textShadow: `0 0 24px ${color}aa` }}>
-                  <RollingText text={formatCountdown(countdown?.remainingMs ?? 0)} />
+                  <span className="tabular-nums">{formatCountdown(countdown?.remainingMs ?? 0)}</span>
                 </div>
               </>
             )}
@@ -741,7 +776,8 @@ function weatherDescription(code: number | null): { label: string; icon: string 
   return WEATHER_LABELS.find((entry) => code <= entry.max) ?? { label: "–", icon: "·" };
 }
 
-function TopBarStrip({ topBar, now, timeZone }: { topBar: TvTopBar; now: Date; timeZone: string }) {
+function TopBarStrip({ topBar, timeZone }: { topBar: TvTopBar; timeZone: string }) {
+  const now = useClockDate();
   const { config, weather, stock } = topBar;
   const weatherInfo = weatherDescription(weather?.current?.weatherCode ?? null);
   const temperature = weather?.available && weather.current?.temperature != null ? `${Math.round(weather.current.temperature)} °C` : "–";
@@ -844,7 +880,7 @@ function KpiTile({ entry }: { entry: any }) {
   const hasValue = value !== null && value !== undefined;
   return (
     <div className="tv-glass tv-accent-border relative overflow-hidden rounded-3xl border border-white/10 p-8" style={{ ["--accent" as string]: tone.color } as CSSProperties}>
-      <div className="tv-glow pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full opacity-40 blur-3xl" style={{ background: tone.color }} />
+      <div className="tv-glow pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full opacity-40" style={{ background: `radial-gradient(circle, ${tone.color}66 0%, transparent 70%)` }} />
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 truncate text-lg font-semibold uppercase tracking-[0.16em] text-white/65">{kpi.shortLabel || kpi.name}</div>
         <span className="shrink-0 rounded-full px-4 py-1.5 text-sm font-bold uppercase tracking-[0.12em]" style={{ color: tone.color, background: `${tone.color}26`, boxShadow: `inset 0 0 0 1px ${tone.color}77` }}>{tone.label}</span>
@@ -856,7 +892,7 @@ function KpiTile({ entry }: { entry: any }) {
             strokeDasharray={RING_LENGTH} initial={{ strokeDashoffset: RING_LENGTH }}
             animate={{ strokeDashoffset: RING_LENGTH * (1 - ringFill(entry.status)) }}
             transition={{ duration: 1.6, ease: [0.16, 1, 0.3, 1] }}
-            style={{ filter: `drop-shadow(0 0 6px ${tone.color})` }} />
+            />
         </svg>
         <div className="min-w-0">
           <div className="tv-gradient-text text-8xl font-bold leading-none tabular-nums tracking-tight" style={gradientTextStyle(tone.color)}>

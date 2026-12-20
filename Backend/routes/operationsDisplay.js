@@ -19,7 +19,7 @@ import { parseCookies, buildTvSessionCookie, buildClearTvSessionCookie, TV_SESSI
 import { createTvLoginLimiter } from "../lib/tvLoginLimiter.js";
 import { getWeatherSnapshot, FALLBACK_LOCATION } from "./odinGo.js";
 import { getEqixQuote } from "./market.js";
-import { normalizeStatusBarConfig, buildShiftGroups } from "../lib/tvDisplayExtras.js";
+import { normalizeStatusBarConfig, buildShiftGroups, buildSingleShiftSlots } from "../lib/tvDisplayExtras.js";
 
 const router = express.Router();
 const loginLimiter = createTvLoginLimiter();
@@ -176,6 +176,11 @@ router.get("/data", requireTvSession, async (req, res) => {
       employeeName: formatEmployeeName(entry.employeeName, profile.nameDisplayMode),
     }));
     const shiftGroups = buildShiftGroups(shiftEntries);
+    const nextDayEntries = (shiftOverview.nextDay || []).map((entry) => ({
+      ...entry,
+      employeeName: formatEmployeeName(entry.employeeName, profile.nameDisplayMode),
+    }));
+    const singleShifts = buildSingleShiftSlots(shiftGroups, nextDayEntries);
 
     res.json({
       ok: true,
@@ -190,6 +195,7 @@ router.get("/data", requireTvSession, async (req, res) => {
         timeZone: shiftOverview.timeZone,
         counts: shiftOverview.counts,
         groups: shiftGroups,
+        singleShifts,
         pages: shiftGroups.length ? [shiftGroups] : [],
         total: shiftEntries.length,
       },
