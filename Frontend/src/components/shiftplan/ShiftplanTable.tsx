@@ -44,6 +44,8 @@ interface ShiftplanTableProps {
   onCellClick?: (employeeName: string, day: number, modifiers: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => void;
   onHideEmployee?: (name: string) => void;
   onCellContextMenu?: (e: React.MouseEvent, args: { employeeName: string; day: number; current: string }) => void;
+  /** Right-click on an employee name: opens the quick absence dialog (von/bis). */
+  onEmployeeAbsenceRequest?: (employeeName: string) => void;
   employeeBadges?: Record<string, Array<{ label: string; tone?: 'success' | 'warning' | 'neutral'; emphasis?: boolean }>>;
 
   // 2027
@@ -129,6 +131,7 @@ export function ShiftplanTable({
   onCellClick,
   onHideEmployee,
   onCellContextMenu,
+  onEmployeeAbsenceRequest,
   employeeBadges = {},
 
   // 2027
@@ -468,7 +471,22 @@ export function ShiftplanTable({
                           {/* Name + Hide Button */}
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 flex-wrap">
+                              <ContextMenu.Root>
+                              <ContextMenu.Trigger asChild>
                               <span className={`text-[13px] font-semibold tracking-wide transition-colors ${isSelected ? "text-indigo-700 dark:text-indigo-300" : missingWishes ? "text-amber-700 dark:text-amber-300" : "text-foreground group-hover:text-indigo-700 dark:text-white dark:group-hover:text-indigo-300"}`}>{name}</span>
+                              </ContextMenu.Trigger>
+                              <ContextMenu.Portal>
+                                <ContextMenu.Content className="min-w-[220px] bg-[#0a1228]/95 backdrop-blur-2xl text-white rounded-lg border border-indigo-500/40 p-1.5 shadow-[0_16px_48px_rgba(0,0,0,0.8)] z-[99999]">
+                                  <ContextMenu.Item
+                                    disabled={!onEmployeeAbsenceRequest}
+                                    onSelect={() => onEmployeeAbsenceRequest?.(name)}
+                                    className="cursor-pointer select-none rounded-md px-3 py-2 text-[13px] font-semibold outline-none hover:bg-indigo-500/20 data-[disabled]:opacity-40"
+                                  >
+                                    Abwesenheit einfügen
+                                  </ContextMenu.Item>
+                                </ContextMenu.Content>
+                              </ContextMenu.Portal>
+                              </ContextMenu.Root>
                               {(employeeBadges[name] || []).map((badge, index) => {
                                 const tone = badge.tone || 'neutral';
                                 const toneClass = tone === 'success'

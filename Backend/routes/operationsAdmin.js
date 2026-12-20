@@ -7,7 +7,11 @@
 /* ------------------------------------------------ */
 
 import express from "express";
+
 import db from "../db.js";
+import { validateTvLayout } from "../lib/tvLayout.js";
+
+const SCREENSAVER_MODES = ["off", "when_empty", "always"];
 import { requireAuth } from "../middleware/authMiddleware.js";
 import { requirePageAccess } from "../middleware/requirePageAccess.js";
 import { logOperationsChange } from "../services/operationsAudit.js";
@@ -620,18 +624,24 @@ router.post("/display-profiles", async (req, res) => {
   const b = req.body || {};
   if (!b.name) return fail(res, 400, "name ist erforderlich");
   if (b.nameDisplayMode && !DISPLAY_NAME_MODES.includes(b.nameDisplayMode)) return fail(res, 400, "Ungültiger nameDisplayMode");
+  if (b.screensaverMode !== undefined && !SCREENSAVER_MODES.includes(b.screensaverMode)) return fail(res, 400, "Ungültiger screensaverMode");
+  const layoutValue = validateTvLayout(b.layoutConfig ?? null);
+  if (!layoutValue.ok) return fail(res, 400, layoutValue.error);
   try {
     const { rows } = await db.query(
       `INSERT INTO ops_display_profiles (name, slide_config, refresh_interval_seconds, max_entries_per_slide,
          max_kpis_per_slide, max_names_per_slide, name_display_mode, show_clock, show_last_updated,
-         show_completed_entries, show_historical_info, empty_slide_behavior, night_mode_config, status_bar_config, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+         show_completed_entries, show_historical_info, empty_slide_behavior, night_mode_config, status_bar_config, created_by,
+         screensaver_mode, layout_config)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
       [
         clampText(b.name, 120), JSON.stringify(b.slideConfig || []), b.refreshIntervalSeconds || 60,
         b.maxEntriesPerSlide || 4, b.maxKpisPerSlide || 6, b.maxNamesPerSlide || 8,
         b.nameDisplayMode || "first_last_initial", b.showClock ?? true, b.showLastUpdated ?? true,
         b.showCompletedEntries ?? false, b.showHistoricalInfo ?? false, b.emptySlideBehavior || "skip",
         b.nightModeConfig ? JSON.stringify(b.nightModeConfig) : null, JSON.stringify(b.statusBarConfig || {}), actorOf(req),
+        b.screensaverMode || "off",
+        layoutValue.value ? JSON.stringify(layoutValue.value) : null,
       ]
     );
     await logOperationsChange("display_profile", rows[0].id, "create", actorOf(req), null, { name: b.name });
@@ -645,6 +655,9 @@ router.post("/display-profiles", async (req, res) => {
 router.put("/display-profiles/:id", async (req, res) => {
   const id = Number(req.params.id);
   const b = req.body || {};
+  if (b.screensaverMode !== undefined && !SCREENSAVER_MODES.includes(b.screensaverMode)) return fail(res, 400, "Ungültiger screensaverMode");
+  const layoutValue = validateTvLayout(b.layoutConfig);
+  if (!layoutValue.ok) return fail(res, 400, layoutValue.error);
   try {
     const { rows: beforeRows } = await db.query(`SELECT * FROM ops_display_profiles WHERE id = $1`, [id]);
     const before = beforeRows[0];
@@ -653,7 +666,8 @@ router.put("/display-profiles/:id", async (req, res) => {
       `UPDATE ops_display_profiles SET
          name=$1, slide_config=$2, refresh_interval_seconds=$3, max_entries_per_slide=$4, max_kpis_per_slide=$5,
          max_names_per_slide=$6, name_display_mode=$7, show_clock=$8, show_last_updated=$9, show_completed_entries=$10,
-         show_historical_info=$11, empty_slide_behavior=$12, night_mode_config=$13, status_bar_config=$14
+         show_historical_info=$11, empty_slide_behavior=$12, night_mode_config=$13, status_bar_config=$14,
+         screensaver_mode=$16, layout_config=$17
        WHERE id=$15 RETURNING *`,
       [
         clampText(b.name ?? before.name, 120), JSON.stringify(b.slideConfig ?? before.slide_config),
@@ -664,6 +678,10 @@ router.put("/display-profiles/:id", async (req, res) => {
         b.emptySlideBehavior ?? before.empty_slide_behavior,
         b.nightModeConfig !== undefined ? JSON.stringify(b.nightModeConfig) : before.night_mode_config,
         JSON.stringify(b.statusBarConfig ?? before.status_bar_config), id,
+        b.screensaverMode ?? before.screensaver_mode,
+        b.layoutConfig !== undefined
+          ? (layoutValue.value ? JSON.stringify(layoutValue.value) : null)
+          : (before.layout_config ? JSON.stringify(before.layout_config) : null),
       ]
     );
     await logOperationsChange("display_profile", id, "update", actorOf(req), before, rows[0]);

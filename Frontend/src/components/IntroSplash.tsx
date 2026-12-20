@@ -12,7 +12,7 @@ const KINDS = ["f", "s", "n", "f", "s", "free", "f", "n", "s", "f", "free", "s",
 function shouldShow(): boolean {
   try {
     // Never on the always-on TV display — it must never show anything but its configured slides.
-    if (window.location.pathname.startsWith("/odin-go/operations/display")) return false;
+    if (/^\/(odin-go\/operations\/display|tv)(\/|$)/i.test(window.location.pathname)) return false;
     if (new URLSearchParams(window.location.search).get("intro") === "1") return true;
     return window.localStorage.getItem(SEEN_KEY) !== "1";
   } catch {

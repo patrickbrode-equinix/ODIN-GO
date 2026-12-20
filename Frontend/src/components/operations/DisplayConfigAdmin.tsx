@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Loader2, ArrowUp, ArrowDown, KeyRound, Ban, Copy } from "lucide-react";
+import { Plus, Loader2, KeyRound, Ban, Copy } from "lucide-react";
+import TvLayoutEditor from "./TvLayoutEditor";
+import { countItems, resolveLayout, type TvLayoutNode } from "./tvLayout";
 import { EnterpriseCard } from "../layout/EnterpriseLayout";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   adminListDisplayProfiles, adminCreateDisplayProfile, adminUpdateDisplayProfile,
   adminListDisplays, adminCreateDisplay, adminRotateDisplayToken, adminRevokeDisplay,
   readKpis, readHandovers, readEscalations, readIdeas, readWeeklyActions, readShiftOverview,
-  type DisplayProfile, type OpsDisplay,
+  type DisplayProfile, type OpsDisplay, type ScreensaverMode,
 } from "../../api/operations";
 
 const SLIDE_CATEGORIES = [
@@ -84,29 +86,16 @@ export default function DisplayConfigAdmin() {
   }
   useEffect(() => { void reload(); }, []);
 
-  const slideRows = useMemo<SlideRow[]>(() => {
-    const rows = Array.isArray(editingProfile?.slideConfig) && editingProfile!.slideConfig!.length ? editingProfile!.slideConfig! : defaultSlideConfig();
-    return [...rows].sort((a, b) => a.order - b.order);
-  }, [editingProfile]);
-
-  function updateSlide(category: string, patch: Partial<SlideRow>) {
-    const next = slideRows.map((row) => (row.category === category ? { ...row, ...patch } : row));
-    setEditingProfile((prev) => ({ ...prev, slideConfig: next as any }));
-  }
-
-  function moveSlide(category: string, direction: -1 | 1) {
-    const sorted = [...slideRows];
-    const idx = sorted.findIndex((r) => r.category === category);
-    const swapIdx = idx + direction;
-    if (swapIdx < 0 || swapIdx >= sorted.length) return;
-    [sorted[idx], sorted[swapIdx]] = [sorted[swapIdx], sorted[idx]];
-    const renumbered = sorted.map((row, i) => ({ ...row, order: i }));
-    setEditingProfile((prev) => ({ ...prev, slideConfig: renumbered as any }));
-  }
+  // The TV layout shown in the editor: the stored layout, or the classic full-screen rotation.
+  const layout = useMemo<TvLayoutNode>(
+    () => resolveLayout(editingProfile?.layoutConfig ?? null, editingProfile?.slideConfig as any),
+    [editingProfile],
+  );
+  const hasContent = countItems(layout) > 0;
 
   async function saveProfile() {
     if (!editingProfile?.name) return;
-    const payload = { ...editingProfile, slideConfig: slideRows };
+    const payload = { ...editingProfile, layoutConfig: layout };
     if (editingProfile.id) await adminUpdateDisplayProfile(editingProfile.id, payload);
     else await adminCreateDisplayProfile(payload);
     setEditingProfile(null);
@@ -129,7 +118,7 @@ export default function DisplayConfigAdmin() {
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold text-foreground">{isGerman ? "Display-Profile" : "Display profiles"}</h3>
-          <button type="button" onClick={() => setEditingProfile({ name: "", refreshIntervalSeconds: 60, maxEntriesPerSlide: 4, maxKpisPerSlide: 6, maxNamesPerSlide: 8, nameDisplayMode: "first_last_initial", showClock: true, showLastUpdated: true, emptySlideBehavior: "skip", slideConfig: defaultSlideConfig() as any })}
+          <button type="button" onClick={() => setEditingProfile({ name: "", refreshIntervalSeconds: 60, maxEntriesPerSlide: 4, maxKpisPerSlide: 6, maxNamesPerSlide: 8, nameDisplayMode: "first_last_initial", showClock: true, showLastUpdated: true, emptySlideBehavior: "skip", screensaverMode: "off", slideConfig: defaultSlideConfig() as any })}
             className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500">
             <Plus className="h-3.5 w-3.5" /> {isGerman ? "Neues Profil" : "New profile"}
           </button>
@@ -149,6 +138,12 @@ export default function DisplayConfigAdmin() {
                 <option value="initials">{isGerman ? "Initialen" : "Initials"}</option>
                 <option value="hidden">{isGerman ? "Ausgeblendet" : "Hidden"}</option>
               </select>
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Bildschirmschoner (Logo)" : "Screensaver (logo)"}
+                <select className={inputCls} value={editingProfile.screensaverMode || "off"} onChange={(e) => setEditingProfile({ ...editingProfile, screensaverMode: e.target.value as ScreensaverMode })}>
+                  <option value="off">{isGerman ? "Aus" : "Off"}</option>
+                  <option value="when_empty">{isGerman ? "Nur wenn keine Daten" : "Only when no data"}</option>
+                  <option value="always">{isGerman ? "Immer (Test)" : "Always (test)"}</option>
+                </select></label>
               <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Max. Einträge/Slide" : "Max entries/slide"}
                 <input type="number" className={inputCls} value={editingProfile.maxEntriesPerSlide ?? 4} onChange={(e) => setEditingProfile({ ...editingProfile, maxEntriesPerSlide: Number(e.target.value) })} /></label>
               <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Max. KPIs/Slide" : "Max KPIs/slide"}
@@ -167,45 +162,20 @@ export default function DisplayConfigAdmin() {
             </div>
 
             <div className="mt-4">
-              <div className="mb-2 text-xs font-semibold text-foreground">{isGerman ? "Slide-Reihenfolge & Dauer" : "Slide order & duration"}</div>
-              <div className="space-y-1.5">
-                {slideRows.map((row, idx) => {
-                  const label = SLIDE_CATEGORIES.find((c) => c.key === row.category)?.label || row.category;
-                  return (
-                    <div key={row.category} className="flex items-center gap-2 rounded-md border border-border/30 bg-background/60 px-2 py-1.5">
-                      <input type="checkbox" checked={row.enabled} onChange={(e) => updateSlide(row.category, { enabled: e.target.checked })} />
-                      <span className="flex-1 text-xs text-foreground">{label}</span>
-                      <input type="number" className="w-16 rounded-md border border-border/40 bg-background/80 px-1.5 py-1 text-xs text-foreground" value={row.durationSeconds} onChange={(e) => updateSlide(row.category, { durationSeconds: Number(e.target.value) })} />
-                      <span className="text-[10px] text-muted-foreground">s</span>
-                      <button type="button" disabled={idx === 0} onClick={() => moveSlide(row.category, -1)} className="rounded border border-border/40 p-1 text-muted-foreground disabled:opacity-30"><ArrowUp className="h-3 w-3" /></button>
-                      <button type="button" disabled={idx === slideRows.length - 1} onClick={() => moveSlide(row.category, 1)} className="rounded border border-border/40 p-1 text-muted-foreground disabled:opacity-30"><ArrowDown className="h-3 w-3" /></button>
-                    </div>
-                  );
-                })}
-              </div>
-              {(() => {
-                const enabledRows = slideRows.filter((r) => r.enabled);
-                const pageCountFor = (category: string) => {
-                  if (!liveCounts) return 1;
-                  const count = liveCounts[category] ?? 0;
-                  return Math.max(1, Math.ceil(count / Math.max(1, pageSizeFor(category))));
-                };
-                const totalSeconds = enabledRows.reduce((sum, row) => sum + row.durationSeconds * pageCountFor(row.category), 0);
-                return (
-                  <p className="mt-2 text-[11px] text-muted-foreground">
-                    {isGerman ? "Live-Vorschau – Gesamtdauer einer Runde (inkl. automatisch erzeugter Zusatz-Slides bei vielen Einträgen): " : "Live preview – total rotation duration (incl. auto-generated extra slides for large entry counts): "}
-                    <span className="font-semibold text-foreground">{totalSeconds}s</span>
-                    {!liveCounts && <span className="ml-1">({isGerman ? "lädt…" : "loading…"})</span>}
-                  </p>
-                );
-              })()}
+              <TvLayoutEditor
+                value={layout}
+                onChange={(next) => setEditingProfile((prev) => ({ ...prev, layoutConfig: next }))}
+                isGerman={isGerman}
+                pageSizeFor={pageSizeFor}
+                liveCounts={liveCounts}
+              />
             </div>
 
             <div className="mt-3 flex gap-2">
-              <button type="button" onClick={() => void saveProfile()} disabled={slideRows.filter((r) => r.enabled).length === 0}
+              <button type="button" onClick={() => void saveProfile()} disabled={!hasContent}
                 className="rounded-lg border border-emerald-500/40 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50">{isGerman ? "Speichern" : "Save"}</button>
               <button type="button" onClick={() => setEditingProfile(null)} className="rounded-lg border border-border/40 bg-background/80 px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground">{isGerman ? "Abbrechen" : "Cancel"}</button>
-              {slideRows.filter((r) => r.enabled).length === 0 && <span className="self-center text-xs text-rose-400">{isGerman ? "Mindestens ein Slide muss aktiv sein" : "At least one slide must be enabled"}</span>}
+              {!hasContent && <span className="self-center text-xs text-rose-400">{isGerman ? "Mindestens ein Inhalt muss in einer Zone stehen" : "At least one item must be placed in a zone"}</span>}
             </div>
           </EnterpriseCard>
         )}
@@ -244,8 +214,8 @@ export default function DisplayConfigAdmin() {
           <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
             <div className="font-semibold">{isGerman ? `Zugriffs-Link für "${issuedToken.name}" (wird nur jetzt angezeigt):` : `Access link for "${issuedToken.name}" (shown only now):`}</div>
             <div className="mt-1 flex items-center gap-2">
-              <code className="break-all rounded bg-black/30 px-2 py-1">{`${window.location.origin}/odin-go/operations/display?token=${issuedToken.token}`}</code>
-              <button type="button" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/odin-go/operations/display?token=${issuedToken.token}`); }} className="rounded border border-amber-500/40 p-1"><Copy className="h-3.5 w-3.5" /></button>
+              <code className="break-all rounded bg-black/30 px-2 py-1">{`${window.location.origin}/TV#token=${issuedToken.token}`}</code>
+              <button type="button" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/TV#token=${issuedToken.token}`); }} className="rounded border border-amber-500/40 p-1"><Copy className="h-3.5 w-3.5" /></button>
             </div>
           </div>
         )}

@@ -87,6 +87,7 @@ export default function App() {
       <ExtensionNavigationBridge />
       <Suspense fallback={<PageLoader />}>
         <Routes>
+          <Route path="/TV" element={<OperationsTvDisplay />} />
           <Route path="/odin-go/operations/display" element={<OperationsTvDisplay />} />
           <Route path="/odin-go/*" element={<ProtectedOdinGoWorkspace />} />
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Gauge, ClipboardList, Users, ArrowRightLeft, AlertTriangle, Lightbulb, ListChecks, CalendarClock } from "lucide-react";
 import { EnterprisePageShell, EnterpriseHeader, EnterpriseCard } from "../layout/EnterpriseLayout";
 import { useAuth } from "../../context/AuthContext";
@@ -7,18 +8,35 @@ import KpiStatusGrid from "../operations/KpiStatusGrid";
 import { HandoverList, EscalationList, IdeasList, WeeklyActionsList, ShiftOverviewList } from "../operations/OperationsLists";
 import { readKpis, readHandovers, readEscalations, readWeeklyActions, readShiftOverview, type KpiOverviewEntry } from "../../api/operations";
 
-type DashboardTab = "overview" | "shift-overview" | "operational" | "workforce" | "handover" | "escalations" | "ideas" | "weekly-actions";
+export type DashboardTab = "overview" | "shift-overview" | "operational" | "workforce" | "handover" | "escalations" | "ideas" | "weekly-actions";
 
-export default function OperationsDashboard() {
+const TAB_ROUTE: Record<DashboardTab, string> = {
+  overview: "operations/overview",
+  "shift-overview": "operations/shift-overview",
+  operational: "operations/operational",
+  workforce: "operations/workforce",
+  handover: "handover",
+  escalations: "operations/escalations",
+  ideas: "operations/ideas",
+  "weekly-actions": "operations/weekly-actions",
+};
+
+export default function OperationsDashboard({ view }: { view?: DashboardTab } = {}) {
   const { isWebSession } = useAuth();
   const { language } = useLanguage();
+  const navigate = useNavigate();
   const isGerman = language === "de";
   // Embedded in the Jarvis/Chrome extension side panel: a compact view. A
   // standalone web (manager) session gets the fuller dashboard — same data,
   // different density, per the spec's three information layers.
   const compact = !isWebSession;
   const surface: "extension" | "web" = isWebSession ? "web" : "extension";
-  const [tab, setTab] = useState<DashboardTab>("overview");
+  const [internalTab, setInternalTab] = useState<DashboardTab>("overview");
+  const tab = view ?? internalTab;
+  const selectTab = (next: DashboardTab) => {
+    if (view) navigate(`/odin-go/${TAB_ROUTE[next]}`);
+    else setInternalTab(next);
+  };
 
   const tabs: Array<{ id: DashboardTab; label: string; icon: typeof Gauge }> = [
     { id: "overview", label: isGerman ? "Übersicht" : "Overview", icon: Gauge },
@@ -40,16 +58,18 @@ export default function OperationsDashboard() {
           ? "KPIs, Schichtübergabe, Eskalationen, Verbesserungsideen und Weekly Actions auf einen Blick."
           : "KPIs, shift handover, escalations, improvement ideas and weekly actions at a glance."}
       />
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Operations dashboard sections">
-        {tabs.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${tab === id ? "border-indigo-500/60 bg-indigo-600 text-white" : "border-border/40 bg-background/80 text-muted-foreground hover:text-foreground"}`}>
-            <Icon className="h-3.5 w-3.5" /> {label}
-          </button>
-        ))}
-      </div>
+      {!view && (
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Operations dashboard sections">
+          {tabs.map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => selectTab(id)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${tab === id ? "border-indigo-500/60 bg-indigo-600 text-white" : "border-border/40 bg-background/80 text-muted-foreground hover:text-foreground"}`}>
+              <Icon className="h-3.5 w-3.5" /> {label}
+            </button>
+          ))}
+        </div>
+      )}
       <div>
-        {tab === "overview" && <OperationsOverview surface={surface} isGerman={isGerman} compact={compact} onNavigate={setTab} />}
+        {tab === "overview" && <OperationsOverview surface={surface} isGerman={isGerman} compact={compact} onNavigate={selectTab} />}
         {tab === "shift-overview" && <ShiftOverviewList isGerman={isGerman} compact={false} />}
         {tab === "operational" && <KpiStatusGrid surface={surface} category="operational" isGerman={isGerman} compact={compact} />}
         {tab === "workforce" && <KpiStatusGrid surface={surface} category="workforce" isGerman={isGerman} compact={compact} />}

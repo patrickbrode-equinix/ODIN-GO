@@ -6,6 +6,7 @@
 /* ———————————————————————————————— */
 
 import { api } from "./api";
+import type { TvLayoutNode } from "../components/operations/tvLayout";
 
 export type KpiCategory = "operational" | "workforce";
 export type KpiUnit = "percent" | "minutes" | "seconds" | "hours" | "count" | "per_hour" | "custom";
@@ -176,6 +177,8 @@ export interface WeeklyAction {
   overdue: boolean;
 }
 
+export type ScreensaverMode = "off" | "when_empty" | "always";
+
 export interface DisplayProfile {
   id: number;
   name: string;
@@ -190,6 +193,10 @@ export interface DisplayProfile {
   showCompletedEntries: boolean;
   showHistoricalInfo: boolean;
   emptySlideBehavior: "skip" | "show_message";
+  /** Bildschirmschoner: off = aus, when_empty = nur wenn keine Slides, always = dauerhaft (Testmodus). */
+  screensaverMode?: ScreensaverMode;
+  /** TV-Layout (Zonen/Teilungen). null = klassische Vollbild-Rotation aus slideConfig. */
+  layoutConfig?: TvLayoutNode | null;
   nightModeConfig: Record<string, unknown> | null;
   statusBarConfig: Record<string, unknown>;
   createdAt: string;

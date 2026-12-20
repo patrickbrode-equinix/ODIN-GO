@@ -2,6 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import type { LucideIcon } from "lucide-react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import {
+  Activity,
+  AlertTriangle,
   ArrowRightLeft,
   Bell,
   CalendarClock,
@@ -16,13 +18,17 @@ import {
   FolderKanban,
   Gauge,
   HelpCircle,
+  Lightbulb,
+  ListChecks,
   LockKeyhole,
   MessageSquare,
   MapPin,
   Minimize2,
   Moon,
   RefreshCw,
+  Settings,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   TrendingDown,
   TrendingUp,
@@ -62,6 +68,7 @@ const PollsPanel = lazy(() => import("../PollsPanel").then((module) => ({ defaul
 const EqixHistoryPanel = lazy(() => import("../EqixHistoryPanel"));
 const OperationsAdmin = lazy(() => import("./OperationsAdmin"));
 const OperationsDashboard = lazy(() => import("./OperationsDashboard"));
+const OdinSettings = lazy(() => import("./OdinSettings"));
 
 type Staffing = { early: number; late: number; night: number };
 type WorkspaceTab = { id: string; label: { de: string; en: string }; path: string; icon: LucideIcon; group: "primary" | "support" | "admin"; admin?: boolean };
@@ -132,6 +139,55 @@ const ADMIN_TABS: WorkspaceTab[] = [
   { id: "users", label: { de: "Benutzerverwaltung", en: "User Management" }, path: "/users", icon: LockKeyhole, group: "admin", admin: true },
   { id: "operations-admin", label: { de: "Operations", en: "Operations" }, path: "/operations-admin", icon: Gauge, group: "admin", admin: true },
 ];
+
+type NavGroupId = "shiftplan" | "operations" | "admin";
+type NavGroup = { id: NavGroupId; label: { de: string; en: string }; icon: LucideIcon; items: WorkspaceTab[]; legacyPaths?: string[] };
+
+/* Extension navigation: three top-level groups, the second row shows the items of the active group.
+ * Only the extension uses this layout for now; the web version keeps PRIMARY/SUPPORT/ADMIN_TABS above. */
+const EXTENSION_NAV_GROUPS: NavGroup[] = [
+  {
+    id: "shiftplan", label: { de: "Schichtplan", en: "Shift Plan" }, icon: CalendarDays,
+    items: [
+      { id: "shiftplan", label: { de: "Dienstplan", en: "Shift Plan" }, path: "/shiftplan", icon: CalendarDays, group: "primary" },
+      { id: "week", label: { de: "Wochenplan", en: "Weekly Plan" }, path: "/week", icon: CalendarRange, group: "primary" },
+      { id: "day", label: { de: "Tagesplan", en: "Daily Plan" }, path: "/day", icon: CalendarClock, group: "primary" },
+      { id: "payroll", label: { de: "Abrechnung", en: "Payroll" }, path: "/payroll", icon: Wallet, group: "support" },
+      { id: "preferences", label: { de: "Schichtwünsche", en: "Shift wishes" }, path: "/preferences", icon: SlidersHorizontal, group: "support" },
+      { id: "drafts", label: { de: "Entwürfe", en: "Drafts" }, path: "/drafts", icon: FileText, group: "support" },
+    ],
+  },
+  {
+    id: "operations", label: { de: "Operations", en: "Operations" }, icon: Gauge,
+    legacyPaths: ["/operations"],
+    items: [
+      { id: "overview", label: { de: "Übersicht", en: "Overview" }, path: "/operations/overview", icon: Gauge, group: "primary" },
+      { id: "operational", label: { de: "Operative Performance", en: "Operational Performance" }, path: "/operations/operational", icon: ClipboardList, group: "primary" },
+      { id: "workforce", label: { de: "Workforce", en: "Workforce" }, path: "/operations/workforce", icon: Activity, group: "primary" },
+      { id: "handover", label: { de: "Schichtübergabe", en: "Shift Handover" }, path: "/handover", icon: ArrowRightLeft, group: "primary" },
+      { id: "team-handovers", label: { de: "Fremdteam-Tickets", en: "Other Team Tickets" }, path: "/team-handovers", icon: ClipboardList, group: "primary" },
+      { id: "projects", label: { de: "Projekte", en: "Projects" }, path: "/projects", icon: FolderKanban, group: "primary" },
+      { id: "ideas", label: { de: "Ideen", en: "Ideas" }, path: "/operations/ideas", icon: Lightbulb, group: "primary" },
+      { id: "escalations", label: { de: "Eskalationen", en: "Escalations" }, path: "/operations/escalations", icon: AlertTriangle, group: "primary" },
+      { id: "weekly-actions", label: { de: "Weekly Actions", en: "Weekly Actions" }, path: "/operations/weekly-actions", icon: ListChecks, group: "primary" },
+      { id: "notifications", label: { de: "Notifications", en: "Notifications" }, path: "/notifications", icon: Bell, group: "primary" },
+      { id: "polls", label: { de: "Umfragen", en: "Surveys" }, path: "/polls", icon: Vote, group: "primary" },
+    ],
+  },
+  {
+    id: "admin", label: { de: "Admin", en: "Admin" }, icon: LockKeyhole,
+    legacyPaths: ["/admin-settings", "/operations-admin"],
+    items: [
+      { id: "users", label: { de: "Benutzerverwaltung", en: "User Management" }, path: "/users", icon: LockKeyhole, group: "admin", admin: true },
+      { id: "generator", label: { de: "Generator", en: "Generator" }, path: "/generator", icon: Sparkles, group: "admin", admin: true },
+      { id: "settings", label: { de: "Einstellungen", en: "Settings" }, path: "/einstellungen", icon: Settings, group: "admin", admin: true },
+    ],
+  },
+];
+
+function navPathMatches(activePath: string, path: string) {
+  return activePath === path || activePath.startsWith(`${path}/`);
+}
 
 const TAB_HELP: Record<string, { de: string; en: string }> = {
   shiftplan: { de: "Monatsansicht des Dienstplans. Hier siehst du alle Schichten, die Schichtzeiten, Warnungen, Feiertage und den Stand des letzten Excel-Uploads.", en: "Monthly shift-plan view. See all shifts, shift times, warnings, holidays, and the most recent Excel upload." },
@@ -390,6 +446,9 @@ export default function OdinGoWorkspace() {
   };
 
   const activePath = location.pathname.replace(/^\/odin-go/, "") || "/shiftplan";
+  const activeNavGroup = EXTENSION_NAV_GROUPS.find((group) =>
+    group.items.some((item) => navPathMatches(activePath, item.path)) || (group.legacyPaths ?? []).some((path) => navPathMatches(activePath, path))
+  ) ?? EXTENSION_NAV_GROUPS[0];
   const usesFixedWorkspaceHeight = activePath === "/week" || activePath === "/day";
   const upcomingHours = (weather?.hourly || [])
     .filter((entry) => new Date(entry.time).getTime() >= Date.now() - 30 * 60 * 1000)
@@ -630,15 +689,43 @@ export default function OdinGoWorkspace() {
       </header>
 
       <nav className="liquid-tabbar shrink-0 border-b border-slate-700" aria-label="ODIN GO Anwendungen">
-        <div className="flex items-center gap-1.5 overflow-x-auto px-3 py-1.5">
-          {PRIMARY_TABS.filter((tab) => !isWebSession || WEB_ALLOWED_TAB_IDS.has(tab.id)).map(renderWorkspaceTab)}
-        </div>
-        <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-800/60 px-3 py-1.5">
-          {SUPPORT_TABS.filter((tab) => !isWebSession || WEB_ALLOWED_TAB_IDS.has(tab.id)).map(renderWorkspaceTab)}
-          <span aria-hidden="true" className="mx-2 h-5 w-px bg-slate-700" />
-          <span className="flex shrink-0 items-center gap-1.5 px-1 text-xs font-medium text-slate-500"><LockKeyhole className="h-3 w-3" />{language === "de" ? "Administration" : "Administration"}</span>
-          {ADMIN_TABS.filter((tab) => !isWebSession || WEB_ALLOWED_TAB_IDS.has(tab.id)).map(renderWorkspaceTab)}
-        </div>
+        {isWebSession ? (
+          <>
+            <div className="flex items-center gap-1.5 overflow-x-auto px-3 py-1.5">
+              {PRIMARY_TABS.filter((tab) => WEB_ALLOWED_TAB_IDS.has(tab.id)).map(renderWorkspaceTab)}
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-800/60 px-3 py-1.5">
+              {SUPPORT_TABS.filter((tab) => WEB_ALLOWED_TAB_IDS.has(tab.id)).map(renderWorkspaceTab)}
+              <span aria-hidden="true" className="mx-2 h-5 w-px bg-slate-700" />
+              <span className="flex shrink-0 items-center gap-1.5 px-1 text-xs font-medium text-slate-500"><LockKeyhole className="h-3 w-3" />{language === "de" ? "Administration" : "Administration"}</span>
+              {ADMIN_TABS.filter((tab) => WEB_ALLOWED_TAB_IDS.has(tab.id)).map(renderWorkspaceTab)}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center gap-1.5 overflow-x-auto px-3 py-1.5">
+              {EXTENSION_NAV_GROUPS.map((group) => {
+                const active = group.id === activeNavGroup.id;
+                const Icon = group.icon;
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    onClick={() => openTab(group.items[0])}
+                    aria-current={active ? "page" : undefined}
+                    className={`flex h-8 shrink-0 items-center gap-2 whitespace-nowrap px-3 text-[13px] font-semibold ${active ? "liquid-tab is-active" : "liquid-tab"}`}
+                  >
+                    <Icon className="h-4 w-4 opacity-80" />
+                    <span>{group.label[language] || group.label.de}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-800/60 px-3 py-1.5">
+              {activeNavGroup.items.map(renderWorkspaceTab)}
+            </div>
+          </>
+        )}
       </nav>
 
       <main className={`odin-go-workspace-main min-h-0 min-w-0 flex-1 bg-slate-950 ${usesFixedWorkspaceHeight ? "overflow-hidden" : "overflow-y-auto"}`}>
@@ -650,6 +737,14 @@ export default function OdinGoWorkspace() {
             <Route path="week" element={<PageGuard pageKey="shiftplan"><div className="h-full min-h-0 overflow-hidden"><Weekplan /></div></PageGuard>} />
             <Route path="day" element={<PageGuard pageKey="shiftplan"><div className="h-full min-h-0 overflow-hidden"><TagesplanungPage /></div></PageGuard>} />
             <Route path="operations" element={<PageGuard pageKey="operations"><OperationsDashboard /></PageGuard>} />
+            <Route path="operations/overview" element={<PageGuard pageKey="operations"><OperationsDashboard view="overview" /></PageGuard>} />
+            <Route path="operations/shift-overview" element={<PageGuard pageKey="operations"><OperationsDashboard view="shift-overview" /></PageGuard>} />
+            <Route path="operations/operational" element={<PageGuard pageKey="operations"><OperationsDashboard view="operational" /></PageGuard>} />
+            <Route path="operations/workforce" element={<PageGuard pageKey="operations"><OperationsDashboard view="workforce" /></PageGuard>} />
+            <Route path="operations/escalations" element={<PageGuard pageKey="operations"><OperationsDashboard view="escalations" /></PageGuard>} />
+            <Route path="operations/ideas" element={<PageGuard pageKey="operations"><OperationsDashboard view="ideas" /></PageGuard>} />
+            <Route path="operations/weekly-actions" element={<PageGuard pageKey="operations"><OperationsDashboard view="weekly-actions" /></PageGuard>} />
+            <Route path="einstellungen" element={<OdinSettings />} />
             <Route path="handover" element={webBlocked("handover", <ShiftHandover />)} />
             <Route path="team-handovers" element={webBlocked("team-handovers", <TeamHandovers />)} />
             <Route path="preferences" element={isWebSession ? <Navigate to={`../shiftplan${location.search}`} replace /> : <PageGuard pageKey="settings"><UserPreferencesPage /></PageGuard>} />

@@ -1,3 +1,4 @@
+import type { TvLayoutNode } from "../components/operations/tvLayout";
 /* ———————————————————————————————— */
 /* ODIN OPERATIONS – TV DISPLAY API CLIENT            */
 /* Deliberately its own axios instance: a TV is never */
@@ -23,6 +24,10 @@ export interface DisplayProfileConfig {
   showCompletedEntries: boolean;
   showHistoricalInfo: boolean;
   emptySlideBehavior: "skip" | "show_message";
+  /** Bildschirmschoner: off = aus, when_empty = nur wenn keine Slides, always = dauerhaft (Testmodus). */
+  screensaverMode?: "off" | "when_empty" | "always";
+  /** TV-Layout (Zonen/Teilungen). null = klassische Vollbild-Rotation aus slideConfig. */
+  layoutConfig?: TvLayoutNode | null;
   statusBarConfig: Record<string, unknown>;
 }
 

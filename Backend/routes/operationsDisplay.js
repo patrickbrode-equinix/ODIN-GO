@@ -35,6 +35,8 @@ function defaultProfile() {
     showCompletedEntries: false,
     showHistoricalInfo: false,
     emptySlideBehavior: "skip",
+    screensaverMode: "off",
+    layoutConfig: null,
     statusBarConfig: {},
   };
 }

@@ -70,6 +70,8 @@ import {
 import { usePersistentToggle } from "../../hooks/usePersistentToggle";
 import { fetchStaffingResults, recomputeStaffing, StaffingResult } from "../../api/staffing";
 import { fetchAbsences, fetchAbsenceConflicts, Absence, AbsenceConflict, createAbsence, deleteAbsence } from "../../api/absences";
+import { buildHourAccountImpact, COMPENSATION_TRIGGER_MINUS_HOURS } from "../shiftplan/hourBalanceCompensation";
+import { AbsenceQuickDialog } from "../shiftplan/AbsenceQuickDialog";
 import { fetchConstraints, fetchViolations as fetchConstraintViolations, EmployeeConstraints, ConstraintViolation } from "../../api/constraints";
 import { ConstraintDialog } from "../shiftplan/ConstraintDialog";
 import { getShiftplanPreferences, updateShiftplanPreferences } from "../../api/userPreferences";
@@ -275,6 +277,10 @@ export default function Shiftplan() {
     changes: Array<{ day: number; current: string | null }>;
   }>(null);
   const [manualChangeValue, setManualChangeValue] = useState("");
+  // Quick absence dialog (right-click on an employee name): employee whose dialog is open.
+  const [absenceDialogEmployee, setAbsenceDialogEmployee] = useState<string | null>(null);
+  // Compensation day decisions in the confirm dialog: true = accepted, false = declined.
+  const [compensationDecisions, setCompensationDecisions] = useState<Record<number, boolean>>({});
 
   // [NEW] Skills & Coverage State
   const [showSkills, setShowSkills] = usePersistentToggle("shiftplan-show-skills", false);
@@ -1042,6 +1048,30 @@ export default function Shiftplan() {
     });
   }, [manualChangeTarget, manualChangeValue, schedule, selectedYear, monthIndex1, daysInMonth, holidays, absencesByEmployee, defaultTargetHours]);
 
+  // Stundenkonto after a change to free time, and the compensation days to propose.
+  // Only set when the running account would be below -COMPENSATION_TRIGGER_MINUS_HOURS.
+  const hourAccountImpact = useMemo(() => {
+    if (!manualChangeTarget || !manualChangeValue) return null;
+    return buildHourAccountImpact({
+      employeeName: manualChangeTarget.employeeName,
+      progress: employeeYearProgress.get(manualChangeTarget.employeeName),
+      schedule: schedule as Record<string, Record<number, string>>,
+      changedDays: manualChangeTarget.changes.map((change) => change.day),
+      newCode: manualChangeValue === EMPTY ? "" : manualChangeValue,
+      year: selectedYear,
+      monthIndex1,
+      daysInMonth,
+      holidays,
+      absences: absencesByEmployee.get(manualChangeTarget.employeeName) || [],
+      sollHours: defaultTargetHours,
+    });
+  }, [manualChangeTarget, manualChangeValue, schedule, employeeYearProgress, selectedYear, monthIndex1, daysInMonth, holidays, absencesByEmployee, defaultTargetHours]);
+  const acceptedCompensationDays = Object.entries(compensationDecisions)
+    .filter(([, accepted]) => accepted)
+    .map(([day]) => Number(day))
+    .sort((a, b) => a - b);
+  const formatHours = (value: number) => value.toFixed(1).replace(".", ",");
+
   // Context menu header info (selected dates and current shift code(s)).
   const contextMenuSelection = contextMenu
     ? Array.from(getSelectedKeys())
@@ -1387,6 +1417,7 @@ export default function Shiftplan() {
         .sort((a, b) => a.day - b.day)
         .map(({ day }) => ({ day, current: String(schedule?.[employeeName]?.[day] || "") || null }));
       setManualChangeTarget({ employeeName, changes });
+      setCompensationDecisions({});
       setManualChangeValue(presetShiftCode);
       if (presetShiftCode) {
         setManualChangeOpen(false);
@@ -1466,19 +1497,25 @@ export default function Shiftplan() {
 
           // Simple approach: One absence from Min to Max.
           // Ideally we check for gaps, but user typically selects a range.
-          const minDay = days[0];
-          const maxDay = days[days.length - 1];
+          // One absence per contiguous run: days 3 and 10 selected must not create a block from 3 to 10.
+          const runs: Array<[number, number]> = [];
+          for (const day of days) {
+            const last = runs[runs.length - 1];
+            if (last && day === last[1] + 1) last[1] = day;
+            else runs.push([day, day]);
+          }
+          for (const [runStart, runEnd] of runs) {
+            const startDate = new Date(Date.UTC(selectedYear, selectedMonthIndex, runStart)).toISOString().split('T')[0];
+            const endDate = new Date(Date.UTC(selectedYear, selectedMonthIndex, runEnd)).toISOString().split('T')[0];
 
-          const startDate = new Date(Date.UTC(selectedYear, selectedMonthIndex, minDay)).toISOString().split('T')[0];
-          const endDate = new Date(Date.UTC(selectedYear, selectedMonthIndex, maxDay)).toISOString().split('T')[0];
-
-          await createAbsence({
-            employee_name: emp,
-            start_date: startDate,
-            end_date: endDate,
-            type,
-            note: "Via Context Menu"
-          });
+            await createAbsence({
+              employee_name: emp,
+              start_date: startDate,
+              end_date: endDate,
+              type,
+              note: "Via Context Menu"
+            });
+          }
         }
 
         // Reload Absences
@@ -1558,6 +1595,23 @@ export default function Shiftplan() {
         shiftStore.setSchedule(activeMonthLabel, next);
         return next;
       });
+      // Accepted compensation days: planned with the code that was replaced, in the same save.
+      if (hourAccountImpact && acceptedCompensationDays.length > 0) {
+        const compensation = await changeScheduleShifts(activeMonthLabel, {
+          employeeName: manualChangeTarget.employeeName,
+          days: acceptedCompensationDays,
+          shiftCode: hourAccountImpact.compensationCode,
+        });
+        const compensationDaysChanged = new Set(compensation.changes.map((change) => change.day));
+        setSchedule((previous: any) => {
+          const next = { ...(previous || {}) };
+          const row = { ...(next[manualChangeTarget.employeeName] || {}) };
+          compensationDaysChanged.forEach((day) => { row[day] = hourAccountImpact.compensationCode; });
+          next[manualChangeTarget.employeeName] = row;
+          shiftStore.setSchedule(activeMonthLabel, next);
+          return next;
+        });
+      }
       setManualChangeConfirmOpen(false);
       setManualChangeOpen(false);
       clearSelection();
@@ -2078,6 +2132,7 @@ export default function Shiftplan() {
                 onCellClick={handleCellClick}
                 selectedCells={getSelectedKeys()}
                 onCellContextMenu={handleCellContextMenu}
+                onEmployeeAbsenceRequest={(employeeName) => setAbsenceDialogEmployee(employeeName)}
                 onHideEmployee={hideEmployee}
                 employeeBadges={employeeBadges}
                 employeeHours={employeeHours}
@@ -2354,6 +2409,56 @@ export default function Shiftplan() {
                 </div>
               </div>
             )}
+            {hourAccountImpact && (
+              <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 space-y-2">
+                <div className="text-xs font-semibold text-rose-300">
+                  {isGerman ? "Stundenkonto unter Schwelle – Ausgleich möglich" : "Hour account below threshold – compensation possible"}
+                </div>
+                <div className="text-xs">
+                  {isGerman ? "Stundenkonto bisher" : "Account so far"}: <strong>{formatHours(hourAccountImpact.balanceBefore)} h</strong>
+                  {" → "}
+                  {isGerman ? "nach der Änderung" : "after the change"}: <strong className="text-red-400">{formatHours(hourAccountImpact.balanceAfter)} h</strong>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {isGerman
+                    ? `Ab ${COMPENSATION_TRIGGER_MINUS_HOURS} h Minus wird ein Ausgleich vorgeschlagen. Zum Ausgleich auf 0 h fehlen ${formatHours(hourAccountImpact.neededHours)} h. Vorgeschlagen werden Tage, an denen der Mitarbeiter ohnehin frei hat (kein Urlaub, kein Seminar, kein Feiertag).`
+                    : `Compensation is proposed from ${COMPENSATION_TRIGGER_MINUS_HOURS} h minus. ${formatHours(hourAccountImpact.neededHours)} h are needed to get back to 0 h. Only days the employee is off anyway are suggested (no vacation, seminar or holiday).`}
+                </p>
+                {hourAccountImpact.candidates.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">{isGerman ? "Keine freien Tage im Monat für einen Ausgleich gefunden." : "No free days in this month to compensate."}</p>
+                ) : (
+                  <div className="space-y-1">
+                    {hourAccountImpact.candidates.map((candidate) => {
+                      const decision = compensationDecisions[candidate.day];
+                      return (
+                        <div key={candidate.day} className="flex items-center justify-between gap-2 text-xs">
+                          <span>
+                            {candidate.day}. {activeMonthLabel} · {isGerman ? "Ausgleichsschicht" : "compensation shift"} {hourAccountImpact.compensationCode} · <strong className="text-emerald-400">+{formatHours(candidate.hours)} h</strong>
+                          </span>
+                          <span className="flex gap-1">
+                            <button type="button"
+                              onClick={() => setCompensationDecisions((prev) => ({ ...prev, [candidate.day]: true }))}
+                              className={`rounded border px-2 py-0.5 ${decision === true ? "border-emerald-400 bg-emerald-500/30 text-emerald-100" : "border-border text-muted-foreground hover:text-foreground"}`}>
+                              {isGerman ? "Übernehmen" : "Accept"}
+                            </button>
+                            <button type="button"
+                              onClick={() => setCompensationDecisions((prev) => ({ ...prev, [candidate.day]: false }))}
+                              className={`rounded border px-2 py-0.5 ${decision === false ? "border-red-400 bg-red-500/20 text-red-100" : "border-border text-muted-foreground hover:text-foreground"}`}>
+                              {isGerman ? "Ablehnen" : "Decline"}
+                            </button>
+                          </span>
+                        </div>
+                      );
+                    })}
+                    <div className="pt-1 text-xs">
+                      {isGerman ? "Gewählter Ausgleich" : "Chosen compensation"}: <strong className="text-emerald-400">
+                        +{formatHours(hourAccountImpact.candidates.filter((c) => acceptedCompensationDays.includes(c.day)).reduce((sum, c) => sum + c.hours, 0))} h
+                      </strong>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setManualChangeConfirmOpen(false)} disabled={manualChangeSaving}>{t("common.cancel")}</Button>
@@ -2363,6 +2468,22 @@ export default function Shiftplan() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AbsenceQuickDialog
+        employeeName={absenceDialogEmployee}
+        year={selectedYear}
+        monthIndex1={selectedMonthIndex + 1}
+        isGerman={isGerman}
+        onClose={() => setAbsenceDialogEmployee(null)}
+        onSaved={async () => {
+          const [freshAbsences, freshConflicts] = await Promise.all([
+            fetchAbsences(selectedYear, selectedMonthIndex + 1),
+            fetchAbsenceConflicts(selectedYear, selectedMonthIndex + 1),
+          ]);
+          setAbsences(freshAbsences);
+          setAbsenceConflicts(freshConflicts);
+        }}
+      />
 
       {/* EDIT DIALOG */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>

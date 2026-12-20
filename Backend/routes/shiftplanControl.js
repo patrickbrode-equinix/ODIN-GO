@@ -1626,6 +1626,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       : evaluation.hardBlocked;
   };
   const isEmployeeShiftBlockedOnDate = (employee, dateStr, code) => violatesHolidayOnly(employee, dateStr, code)
+    || holidayNoWorkBlocked(employee, dateStr)
     || violatesFullWeekend(employee, code)
     || violatesCrossMonthWeekType(employee, dateStr, code)
     || violatesNeverTogetherOnDate(employee, dateStr, code)
@@ -1712,6 +1713,15 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
   const guardBankHolidays = buildBankHolidayMap(year);
   const violatesHolidayOnly = (employee, dateStr, code) => holidayOnlyEmployees.has(employee)
     && (!guardBankHolidays[dateStr] || /^N/.test(String(code || '').trim().toUpperCase()));
+  // An explicit "do not work this holiday" wish is never planned, regardless of the general wish
+  // strength (only 0 % switches the holiday wish off). Checked on the holiday itself and on every day
+  // a multi-day block would reach into it, so night blocks cannot slip through.
+  const holidayNoWorkBlocked = (employee, dateStr) => {
+    const holiday = holidayMap[dateStr];
+    if (!holiday || isIgnoredStrength(prefStrength.holidays)) return false;
+    const prefs = preferencesForDate(employee, dateStr);
+    return Array.isArray(prefs?.preferred_holidays) && prefs.preferred_holidays.includes(holiday);
+  };
   let violatesNeverTogetherOnDate = () => false;
   let violatesCrossMonthWeekType = () => false;
   let violatesInexperiencedOnDate = () => false;
@@ -2887,6 +2897,18 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
           // A weekend-covering block (E1SA, E1WE, L1WE, N ...) is only started when every planned day of
           // it is possible. Otherwise a person who cannot work Friday or Sunday would get a "WE" block
           // that stops after Thursday and leaves the weekend uncovered. Weekday blocks may end early.
+          // A block (night or weekend) must not reach an explicitly unwanted holiday on any of its days.
+          if (seriesDays > 1) {
+            for (let offset = 1; offset < seriesDays && day + offset <= planningEndDay; offset++) {
+              const blockDate = `${month}-${String(day + offset).padStart(2, '0')}`;
+              if (holidayNoWorkBlocked(employee, blockDate)) {
+                hardBlocked = true;
+                reasons.push(`Block ${shiftDef.code} wuerde den gewuenschten freien Feiertag ${holidayMap[blockDate]} erreichen`);
+                break;
+              }
+            }
+          }
+
           if (seriesDays > 1 && getShiftSeriesDays(shiftDef) >= 6) {
             for (let offset = 1; offset < seriesDays && day + offset <= planningEndDay; offset++) {
               const blockDay = day + offset;
@@ -2908,6 +2930,10 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
             } else {
               addWishPenalty(getBlockedDayPenalty(employee, dow), `Mitarbeiterwunsch (${prefStrength.blocked_days}%): Wochentag ${dow} nicht gewünscht`);
             }
+          }
+          if (holidayNoWorkBlocked(employee, dateStr)) {
+            hardBlocked = true;
+            reasons.push(`Fester Feiertagswunsch: ${holidayMap[dateStr]} nicht arbeiten`);
           }
           const shiftWishEvaluation = getShiftWishEvaluation(employee, dateStr, shiftDef.code, shiftDef.shift_type);
           for (const violation of shiftWishEvaluation.violations) {
