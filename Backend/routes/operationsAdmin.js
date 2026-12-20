@@ -18,10 +18,16 @@ import { logOperationsChange } from "../services/operationsAudit.js";
 import { queryOperationsAuditLog } from "../services/operationsAudit.js";
 import {
   listKpiDefinitions, getKpiDefinition, createKpiDefinition, updateKpiDefinition, archiveKpiDefinition,
-  saveDraftValue, publishDraftValue, copyPreviousPeriodAsDraft, getKpiHistory,
+  permanentlyDeleteKpiDefinition, saveDraftValue, publishDraftValue, copyPreviousPeriodAsDraft, getKpiHistory,
   deleteKpiValue, listKpiValuesForPeriod,
 } from "../services/operationsKpi.js";
 import { hardDeleteOperationsRecord } from "../services/operationsAdminDelete.js";
+import {
+  listKpiComparisons, createKpiComparison, deleteKpiComparison,
+} from "../services/operationsKpiComparison.js";
+import {
+  listAllKpiValues, permanentlyDeleteKpiValue, permanentlyDeleteAllKpiValues,
+} from "../services/operationsKpiValueAdmin.js";
 import {
   getTvSettings, updateTvSettings, setTvPassword, revokeAllTvSessions, countActiveTvSessions, TvAccessError,
 } from "../services/operationsTvAccess.js";
@@ -89,9 +95,116 @@ router.delete("/kpi-definitions/:id", async (req, res) => {
   }
 });
 
+// Permanent delete: removes the definition AND all its values (ON DELETE CASCADE).
+// Requires the exact value count as confirmation (?confirmValueCount=N or body).
+router.delete("/kpi-definitions/:id/permanent", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return fail(res, 404, "KPI nicht gefunden");
+    const raw = req.query.confirmValueCount ?? req.body?.confirmValueCount;
+    const parsed = raw === undefined || raw === null || raw === "" ? NaN : Number(raw);
+    const confirmValueCount = Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
+    const result = await permanentlyDeleteKpiDefinition(id, actorOf(req), confirmValueCount);
+    if (result.status === 404) return fail(res, 404, result.error);
+    if (result.status === 409) {
+      return res.status(409).json({
+        ok: false, error: result.error, valueCount: result.valueCount, liveValueCount: result.liveValueCount,
+      });
+    }
+    res.json({
+      ok: true,
+      deleted: { id: result.definition.id, key: result.definition.key, name: result.definition.name },
+      valueCount: result.valueCount,
+      liveValueCount: result.liveValueCount,
+    });
+  } catch (error) {
+    console.error("OPS KPI DEFINITION PERMANENT DELETE ERROR:", error);
+    fail(res, 500, error.message);
+  }
+});
+
 /* ================================================ */
 /* KPI VALUES – draft / publish / bulk / history      */
 /* ================================================ */
+
+/* Alle Werte einer KPI inkl. Historie (Admin-Ansicht) und endgültiges Löschen */
+
+router.get("/kpi-definitions/:id/values", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return fail(res, 404, "KPI nicht gefunden");
+  try {
+    res.json({ ok: true, values: await listAllKpiValues(id) });
+  } catch (error) {
+    console.error("OPS KPI ALL VALUES ERROR:", error);
+    fail(res, 500, error.message);
+  }
+});
+
+router.delete("/kpi-values/:id/permanent", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return fail(res, 400, "Ungültige ID");
+  try {
+    const result = await permanentlyDeleteKpiValue(id, actorOf(req));
+    if (!result) return fail(res, 404, "Wert nicht gefunden");
+    res.json({ ok: true, deletedId: id });
+  } catch (error) {
+    console.error("OPS KPI VALUE PERMANENT DELETE ERROR:", error);
+    fail(res, 500, error.message);
+  }
+});
+
+router.delete("/kpi-definitions/:id/values/permanent", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return fail(res, 404, "KPI nicht gefunden");
+  const raw = req.query.confirmValueCount ?? req.body?.confirmValueCount;
+  const parsed = raw === undefined || raw === null || raw === "" ? NaN : Number(raw);
+  const confirmValueCount = Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
+  try {
+    const result = await permanentlyDeleteAllKpiValues(id, actorOf(req), confirmValueCount);
+    if (result.status === 409) {
+      return res.status(409).json({ ok: false, error: result.error, valueCount: result.valueCount });
+    }
+    res.json({ ok: true, valueCount: result.valueCount });
+  } catch (error) {
+    console.error("OPS KPI ALL VALUES PERMANENT DELETE ERROR:", error);
+    fail(res, 500, error.message);
+  }
+});
+
+/* KPI-Vergleiche (Jahr vs. Jahr, Quartal vs. Quartal) — Definition in den Einstellungen */
+
+router.get("/kpi-comparisons", async (_req, res) => {
+  try {
+    res.json({ ok: true, comparisons: await listKpiComparisons() });
+  } catch (error) {
+    console.error("OPS KPI COMPARISON LIST ERROR:", error);
+    fail(res, 500, error.message);
+  }
+});
+
+router.post("/kpi-comparisons", async (req, res) => {
+  try {
+    const result = await createKpiComparison(req.body || {}, actorOf(req));
+    if (result.status !== 200) return fail(res, result.status, result.error);
+    res.json({ ok: true, comparison: result.comparison });
+  } catch (error) {
+    console.error("OPS KPI COMPARISON CREATE ERROR:", error);
+    fail(res, 500, error.message);
+  }
+});
+
+router.delete("/kpi-comparisons/:id", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return fail(res, 404, "Vergleich nicht gefunden");
+  try {
+    const result = await deleteKpiComparison(id, actorOf(req));
+    if (result.status !== 200) return fail(res, result.status, result.error);
+    res.json({ ok: true, deletedId: id });
+  } catch (error) {
+    console.error("OPS KPI COMPARISON DELETE ERROR:", error);
+    fail(res, 500, error.message);
+  }
+});
 
 router.post("/kpi-values/draft", async (req, res) => {
   const { kpiId, periodType, periodStart, periodEnd } = req.body || {};

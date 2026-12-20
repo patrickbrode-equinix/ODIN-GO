@@ -7,13 +7,14 @@ import { useEffect, useState, useCallback } from 'react';
 import { api } from '../../api/api';
 import { EnterpriseCard } from '../layout/EnterpriseLayout';
 import { useLanguage, getLanguageLocale } from '../../context/LanguageContext';
-import { formatAbsoluteDateTime, formatRelativeTime } from '../../utils/loginStatus';
+
 import { getHessenHolidayMap } from '../../utils/deHolidays';
 import { VacationWishes } from './VacationWishes';
 import { PLANNING_YEARS } from '../../api/planningPeriods';
 import { SearchableSelect } from '../ui/SearchableSelect';
+import { FieldHelp } from '../ui/FieldHelp';
 import {
-  Heart, Moon, Sun, CalendarDays, Users,
+  Heart, Moon, Sun, CalendarDays,
   HelpCircle, Save, CheckCircle2, AlertTriangle,
 } from 'lucide-react';
 
@@ -231,9 +232,6 @@ function applyEmployeeSelectableShiftDefinitions(
   setNames(configuredNames);
 }
 
-function isSameList(left: string[], right: string[]) {
-  return left.length === right.length && left.every((value, index) => value === right[index]);
-}
 
 function normalizeNightBlockLimit(value: unknown): number | null {
   const parsed = Number.parseInt(String(value ?? ''), 10);
@@ -252,7 +250,7 @@ const WEEKEND_LIMITS: Record<Exclude<FrequencyLevel, ''>, number> = { low: 1, me
 
 function getFrequencyLevel(value: number | null, limits: Record<Exclude<FrequencyLevel, ''>, number>): FrequencyLevel {
   if (!value || value <= 0) return '';
-  return (Object.entries(limits) as Array<[Exclude<FrequencyLevel, ''>, number]>).reduce((closest, entry) => (
+  return (Object.entries(limits) as Array<[Exclude<FrequencyLevel, ''>, number]>).reduce<Exclude<FrequencyLevel, ''>>((closest, entry) => (
     Math.abs(entry[1] - value) < Math.abs(limits[closest] - value) ? entry[0] : closest
   ), 'low');
 }
@@ -514,12 +512,14 @@ export default function EmployeePreferences() {
             <select value={preferenceYear} onChange={(event) => setPreferenceYear(Number(event.target.value))} className="mt-1 w-full rounded-lg border border-border bg-background/85 px-3 py-2 text-sm text-foreground focus:border-sky-500/50 focus:outline-none">
               {PLANNING_YEARS.map((year) => <option key={year} value={year}>{year}</option>)}
             </select>
+            <FieldHelp text={isGerman ? 'Wähle das Jahr, für das du Schichtwünsche festlegen möchtest. Die Wünsche gelten nur für diesen Monat.' : 'Choose the year for which you want to set shift wishes. The wishes apply only to that month.'} />
           </label>
           <label className="text-xs text-muted-foreground">
             {copy.month}
             <select value={preferenceMonth} onChange={(event) => setPreferenceMonth(Number(event.target.value))} className="mt-1 w-full rounded-lg border border-border bg-background/85 px-3 py-2 text-sm text-foreground focus:border-sky-500/50 focus:outline-none">
               {Array.from({ length: 12 }, (_, index) => index + 1).map((month) => <option key={month} value={month}>{new Date(preferenceYear, month - 1, 1).toLocaleDateString(locale, { month: 'long' })}</option>)}
             </select>
+            <FieldHelp text={isGerman ? 'Wähle den Monat, für den du abweichende Schichtwünsche festlegen möchtest.' : 'Choose the month for which you want to set different shift wishes.'} />
           </label>
           <div className="min-w-0">
             <div className="mb-1 text-xs text-muted-foreground">{copy.monthsWithPreferences}</div>
@@ -574,7 +574,7 @@ export default function EmployeePreferences() {
                   className="mt-0.5 h-4 w-4 rounded border-border/40 bg-background/80 text-emerald-500"
                 />
                 <div className="min-w-0">
-                  <div className={`text-sm font-medium ${checked ? 'text-emerald-300' : 'text-foreground'}`}>{holiday.label}</div>
+                  <div className={`flex items-center gap-1 text-sm font-medium ${checked ? 'text-emerald-300' : 'text-foreground'}`}>{holiday.label}<FieldHelp text={isGerman ? 'Hake diesen Feiertag an, wenn du an ihm nicht arbeiten möchtest. Bei aktiver Wunschberücksichtigung bleibt er dann frei.' : 'Tick this holiday if you do not want to work on it. It stays free when employee wishes are enabled.'} /></div>
                   <div className="relative text-[11px] text-muted-foreground">
                     {holiday.scope}{'futureDates' in holiday ? '' : (formatHolidayDates(holiday.value, locale) ? ` · ${formatHolidayDates(holiday.value, locale)}` : '')}
                     {'futureDates' in holiday && (
@@ -599,7 +599,7 @@ export default function EmployeePreferences() {
         </h3>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
-            <label className="text-xs text-muted-foreground">{copy.nightModel}</label>
+            <label className="flex items-center gap-1 text-xs text-muted-foreground">{copy.nightModel}<FieldHelp text={isGerman ? 'Legt fest, wie deine Nachtschichten zusammengefasst werden: sieben Nächte am Stück oder kurze Nachtblöcke mit Erholungstagen danach.' : 'Decides how your night shifts are grouped: seven nights in a row or short night blocks followed by recovery days.'} /></label>
             <div className="mt-1 grid grid-cols-2 gap-2">
               {([
                 ['SEVEN_DAY', copy.sevenDayNight],
@@ -625,7 +625,7 @@ export default function EmployeePreferences() {
             {prefs.unwanted_shifts.includes('N') && <p className="mt-2 text-[11px] text-muted-foreground">{copy.nightModelDisabled}</p>}
           </div>
           <div>
-            <label className="text-xs text-muted-foreground">{copy.maxNights}</label>
+            <label className="flex items-center gap-1 text-xs text-muted-foreground">{copy.maxNights}<FieldHelp text={isGerman ? 'Begrenzt, wie oft du pro Monat einen Nachtblock übernehmen möchtest. „Keine persönliche Begrenzung“ lässt die Anzahl offen.' : 'Limits how often per month you want to take a night block. „No personal limit“ leaves the number open.'} /></label>
             <div className="mt-1 grid grid-cols-2 gap-2">
               {(['low', 'medium', 'high'] as const).map((level) => (
                 <button key={level} type="button" disabled={prefs.unwanted_shifts.includes('N')}
@@ -644,7 +644,7 @@ export default function EmployeePreferences() {
             {copy.nightHealthInfo}
           </div>
           <div>
-            <label className="text-xs text-muted-foreground">{copy.maxWeekends}</label>
+            <label className="flex items-center gap-1 text-xs text-muted-foreground">{copy.maxWeekends}<FieldHelp text={isGerman ? 'Begrenzt, an wie vielen Wochenenden im Monat du eingeplant werden möchtest. „Keine persönliche Begrenzung“ lässt die Anzahl offen.' : 'Limits on how many weekends per month you want to be scheduled. „No personal limit“ leaves the number open.'} /></label>
             <div className="mt-1 grid grid-cols-2 gap-2">
               {(['low', 'medium', 'high'] as const).map((level) => (
                 <button key={level} type="button" onClick={() => update('max_weekends_per_month', WEEKEND_LIMITS[level])}
@@ -692,6 +692,7 @@ export default function EmployeePreferences() {
                     className={`px-2 py-1 text-[10px] rounded border transition ${isBlocked ? 'border-red-500/50 bg-red-500/15 text-red-400' : 'border-border/30 bg-background/40 text-muted-foreground'}`}>
                     {isBlocked ? 'X' : '-'}
                   </button>
+                  <FieldHelp text={isGerman ? `Klicke, um ${label} als Tag zu markieren, an dem du nicht arbeiten kannst. Ein zweiter Klick hebt die Sperre wieder auf.` : `Click to mark ${label} as a day you cannot work. A second click removes the block.`} />
                 </div>
               </div>
             );
@@ -748,6 +749,7 @@ export default function EmployeePreferences() {
           <h3 className="text-sm font-bold text-foreground flex items-center gap-2 mb-1">
             <Heart className="w-4 h-4 text-rose-400" />
             {isGerman ? 'Nicht planen mit' : 'Do not plan together with'}
+            <FieldHelp text={isGerman ? 'Wähle Kollegen aus, mit denen du nicht gemeinsam in der Nachtschicht oder am Wochenende eingeplant werden möchtest. Die Auswahl wird sofort gespeichert.' : 'Choose colleagues you do not want to be scheduled with on night shifts or weekends. The selection is saved immediately.'} />
           </h3>
           <p className="mb-3 text-[11px] leading-5 text-muted-foreground">
             {isGerman
@@ -791,6 +793,7 @@ export default function EmployeePreferences() {
           <Save className="w-4 h-4" />
           {saving ? copy.saving : copy.savePreferences}
         </button>
+        <FieldHelp text={isGerman ? 'Speichert alle Wünsche auf dieser Seite. Der Button ist erst aktiv, wenn du etwas geändert hast.' : 'Saves all wishes on this page. The button is only active once you have changed something.'} />
       </div>
     </div>
   );

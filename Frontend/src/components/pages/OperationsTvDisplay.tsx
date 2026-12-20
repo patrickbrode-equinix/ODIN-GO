@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { createDisplayClient, TvLoginError, type DisplayDataResponse, type DisplayProfileConfig, type DisplayIdentity } from "../../api/operationsDisplayClient";
-import { collectZones, computeZoneAreas, resolveLayout, type TvLayoutNode, type TvZoneNode } from "../operations/tvLayout";
+import { createDisplayClient, TvLoginError, type DisplayDataResponse, type DisplayProfileConfig, type DisplayIdentity, type TvShiftGroup, type TvTopBar } from "../../api/operationsDisplayClient";
+import { activeZoneItems, collectZones, computeZoneAreas, resolveLayout, type TvLayoutNode, type TvZoneNode } from "../operations/tvLayout";
 import { formatCountdown, formatShiftWindow, getShiftCountdown } from "../operations/shiftCountdown";
 import { AnimatePresence, motion } from "framer-motion";
 import { AnimatedNumber, RollingText } from "../widgets/MotionWidgets";
+import { FieldHelp } from "../ui/FieldHelp";
 
 
 /* ———————————————————————————————— */
@@ -227,7 +228,8 @@ function ZoneView({ zone, area, data, profile, paused, step }: {
   zone: TvZoneNode; area: number; data: DisplayDataResponse | null; profile: DisplayProfileConfig;
   paused: boolean; step: ZoneStep;
 }) {
-  const slides = useMemo(() => buildSlidesFromItems(zone.items, profile.emptySlideBehavior, data), [zone.items, profile.emptySlideBehavior, data]);
+  const activeItems = useMemo(() => activeZoneItems(zone), [zone]);
+  const slides = useMemo(() => buildSlidesFromItems(activeItems, profile.emptySlideBehavior, data), [activeItems, profile.emptySlideBehavior, data]);
   const [index, setIndex] = useState(0);
   const safeIndex = slides.length ? index % slides.length : 0;
   const current = slides[safeIndex] || null;
@@ -317,7 +319,7 @@ function SlideRotationStage({ profile, data, display, now, lastDataAt, isStale }
   );
   const areas = useMemo(() => computeZoneAreas(layout), [layout]);
   const totalSlides = useMemo(
-    () => collectZones(layout).reduce((sum, zone) => sum + buildSlidesFromItems(zone.items, profile.emptySlideBehavior, data).length, 0),
+    () => collectZones(layout).reduce((sum, zone) => sum + buildSlidesFromItems(activeZoneItems(zone), profile.emptySlideBehavior, data).length, 0),
     [layout, profile.emptySlideBehavior, data],
   );
 
@@ -361,6 +363,7 @@ function SlideRotationStage({ profile, data, display, now, lastDataAt, isStale }
       <div className="tv-aurora" style={{ background: "radial-gradient(40% 35% at 25% 30%, rgba(91,141,239,0.26), transparent 70%), radial-gradient(35% 30% at 75% 70%, rgba(139,107,214,0.24), transparent 70%), radial-gradient(30% 25% at 60% 20%, rgba(63,191,121,0.12), transparent 70%)" }} />
       <div className="tv-grid" />
       <div className="relative flex h-full flex-col">
+        {data?.topBar && <TopBarStrip topBar={data.topBar as TvTopBar} now={now} timeZone={data.shiftOverview.timeZone || "Europe/Berlin"} />}
         <div className="min-h-0 flex-1 px-10 pt-8 pb-6">
           <LayoutNodeView node={layout} areas={areas} data={data} profile={profile} paused={meetingMode} step={step} />
         </div>
@@ -499,21 +502,15 @@ function SlideBody({ slide, data, profile }: { slide: VirtualSlide; data: Displa
   if (!data) return null;
   const color = CATEGORY_META[slide.category].color;
   if (slide.category === "shift_overview") {
-    const page = (data.shiftOverview.pages[slide.pageIndex] || []) as TvShiftEntry[];
+    // Alle Schichten gleichzeitig: ein Block pro Schicht, keine Seitenwechsel.
+    const groups = data.shiftOverview.groups ?? [];
     const timeZone = data.shiftOverview.timeZone || "Europe/Berlin";
     return (
       <div className="flex h-full flex-col gap-6">
-        <ShiftSummaryStrip entries={data.shiftOverview.pages.flat() as TvShiftEntry[]} />
-        <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-6">
-          {page.map((entry, i) => (
-            <motion.div
-              key={`${entry.employeeName}-${entry.startsAt}-${i}`}
-              initial={{ opacity: 0, y: 36, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ delay: i * 0.09, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <ShiftCard entry={entry} timeZone={timeZone} />
-            </motion.div>
+        <ShiftSummaryStrip groups={groups} />
+        <div className="grid min-h-0 flex-1 gap-6" style={{ gridTemplateColumns: `repeat(${Math.max(1, groups.length)}, minmax(0, 1fr))` }}>
+          {groups.map((group, i) => (
+            <ShiftPillar key={group.shiftType} group={group} index={i} timeZone={timeZone} />
           ))}
         </div>
       </div>
@@ -562,18 +559,11 @@ function initialsOf(name: string): string {
   return (first + last).toUpperCase();
 }
 
-/** One shift entry as delivered by GET /api/operations/display/data (startsAt/endsAt are absolute ISO instants). */
-interface TvShiftEntry {
-  employeeName: string;
-  shiftCode: string;
-  shiftName?: string;
-  shortName?: string | null;
-  colorHex?: string | null;
-  startsAt: string;
-  endsAt: string;
-  status?: string;
-  roles?: string[];
-}
+/* ———————————————————————————————— */
+/* SCHICHTÜBERSICHT: Früh / Spät / Nacht gleichzeitig        */
+/* Jede Schicht ist ein eigener Block mit allen Mitarbeitenden. */
+/* Pro Schicht läuft genau eine Uhr mit Fortschrittsring.     */
+/* ———————————————————————————————— */
 
 /** Re-renders only the subscriber once per tick; the countdown stays exact without re-rendering the whole screen. */
 function useNowMs(intervalMs: number): number {
@@ -591,20 +581,22 @@ const PHASE_STYLE = {
   ended: { label: "Beendet", color: PALETTE.neutral },
 } as const;
 
-function ShiftSummaryStrip({ entries }: { entries: TvShiftEntry[] }) {
-  const nowMs = useNowMs(1000);
-  let active = 0;
-  let upcoming = 0;
-  for (const entry of entries) {
-    const phase = getShiftCountdown(entry.startsAt, entry.endsAt, nowMs)?.phase;
-    if (phase === "active") active += 1;
-    else if (phase === "upcoming") upcoming += 1;
-  }
+const SHIFT_TYPE_COLOR: Record<string, string> = {
+  early: PALETTE.early,
+  late: PALETTE.late,
+  night: PALETTE.night,
+  special: "#22c3d6",
+};
+
+function ShiftSummaryStrip({ groups }: { groups: TvShiftGroup[] }) {
+  const members = groups.flatMap((g) => g.members);
+  const onDuty = members.filter((m) => m.status === "active").length;
+  const upcoming = members.filter((m) => m.status === "upcoming").length;
   return (
     <div className="flex items-center gap-5">
-      <SummaryChip label="Im Dienst" value={active} color={PHASE_STYLE.active.color} />
+      <SummaryChip label="Im Dienst" value={onDuty} color={PHASE_STYLE.active.color} />
       <SummaryChip label="Gleich" value={upcoming} color={PHASE_STYLE.upcoming.color} />
-      <SummaryChip label="Gesamt" value={entries.length} color={PALETTE.late} />
+      <SummaryChip label="Schichten" value={groups.length} color={PALETTE.late} />
     </div>
   );
 }
@@ -618,70 +610,186 @@ function SummaryChip({ label, value, color }: { label: string; value: number; co
   );
 }
 
+const SHIFT_RING_RADIUS = 96;
+const SHIFT_RING_CIRCUMFERENCE = 2 * Math.PI * SHIFT_RING_RADIUS;
+
 /**
- * Shift card with a live countdown:
- *  - running shift: "Restzeit bis Schichtende" (time from now until endsAt)
- *  - upcoming shift: "noch … bis Schichtbeginn" (time from now until startsAt)
- *  - shift already over (data is refreshed only every ~60 s): "Beendet", no countdown.
+ * One block per shift (Früh, Spät, Nacht). The countdown exists once per shift:
+ *  - running shift: "Restzeit bis Schichtende"
+ *  - upcoming shift: "noch bis Schichtbeginn"
+ *  - finished: "Beendet", no countdown.
+ * The ring is the shift's progress; it only moves while the shift runs.
  */
-function ShiftCard({ entry, timeZone }: { entry: TvShiftEntry; timeZone: string }) {
+function ShiftPillar({ group, index, timeZone }: { group: TvShiftGroup; index: number; timeZone: string }) {
   const nowMs = useNowMs(1000);
-  const shiftColor = entry.colorHex || PALETTE.late;
-  const roles = Array.isArray(entry.roles) ? entry.roles : [];
-  const countdown = getShiftCountdown(entry.startsAt, entry.endsAt, nowMs);
+  const color = group.colorHex || SHIFT_TYPE_COLOR[group.shiftType] || PALETTE.late;
+  const countdown = group.windowStart && group.windowEnd ? getShiftCountdown(group.windowStart, group.windowEnd, nowMs) : null;
   const phase = countdown?.phase ?? "ended";
   const phaseStyle = PHASE_STYLE[phase];
-  const timeWindow = formatShiftWindow(entry.startsAt, entry.endsAt, timeZone);
-  const progressPct = Math.round((countdown?.progress ?? 0) * 100);
+  const progress = phase === "active" ? Math.min(1, Math.max(0, countdown?.progress ?? 0)) : 0;
+  const ringOffset = SHIFT_RING_CIRCUMFERENCE * (1 - progress);
+  const win = group.windowStart && group.windowEnd ? formatShiftWindow(group.windowStart, group.windowEnd, timeZone) : null;
+  const dense = group.members.length > 10;
 
   return (
-    <div
-      className="tv-glass tv-accent-border relative flex flex-col gap-4 overflow-hidden rounded-3xl border border-white/10 px-7 py-6"
-      style={{ ["--accent" as string]: phaseStyle.color, boxShadow: `inset 0 1px 0 rgba(255,255,255,0.12), 0 24px 60px -28px rgba(0,0,0,0.8), 0 0 48px -22px ${phaseStyle.color}` } as CSSProperties}
+    <motion.div
+      className="relative flex min-h-0 flex-col overflow-hidden rounded-[2rem] border border-white/10 p-7"
+      style={{
+        background: `linear-gradient(160deg, ${color}33 0%, rgba(10,16,28,0.4) 55%, rgba(7,11,20,0.7) 100%)`,
+        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.14), 0 30px 80px -30px ${color}, 0 0 0 1px ${color}22`,
+      }}
+      initial={{ opacity: 0, y: 40, scale: 0.94 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ delay: index * 0.14, duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
     >
-      <span className="absolute left-0 top-0 h-full w-2" style={{ background: `linear-gradient(${shiftColor}, transparent)` }} />
-      <div className="flex items-center gap-5">
-        <div className="grid h-20 w-20 shrink-0 place-items-center rounded-full text-2xl font-bold text-white" style={{ background: `${shiftColor}33`, border: `3px solid ${shiftColor}aa` }}>
-          {initialsOf(entry.employeeName)}
+      <span className="tv-glow pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full blur-3xl" style={{ background: `${color}55` }} />
+
+      <div className="relative flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-sm font-bold uppercase tracking-[0.3em] text-white/50">Schicht</div>
+          <h2 className="tv-gradient-text mt-1 truncate text-5xl font-bold leading-tight tracking-tight" style={gradientTextStyle(color)}>{group.label}</h2>
+          {win && (
+            <div className="mt-2 text-lg tabular-nums text-white/60">
+              {win.from} – {win.to}{win.crossesMidnight ? " (Folgetag)" : ""}
+            </div>
+          )}
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-3xl font-bold tracking-tight">{entry.employeeName || "—"}</span>
-            {roles.map((role) => (
-              <span key={role} className="rounded-full border border-indigo-400/40 bg-indigo-500/15 px-3 py-0.5 text-sm font-bold uppercase tracking-[0.1em] text-indigo-200">{role}</span>
-            ))}
-          </div>
-          <div className="mt-1 truncate text-lg text-white/55">
-            {entry.shiftName}{timeWindow ? ` · ${timeWindow.from} – ${timeWindow.to}` : ""}{timeWindow?.crossesMidnight ? " (Folgetag)" : ""}
-          </div>
-        </div>
-        <span className="shrink-0 rounded-2xl px-5 py-2 text-3xl font-bold tabular-nums" style={{ color: shiftColor, background: `${shiftColor}22`, border: `2px solid ${shiftColor}88` }}>
-          {entry.shiftCode}
+        <span className="shrink-0 rounded-full px-4 py-1.5 text-sm font-bold uppercase tracking-[0.14em]"
+          style={{ color: phaseStyle.color, background: `${phaseStyle.color}22`, border: `1px solid ${phaseStyle.color}88` }}>
+          {phaseStyle.label}
         </span>
       </div>
 
-      <div className="flex items-end justify-between gap-6">
-        <div>
-          <div className="text-sm font-bold uppercase tracking-[0.18em]" style={{ color: phaseStyle.color }}>
-            {phaseStyle.label}
-            {phase === "active" && <span className="ml-2 text-white/50">· Restzeit bis Schichtende</span>}
-            {phase === "upcoming" && <span className="ml-2 text-white/50">· noch bis Schichtbeginn</span>}
-          </div>
-          <div className="mt-1 text-6xl font-bold leading-none tabular-nums tracking-tight" style={{ color: phase === "ended" ? "rgba(255,255,255,0.35)" : "#ffffff", textShadow: phase === "ended" ? "none" : `0 0 28px ${phaseStyle.color}66` }}>
-            {phase === "ended" ? "–" : <RollingText text={formatCountdown(countdown?.remainingMs ?? 0)} />}
+      <div className="relative mt-6 flex items-center gap-7">
+        <div className="relative grid h-[220px] w-[220px] shrink-0 place-items-center">
+          <svg viewBox="0 0 220 220" className="absolute inset-0 -rotate-90" aria-hidden="true">
+            <circle cx="110" cy="110" r={SHIFT_RING_RADIUS} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="12" />
+            <motion.circle
+              cx="110" cy="110" r={SHIFT_RING_RADIUS} fill="none" stroke={phaseStyle.color} strokeWidth="12" strokeLinecap="round"
+              strokeDasharray={SHIFT_RING_CIRCUMFERENCE}
+              animate={{ strokeDashoffset: phase === "ended" ? SHIFT_RING_CIRCUMFERENCE : ringOffset }}
+              initial={false}
+              transition={{ duration: 1, ease: "linear" }}
+              style={{ filter: `drop-shadow(0 0 12px ${phaseStyle.color})` }}
+            />
+          </svg>
+          <div className="text-center">
+            {phase === "ended" ? (
+              <div className="text-3xl font-bold text-white/40">–</div>
+            ) : (
+              <>
+                <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/55">
+                  {phase === "active" ? "Restzeit bis Schichtende" : "noch bis Schichtbeginn"}
+                </div>
+                <div className="mt-1 text-4xl font-bold tabular-nums tracking-tight text-white" style={{ textShadow: `0 0 24px ${color}aa` }}>
+                  <RollingText text={formatCountdown(countdown?.remainingMs ?? 0)} />
+                </div>
+              </>
+            )}
           </div>
         </div>
-        {phase === "active" && <span className="pb-2 text-lg font-semibold tabular-nums text-white/60">{progressPct} % absolviert</span>}
+
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="text-6xl font-bold tabular-nums leading-none" style={{ color }}>{group.members.length}</div>
+          <div className="text-sm uppercase tracking-[0.18em] text-white/50">Mitarbeitende</div>
+          {phase === "active" && <div className="pt-2 text-lg tabular-nums text-white/60">{Math.round(progress * 100)} % absolviert</div>}
+        </div>
       </div>
 
-      <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
-        <motion.div
-          className="h-full rounded-full"
-          initial={false}
-          animate={{ width: `${phase === "upcoming" ? 0 : progressPct}%` }}
-          transition={{ duration: 1, ease: "linear" }}
-          style={{ background: `linear-gradient(90deg, ${phaseStyle.color}55, ${phaseStyle.color})`, boxShadow: `0 0 14px ${phaseStyle.color}` }}
-        />
+      <div className={`relative mt-6 grid min-h-0 flex-1 grid-cols-2 content-start overflow-hidden ${dense ? "gap-1.5" : "gap-2.5"}`}>
+        {group.members.map((member, i) => {
+          const role = member.roles[0];
+          return (
+            <motion.div
+              key={`${member.employeeName}-${member.shiftCode}-${i}`}
+              initial={{ opacity: 0, x: -16 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.5 + index * 0.14 + i * 0.05, duration: 0.5 }}
+              className={`flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.05] px-3 ${dense ? "py-1.5" : "py-2.5"}`}
+            >
+              <span className={`grid shrink-0 place-items-center rounded-full font-bold ${dense ? "h-8 w-8 text-xs" : "h-10 w-10 text-sm"}`}
+                style={{ background: `${color}33`, border: `2px solid ${color}aa` }}>
+                {initialsOf(member.employeeName)}
+              </span>
+              <span className={`min-w-0 flex-1 truncate font-semibold ${dense ? "text-base" : "text-lg"}`}>{member.employeeName || "—"}</span>
+              {role && <span className="shrink-0 rounded-full border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-0.5 text-xs font-bold uppercase tracking-[0.08em] text-indigo-200">{role}</span>}
+            </motion.div>
+          );
+        })}
+      </div>
+    </motion.div>
+  );
+}
+
+/* ———————————————————————————————— */
+/* OBERLEISTE: Uhrzeit, Wetter, EQIX-Kurs (persistent)       */
+/* ———————————————————————————————— */
+
+const WEATHER_LABELS: Array<{ max: number; label: string; icon: string }> = [
+  { max: 0, label: "Klar", icon: "☀" },
+  { max: 2, label: "Heiter", icon: "⛅" },
+  { max: 3, label: "Bedeckt", icon: "☁" },
+  { max: 49, label: "Nebel", icon: "🌫" },
+  { max: 67, label: "Regen", icon: "🌧" },
+  { max: 77, label: "Schnee", icon: "❄" },
+  { max: 82, label: "Schauer", icon: "🌦" },
+  { max: 99, label: "Gewitter", icon: "⛈" },
+];
+
+function weatherDescription(code: number | null): { label: string; icon: string } {
+  if (code === null || !Number.isFinite(code)) return { label: "–", icon: "·" };
+  return WEATHER_LABELS.find((entry) => code <= entry.max) ?? { label: "–", icon: "·" };
+}
+
+function TopBarStrip({ topBar, now, timeZone }: { topBar: TvTopBar; now: Date; timeZone: string }) {
+  const { config, weather, stock } = topBar;
+  const weatherInfo = weatherDescription(weather?.current?.weatherCode ?? null);
+  const temperature = weather?.available && weather.current?.temperature != null ? `${Math.round(weather.current.temperature)} °C` : "–";
+  const change = stock?.available ? stock.changePercent : null;
+  const changeColor = change == null ? "rgba(255,255,255,0.5)" : change >= 0 ? PALETTE.good : PALETTE.bad;
+  const timeText = now.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone });
+  const dateText = now.toLocaleDateString("de-DE", { weekday: "long", day: "2-digit", month: "long", timeZone });
+
+  return (
+    <div className="tv-glass mx-10 mt-6 flex items-center justify-between gap-8 rounded-2xl border border-white/10 px-7 py-3"
+      style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.12), 0 18px 48px -26px rgba(0,0,0,0.8)" }}>
+      <div className="flex min-w-0 items-center gap-5">
+        {config.showClock && (
+          <>
+            <span className="text-4xl font-bold tabular-nums tracking-tight">{timeText}</span>
+            <span className="truncate text-sm font-semibold uppercase tracking-[0.18em] text-white/50">{dateText}</span>
+          </>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-8">
+        {config.showWeather && (
+          <div className="flex items-center gap-3">
+            <span className="text-3xl leading-none" aria-hidden="true">{weatherInfo.icon}</span>
+            <div className="leading-tight">
+              <div className="text-xl font-bold tabular-nums">{temperature}</div>
+              <div className="text-xs uppercase tracking-[0.14em] text-white/50">
+                {weatherInfo.label}{weather?.location?.city ? ` · ${weather.location.city}` : ""}
+              </div>
+            </div>
+          </div>
+        )}
+        {config.showStock && (
+          <div className="flex items-center gap-3 border-l border-white/10 pl-8">
+            <div className="leading-tight">
+              <div className="text-xs font-bold uppercase tracking-[0.16em] text-white/50">{stock?.symbol || "EQIX"}</div>
+              <div className="text-xl font-bold tabular-nums">
+                {stock?.available && stock.price != null
+                  ? `${stock.price.toFixed(2)} ${stock.currency ?? ""}`.trim()
+                  : "–"}
+              </div>
+            </div>
+            {change != null && (
+              <span className="rounded-full px-3 py-1 text-sm font-bold tabular-nums" style={{ color: changeColor, background: `${changeColor}22`, border: `1px solid ${changeColor}66` }}>
+                {change >= 0 ? "▲" : "▼"} {Math.abs(change).toFixed(2)} %
+              </span>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -819,7 +927,7 @@ function TvLoginScreen({ client, onSuccess }: { client: ReturnType<typeof create
           <div className="mt-6 text-3xl font-bold tracking-tight">ODIN Operations</div>
           <div className="mt-1 text-sm font-semibold uppercase tracking-[0.25em] text-white/45">TV-Zugang</div>
         </div>
-        <label htmlFor="tv-password" className="mt-10 block text-sm font-semibold uppercase tracking-[0.16em] text-white/55">Passwort</label>
+        <label htmlFor="tv-password" className="mt-10 block text-sm font-semibold uppercase tracking-[0.16em] text-white/55">Passwort<FieldHelp text={"Das TV-Passwort für den Zugang zur Anzeige. Du erhältst es von deinem Team-Admin."} /></label>
         <input
           id="tv-password"
           type="password"
@@ -838,6 +946,7 @@ function TvLoginScreen({ client, onSuccess }: { client: ReturnType<typeof create
         >
           {busy ? "Prüfe…" : "Anmelden"}
         </button>
+        <FieldHelp text={"Startet die Anzeige, wenn das Passwort stimmt. Danach laufen die Kennzahlen automatisch auf dem Bildschirm."} />
       </form>
     </div>
   );

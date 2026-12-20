@@ -3,6 +3,7 @@
 
 import { useMemo, useState } from "react";
 import { BarChart3 } from "lucide-react";
+import { FieldHelp } from "../ui/FieldHelp";
 
 export interface DistributionValues {
   early: number; late: number; night: number; weekend: number; other: number; total: number;
@@ -75,6 +76,7 @@ export function ShiftDistributionChart({ employees, team, de }: {
             </button>
           ))}
         </div>
+        <FieldHelp text={de ? "Umschalten zwischen absoluten Zahlen (Anzahl Schichten) und Prozentwerten je Mitarbeiter." : "Switches between absolute numbers (count of shifts) and percentages per employee."} />
         <label className="flex items-center gap-2 text-xs text-slate-400">
           {de ? "Sortieren nach" : "Sort by"}
           <select value={sort} onChange={(event) => setSort(event.target.value as SortKey)} className="h-9 rounded-xl border border-white/10 bg-slate-900 px-2 text-sm text-slate-100">
@@ -82,6 +84,7 @@ export function ShiftDistributionChart({ employees, team, de }: {
             <option value="total">{de ? "Schichten gesamt" : "Total shifts"}</option>
             {SEGMENTS.map((segment) => <option key={segment.key} value={segment.key}>{de ? segment.de : segment.en}</option>)}
           </select>
+          <FieldHelp text={de ? "Legt fest, nach welchem Wert die Mitarbeitenden in der Grafik sortiert werden." : "Sets the value by which employees are sorted in the chart."} />
         </label>
         <ul className="ml-auto flex flex-wrap gap-3 text-[11px] text-slate-300">
           {SEGMENTS.map((segment) => (

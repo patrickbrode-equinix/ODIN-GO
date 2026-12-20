@@ -4,6 +4,7 @@ import { api } from '../../api/api';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage, getLanguageLocale } from '../../context/LanguageContext';
 import { EnterpriseCard, EnterpriseFeatureHero, EnterpriseHeader, EnterprisePageShell } from '../layout/EnterpriseLayout';
+import { FieldHelp } from "../ui/FieldHelp";
 
 type FeedbackType = 'Bug' | 'Verbesserung';
 type FeedbackStatus = 'open' | 'in_progress' | 'done';
@@ -160,17 +161,17 @@ export default function FeedbackPage() {
         <EnterpriseHeader title={copy.create} icon={<ClipboardList className="h-5 w-5 text-sky-400" />} />
         <div className="mt-4 grid gap-4 lg:grid-cols-[280px_1fr]">
           <div>
-            <div className="mb-2 text-sm font-medium text-foreground">{copy.type}</div>
+            <div className="mb-2 flex items-center gap-1 text-sm font-medium text-foreground">{copy.type}<FieldHelp text={language === 'de' ? 'Wähle „Bug“, wenn etwas nicht funktioniert, oder „Verbesserung“, wenn du einen Vorschlag für das System hast.' : 'Choose Bug if something does not work, or Improvement if you have an idea for the system.'} /></div>
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={() => setType('Bug')} className={`rounded-xl border px-3 py-3 text-sm font-semibold ${type === 'Bug' ? 'border-red-400/45 bg-red-500/15 text-red-200' : 'border-border/50 bg-background/50 text-muted-foreground'}`}><Bug className="mx-auto mb-1 h-4 w-4" />{copy.bug}</button>
               <button type="button" onClick={() => setType('Verbesserung')} className={`rounded-xl border px-3 py-3 text-sm font-semibold ${type === 'Verbesserung' ? 'border-amber-400/45 bg-amber-500/15 text-amber-100' : 'border-border/50 bg-background/50 text-muted-foreground'}`}><Lightbulb className="mx-auto mb-1 h-4 w-4" />{copy.improvement}</button>
             </div>
           </div>
           <div className="space-y-3">
-            <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder={copy.subjectPlaceholder} className="w-full rounded-xl border border-border/60 bg-background/65 px-3 py-2.5 text-sm text-foreground outline-none focus:border-sky-500/60" aria-label={copy.subject} />
-            <textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder={copy.descriptionPlaceholder} className="min-h-28 w-full rounded-xl border border-border/60 bg-background/65 px-3 py-2.5 text-sm text-foreground outline-none focus:border-sky-500/60" aria-label={copy.description} />
+            <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder={copy.subjectPlaceholder} className="w-full rounded-xl border border-border/60 bg-background/65 px-3 py-2.5 text-sm text-foreground outline-none focus:border-sky-500/60" aria-label={copy.subject} /><FieldHelp text={language === 'de' ? 'Ein kurzer Betreff, der das Thema in wenigen Worten zusammenfasst.' : 'A short subject that summarises the topic in a few words.'} />
+            <textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder={copy.descriptionPlaceholder} className="min-h-28 w-full rounded-xl border border-border/60 bg-background/65 px-3 py-2.5 text-sm text-foreground outline-none focus:border-sky-500/60" aria-label={copy.description} /><FieldHelp text={language === 'de' ? 'Beschreibe möglichst genau, was passiert ist oder was du dir wünschst. Je konkreter, desto besser kann das Team reagieren.' : 'Describe as precisely as possible what happened or what you would like. The more concrete, the better the team can respond.'} />
             <div>
-              <div className="mb-1.5 text-sm font-medium text-foreground">{copy.attachment}</div>
+              <div className="mb-1.5 flex items-center gap-1 text-sm font-medium text-foreground">{copy.attachment}<FieldHelp text={language === 'de' ? 'Optional: Hänge einen Screenshot an. Erlaubt sind PNG, JPEG, GIF oder WebP. Er hilft beim Nachvollziehen des Problems.' : 'Optional: attach a screenshot. PNG, JPEG, GIF or WebP are allowed. It helps to understand the problem.'} /></div>
               {screenshot ? (
                 <div className="flex items-center gap-3 rounded-xl border border-border/60 bg-background/50 px-3 py-2 text-sm text-foreground">
                   <Paperclip className="h-4 w-4 shrink-0 text-sky-400" />
@@ -184,7 +185,7 @@ export default function FeedbackPage() {
               <input ref={screenshotInputRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) setScreenshot(file); }} />
               <p className="mt-1.5 text-xs text-muted-foreground">{copy.attachmentHint}</p>
             </div>
-            <div className="flex justify-end"><button type="button" onClick={() => void submit()} disabled={saving || !title.trim() || !description.trim()} className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-sky-500 disabled:opacity-50"><Send className="h-4 w-4" />{saving ? copy.sending : copy.submit}</button></div>
+            <div className="flex justify-end"><button type="button" onClick={() => void submit()} disabled={saving || !title.trim() || !description.trim()} className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-sky-500 disabled:opacity-50"><Send className="h-4 w-4" />{saving ? copy.sending : copy.submit}</button><FieldHelp text={language === 'de' ? 'Sendet dein Feedback an das Team. Der Button ist erst aktiv, wenn Betreff und Beschreibung ausgefüllt sind.' : 'Sends your feedback to the team. The button is only active once subject and description are filled in.'} /></div>
           </div>
         </div>
       </EnterpriseCard>

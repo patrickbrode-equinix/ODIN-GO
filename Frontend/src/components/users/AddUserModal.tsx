@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { FieldHelp } from "../ui/FieldHelp";
 import { useLanguage } from "../../context/LanguageContext";
 
 /* ------------------------------------------------ */
@@ -47,7 +48,8 @@ function generateSsoEmail(firstName: string, lastName: string) {
 /* ------------------------------------------------ */
 
 export function AddUserModal({ open, onClose, onCreated }: AddUserModalProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const isGerman = language === "de";
   const copy = {
     createFailed: t("addUser.createFailed"),
     title: t("addUser.title"),
@@ -147,7 +149,10 @@ export function AddUserModal({ open, onClose, onCreated }: AddUserModalProps) {
             {/* NAME */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>{copy.firstName}</Label>
+                <div className="flex items-center gap-1.5">
+                  <Label>{copy.firstName}</Label>
+                  <FieldHelp text={isGerman ? "Vorname der Person, so wie er im Personalsystem steht. Aus Vor- und Nachname wird die Nutzerkennung gebildet." : "First name of the person, as it appears in the personnel system. The user ID is built from first and last name."} />
+                </div>
                 <Input
                   value={form.firstName}
                   onChange={(e) =>
@@ -159,7 +164,10 @@ export function AddUserModal({ open, onClose, onCreated }: AddUserModalProps) {
               </div>
 
               <div className="space-y-2">
-                <Label>{copy.lastName}</Label>
+                <div className="flex items-center gap-1.5">
+                  <Label>{copy.lastName}</Label>
+                  <FieldHelp text={isGerman ? "Nachname der Person. Pflichtfeld: Ohne Nachnamen kann keine Nutzerkennung erzeugt werden." : "Last name of the person. Required: without a last name no user ID can be created."} />
+                </div>
                 <Input
                   value={form.lastName}
                   onChange={(e) =>
@@ -172,7 +180,10 @@ export function AddUserModal({ open, onClose, onCreated }: AddUserModalProps) {
             </div>
 
             <div className="space-y-2">
-              <Label>{copy.email} / Nutzerkennung</Label>
+              <div className="flex items-center gap-1.5">
+                <Label>{copy.email} / Nutzerkennung</Label>
+                <FieldHelp text={isGerman ? "Die Nutzerkennung wird automatisch aus Vor- und Nachname gebildet und für die Anmeldung über Jarvis SSO verwendet. Sie kann nicht von Hand geändert werden." : "The user ID is created automatically from first and last name and used to sign in via Jarvis SSO. It cannot be edited by hand."} />
+              </div>
               <Input
                 value={generatedEmail}
                 readOnly
@@ -187,21 +198,27 @@ export function AddUserModal({ open, onClose, onCreated }: AddUserModalProps) {
             )}
 
             <div className="flex justify-end gap-3 pt-4">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={onClose}
-                disabled={loading}
-              >
-                {copy.cancel}
-              </Button>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={onClose}
+                  disabled={loading}
+                >
+                  {copy.cancel}
+                </Button>
+                <FieldHelp text={isGerman ? "Schließt das Fenster, ohne einen Benutzer anzulegen. Bereits eingegebene Namen gehen verloren." : "Closes the window without creating a user. Names already typed in are lost."} />
+              </div>
 
-              <Button
-                type="submit"
-                disabled={loading || !canSubmit}
-              >
-                {loading ? copy.saving : copy.submit}
-              </Button>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="submit"
+                  disabled={loading || !canSubmit}
+                >
+                  {loading ? copy.saving : copy.submit}
+                </Button>
+                <FieldHelp text={isGerman ? "Legt den neuen Benutzer an. Der Knopf ist erst aktiv, wenn Vor- und Nachname ausgefüllt sind." : "Creates the new user. The button is only active once first and last name are filled in."} />
+              </div>
             </div>
           </form>
         </CardContent>

@@ -20,12 +20,13 @@ import { StaffingResult } from "../../api/staffing";
 import { Absence, AbsenceConflict } from "../../api/absences";
 import { EmployeeConstraints, ConstraintViolation } from "../../api/constraints";
 import { Badge } from "../ui/badge";
-import { AlertTriangle, CalendarX } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import type { AttendanceRecord } from "../../api/attendance";
 import { getShiftColorKind, getShiftColorStyle } from "./shiftColors";
 import { ColoBadge } from "./ColoBadge";
+import { FieldHelp } from "../ui/FieldHelp";
 import { getColoMark, type ColoMarkLookup } from "../../utils/coloMarks";
 
 interface ShiftplanTableProps {
@@ -514,6 +515,7 @@ export function ShiftplanTable({
                                 <EyeOff size={14} />
                               </button>
                             ) : null}
+                            {onHideEmployee ? <FieldHelp text={isGerman ? "Blendet diese Person nur in dieser Ansicht aus. Am Plan und an den Schichten ändert sich nichts." : "Hides this person in this view only. Nothing in the plan or the shifts changes."} /> : null}
                           </div>
                           {monthlyStats ? (
                             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.18em]">
@@ -555,6 +557,7 @@ export function ShiftplanTable({
                         title={isGerman ? "Jahresziel anzeigen" : "Show yearly target"}
                       >
                         {expandedEmp === name ? <ChevronDown size={14} className="mx-auto" /> : <ChevronRight size={14} className="mx-auto" />}
+                        <FieldHelp text={isGerman ? "Klappt die Jahresübersicht dieser Person auf, mit Soll- und Ist-Stunden für das ganze Jahr." : "Expands the yearly overview of this person, with target and actual hours for the whole year."} />
                       </td>
 
                       {Array.from({ length: daysInMonth }, (_, d) => {

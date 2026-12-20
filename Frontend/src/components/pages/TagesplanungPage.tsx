@@ -21,6 +21,7 @@ import { ShiftTimeLegend } from "../shiftplan/ShiftTimeLegend";
 import { ShiftplanUploadStatus } from "../shiftplan/ShiftplanUploadStatus";
 import { buildShiftTimeMap, type ShiftTimeMap } from "../../utils/shiftTimes";
 import { isPanelVisible } from "../../hooks/usePanelVisible";
+import { FieldHelp } from "../ui/FieldHelp";
 
 /* ── Types ─────────────────────────────────────────────────────────────────── */
 
@@ -504,6 +505,7 @@ export default function TagesplanungPage() {
             <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
             {refreshing ? (isGerman ? "Lädt…" : "Loading…") : (isGerman ? "Aktualisieren" : "Refresh")}
           </button>
+          <FieldHelp text={isGerman ? "Lädt den Tagesplan mit den neuesten Daten neu. Die Ansicht wird danach automatisch aktualisiert." : "Reloads the daily plan with the latest data. The view updates automatically afterwards."} />
         </div>
       </header>
 
@@ -514,6 +516,7 @@ export default function TagesplanungPage() {
           <div className="dp-state" role="alert">
             <p className="text-red-300">{scheduleError}</p>
             <button type="button" onClick={() => void handleRefresh()} className="dp-btn">{isGerman ? "Erneut laden" : "Retry"}</button>
+            <FieldHelp text={isGerman ? "Versucht erneut, den Tagesplan zu laden, nachdem beim ersten Versuch ein Fehler aufgetreten ist." : "Tries again to load the daily plan after the first attempt failed."} />
           </div>
         ) : groups.length === 0 ? (
           <div className="dp-state">

@@ -102,6 +102,7 @@ export async function getShiftOverview({ at = new Date(), timeZone = config.OPER
       employeeName: row.employee_name,
       shiftCode: code,
       shiftName: definition.name,
+      shiftType: String(definition.shift_type),
       shortName: definition.short_name,
       colorHex: definition.color_hex,
       scheduledDate: scheduledDateKey,

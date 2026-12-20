@@ -48,6 +48,7 @@ import { isPanelVisible } from "../../hooks/usePanelVisible";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { AnimatedWeatherIcon, weatherBackdropClass } from "../widgets/AnimatedWeatherIcon";
 import { AnimatedNumber, Sparkline } from "../widgets/MotionWidgets";
+import { FieldHelp } from "../ui/FieldHelp";
 
 const Shiftplan = lazy(() => import("./Shiftplan"));
 const ShiftplanDrafts = lazy(() => import("./ShiftplanDrafts"));
@@ -481,7 +482,7 @@ export default function OdinGoWorkspace() {
     const label = tab.label[language] || tab.label.de;
     // Enterprise tabs: one neutral style for every area, the active tab is marked by an underline.
     const buttonClass = isWebSession
-      ? `rounded-md border ${active ? "border-blue-500/50 bg-blue-600/20 font-semibold text-white" : "border-transparent text-slate-300 hover:border-slate-700 hover:bg-slate-800 hover:text-white"}`
+      ? `rounded-lg border transition-colors duration-200 ${active ? "border-blue-500/50 bg-blue-600/20 font-semibold text-white" : "border-transparent text-slate-300 hover:border-white/10 hover:bg-white/5 hover:text-white"}`
       : active ? "liquid-tab is-active" : "liquid-tab";
     const help = TAB_HELP[tab.id];
 
@@ -520,7 +521,7 @@ export default function OdinGoWorkspace() {
 
   return (
     <div className="odin-go-workspace-shell flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-950 text-slate-100">
-      <header className="relative z-40 flex h-16 shrink-0 items-center gap-3 border-b border-slate-700 bg-slate-900 px-4">
+      <header className="relative z-40 flex h-16 shrink-0 items-center gap-3 border-b border-white/10 bg-slate-900/90 px-5 backdrop-blur-md">
         <div className="flex min-w-0 items-center gap-3">
           <div className="odin-go-logo-shell flex h-14 w-[88px] shrink-0 items-center justify-center overflow-hidden" aria-hidden="true">
             <img src="/odin-assets/odin-go-hero.png" alt="" className="h-14 w-auto max-w-none object-contain" />
@@ -688,26 +689,29 @@ export default function OdinGoWorkspace() {
             </button>
           ))}
         </div>
+        <FieldHelp text={language === "de" ? "Wählt die Sprache der Oberfläche. Die Auswahl gilt sofort in der ganzen App." : "Chooses the interface language. The change applies immediately across the whole app."} />
         <button type="button" onClick={() => setTheme(theme === "light" ? "dark" : "light")} className="rounded-md border border-slate-600 bg-slate-800 p-2 text-slate-300 hover:bg-slate-700" title={theme === "light" ? "Dunkelmodus" : "Light mode"} aria-label={theme === "light" ? "Dunkelmodus" : "Light mode"}>
           {theme === "light" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>
-        <button type="button" onClick={() => void refreshHeader()} className="rounded-md border border-slate-600 bg-slate-800 p-2 text-slate-300 hover:bg-slate-700" title="Headerdaten aktualisieren"><RefreshCw className={`h-4 w-4 ${headerRefreshing ? "animate-spin" : ""}`} /></button>
+        <FieldHelp text={language === "de" ? "Wechselt zwischen hellem und dunklem Design. Die Auswahl gilt für alle Bereiche der App." : "Switches between light and dark design. The choice applies to all areas of the app."} />
+        <button type="button" onClick={() => void refreshHeader()} className="rounded-md border border-slate-600 bg-slate-800 p-2 text-slate-300 hover:bg-slate-700" title="Headerdaten aktualisieren"><RefreshCw className={`h-4 w-4 ${headerRefreshing ? "animate-spin" : ""}`} /></button><FieldHelp text={language === "de" ? "Lädt die Daten in der Kopfzeile neu, zum Beispiel Wetter und Aktienkurs." : "Reloads the data in the header, for example weather and share price."} />
         {/* Window controls only make sense inside the Jarvis extension overlay. */}
         {!isWebSession && (
           <>
-            <button type="button" onClick={toggleExpanded} className="rounded-md border border-slate-600 bg-slate-800 p-2 text-slate-300 hover:bg-slate-700" title={expanded ? "Fenster verkleinern" : "Fenster vergrößern"}>{expanded ? <Minimize2 className="h-4 w-4" /> : <Expand className="h-4 w-4" />}</button>
+            <button type="button" onClick={toggleExpanded} className="rounded-md border border-slate-600 bg-slate-800 p-2 text-slate-300 hover:bg-slate-700" title={expanded ? "Fenster verkleinern" : "Fenster vergrößern"}>{expanded ? <Minimize2 className="h-4 w-4" /> : <Expand className="h-4 w-4" />}</button><FieldHelp text={language === "de" ? "Vergrößert das ODIN-GO-Fenster oder verkleinert es wieder." : "Enlarges the ODIN GO window or makes it smaller again."} />
             <button type="button" onClick={() => sendBridgeMessage("ODIN_GO_CLOSE")} className="rounded-md border border-slate-600 bg-slate-800 p-2 text-slate-300 hover:bg-slate-700" title="ODIN GO schließen"><X className="h-4 w-4" /></button>
+            <FieldHelp text={language === "de" ? "Schließt das ODIN-GO-Fenster." : "Closes the ODIN GO window."} />
           </>
         )}
       </header>
 
-      <nav className="liquid-tabbar shrink-0 border-b border-slate-700" aria-label="ODIN GO Anwendungen">
+      <nav className="liquid-tabbar shrink-0 border-b border-white/10" aria-label="ODIN GO Anwendungen">
         <div className={isWebSession ? "flex items-center gap-2 overflow-x-auto px-4 pb-1 pt-2" : "flex items-center gap-1.5 overflow-x-auto px-3 py-1.5"}>
           {navGroups.map((group) => {
             const active = group.id === activeNavGroup.id;
             const Icon = group.icon;
             const groupClass = isWebSession
-              ? `flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-3.5 text-[13px] font-semibold transition ${active ? "border-blue-500/60 bg-blue-600 text-white shadow-md shadow-blue-950/40" : "border-slate-700 bg-slate-800/60 text-slate-200 hover:border-slate-500 hover:bg-slate-800 hover:text-white"}`
+              ? `flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 text-[13px] font-semibold transition-all duration-200 ${active ? "border-blue-400/60 bg-gradient-to-b from-blue-500 to-blue-600 text-white shadow-lg shadow-blue-900/40 ring-1 ring-inset ring-white/15" : "border-white/10 bg-white/[0.04] text-slate-200 hover:border-white/20 hover:bg-white/[0.08] hover:text-white"}`
               : `flex h-8 shrink-0 items-center gap-2 whitespace-nowrap px-3 text-[13px] font-semibold ${active ? "liquid-tab is-active" : "liquid-tab"}`;
             return (
               <span key={group.id} className="contents">

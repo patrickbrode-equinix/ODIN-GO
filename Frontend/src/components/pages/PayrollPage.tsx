@@ -13,6 +13,7 @@ import { DEFAULT_PROFILE, calculateMonth, type PayrollProfile } from "../../util
 import {
   decryptProfile, deriveKey, encryptProfile, forgetKeyForTab, fromBase64, KDF_ITERATIONS, rememberKeyForTab, restoreKeyForTab, type EncryptedProfile,
 } from "../../utils/payrollCrypto";
+import { FieldHelp } from "../ui/FieldHelp";
 
 const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const REFRESH_MS = 60_000;
@@ -256,19 +257,19 @@ export default function PayrollPage() {
           </div>
           <PrivacyNote />
           <label className="block">
-            <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">{creating ? "Neues Passwort (mind. 10 Zeichen)" : "Abrechnungs-Passwort"}</span>
+            <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">{creating ? "Neues Passwort (mind. 10 Zeichen)" : "Abrechnungs-Passwort"}</span><FieldHelp text={creating ? "Lege ein eigenes Passwort für die Abrechnung fest. Es hat mindestens 10 Zeichen und schützt deine Gehaltsdaten. Es wird nirgends im Klartext gespeichert." : "Gib das Passwort ein, das du beim Anlegen deines Abrechnungsprofils gewählt hast. Nur damit werden deine Daten entschlüsselt."} />
             <input type="password" autoComplete={creating ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void (creating ? createPassword() : unlock()); }} className="h-11 w-full rounded-xl border border-white/10 bg-white/[0.06] px-3 text-sm text-slate-100" />
           </label>
           {creating ? (
             <label className="block">
-              <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">Passwort wiederholen</span>
+              <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">Passwort wiederholen</span><FieldHelp text="Gib dasselbe Passwort noch einmal ein. Nur bei Übereinstimmung wird das Profil angelegt." />
               <input type="password" autoComplete="new-password" value={passwordRepeat} onChange={(event) => setPasswordRepeat(event.target.value)} className="h-11 w-full rounded-xl border border-white/10 bg-white/[0.06] px-3 text-sm text-slate-100" />
             </label>
           ) : null}
           {error ? <p role="alert" className="text-sm text-red-300">{error}</p> : null}
           <div className="flex flex-wrap items-center justify-between gap-3">
             {!creating ? <button type="button" onClick={() => void resetProfile()} className="text-xs text-slate-400 underline-offset-2 hover:text-red-300 hover:underline">Passwort vergessen? Profil löschen und neu anlegen</button> : <span />}
-            <button type="button" disabled={busy || password.length === 0} onClick={() => void (creating ? createPassword() : unlock())} className="h-11 rounded-xl bg-gradient-to-b from-blue-400 to-blue-600 px-6 text-sm font-bold text-white shadow-lg shadow-blue-900/40 disabled:opacity-50">{busy ? "Bitte warten …" : creating ? "Weiter" : "Entsperren"}</button>
+            <button type="button" disabled={busy || password.length === 0} onClick={() => void (creating ? createPassword() : unlock())} className="h-11 rounded-xl bg-gradient-to-b from-blue-400 to-blue-600 px-6 text-sm font-bold text-white shadow-lg shadow-blue-900/40 disabled:opacity-50">{busy ? "Bitte warten …" : creating ? "Weiter" : "Entsperren"}</button><FieldHelp text="Entsperrt deine Abrechnung mit dem eingegebenen Passwort. Danach siehst du Monatsabrechnung und Jahresübersicht." />
           </div>
         </div>
       </div>
@@ -313,7 +314,7 @@ export default function PayrollPage() {
         <div className="space-y-5">
           <Disclaimer state={profile.state} />
           <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-            <label htmlFor="payroll-month" className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">Monat</label>
+            <label htmlFor="payroll-month" className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">Monat</label><FieldHelp text="Wähle den Monat, dessen Abrechnung angezeigt werden soll. Die Werte werden aus deinem Dienstplan berechnet." />
             <select
               id="payroll-month"
               value={availableMonths.includes(monthId) ? monthId : ""}

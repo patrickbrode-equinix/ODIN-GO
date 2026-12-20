@@ -106,6 +106,75 @@ export async function archiveKpiDefinition(id, actor) {
   return rows[0] || null;
 }
 
+/**
+ * Permanently delete a KPI definition. ops_kpi_values cascades (ON DELETE
+ * CASCADE), so ALL entered values (live and soft-deleted history) are removed
+ * too. To prevent accidental loss of history the caller must confirm the exact
+ * number of values that will be removed; otherwise nothing is deleted.
+ *
+ * Runs in one transaction: lock + count, audit snapshot, delete, commit.
+ * Returns { status: 404 | 409 | 200, ... }.
+ */
+export async function permanentlyDeleteKpiDefinition(id, actor, confirmValueCount) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows: defRows } = await client.query(
+      `SELECT ${DEFINITION_COLUMNS} FROM ops_kpi_definitions WHERE id = $1 FOR UPDATE`,
+      [id]
+    );
+    const definition = defRows[0];
+    if (!definition) {
+      await client.query("ROLLBACK");
+      return { status: 404, error: "KPI nicht gefunden" };
+    }
+
+    const { rows: countRows } = await client.query(
+      `SELECT COUNT(*)::int AS "valueCount",
+              COUNT(*) FILTER (WHERE deleted_at IS NULL)::int AS "liveValueCount"
+         FROM ops_kpi_values WHERE kpi_id = $1`,
+      [id]
+    );
+    const valueCount = countRows[0]?.valueCount ?? 0;
+    const liveValueCount = countRows[0]?.liveValueCount ?? 0;
+
+    if (confirmValueCount === null || confirmValueCount === undefined || Number(confirmValueCount) !== valueCount) {
+      await client.query("ROLLBACK");
+      return {
+        status: 409,
+        error: `Löschung abgebrochen: Die Bestätigung stimmt nicht mit der Anzahl der Werte überein (${valueCount} Werte werden mit gelöscht). Bitte die Anzahl exakt bestätigen.`,
+        valueCount,
+        liveValueCount,
+      };
+    }
+
+    // Audit BEFORE the delete, inside the same transaction: if the audit row
+    // cannot be written, the delete does not happen.
+    await client.query(
+      `INSERT INTO ops_audit_log (domain, entity_id, action, actor, old_value, new_value, publication_status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        "kpi_definition",
+        id,
+        "delete",
+        actor,
+        JSON.stringify({ definition, valueCount, liveValueCount }),
+        null,
+        null,
+      ]
+    );
+
+    await client.query(`DELETE FROM ops_kpi_definitions WHERE id = $1`, [id]);
+    await client.query("COMMIT");
+    return { status: 200, definition, valueCount, liveValueCount };
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch { /* ignore rollback failure */ }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 function normalizeDefinitionInput(input) {
   return {
     key: String(input.key || "").trim().slice(0, 64),

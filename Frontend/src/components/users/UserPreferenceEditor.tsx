@@ -10,6 +10,7 @@ import { Save } from "lucide-react";
 import { api } from "../../api/api";
 import { Button } from "../ui/button";
 import { SearchableSelect } from "../ui/SearchableSelect";
+import { FieldHelp } from "../ui/FieldHelp";
 
 const SHIFT_CODES = ["E1", "E2", "L1", "L2", "N", "COLO"];
 const WEEKDAYS: Array<{ value: number; de: string; en: string }> = [
@@ -128,7 +129,7 @@ export function UserPreferenceEditor({ userId, value, colleagueOptions, isGerman
 
       <div className="grid gap-4 md:grid-cols-2">
         <div>
-          <div className={label}>{isGerman ? "Wunschschichten" : "Preferred shifts"}</div>
+          <div className="flex items-center gap-1.5"><div className={label}>{isGerman ? "Wunschschichten" : "Preferred shifts"}</div><FieldHelp text={isGerman ? "Schichten, die diese Person am liebsten übernimmt. Ein Klick wählt eine Schicht aus, ein weiterer Klick hebt die Auswahl wieder auf." : "Shifts this person would prefer to work. Click once to select a shift, click again to remove it."} /></div>
           <div className="flex flex-wrap gap-1.5">
             {SHIFT_CODES.map((code) => (
               <button key={`p-${code}`} type="button" onClick={() => setDraft((current) => ({ ...current, preferred: toggle(current.preferred, code), unwanted: current.unwanted.filter((entry) => entry !== code) }))} className={`rounded-full px-3 py-1 text-xs font-medium transition ${chip(draft.preferred.includes(code), "success")}`}>{code}</button>
@@ -136,7 +137,7 @@ export function UserPreferenceEditor({ userId, value, colleagueOptions, isGerman
           </div>
         </div>
         <div>
-          <div className={label}>{isGerman ? "Unerwünschte Schichten" : "Unwanted shifts"}</div>
+          <div className="flex items-center gap-1.5"><div className={label}>{isGerman ? "Unerwünschte Schichten" : "Unwanted shifts"}</div><FieldHelp text={isGerman ? "Schichten, die diese Person möglichst nicht übernehmen möchte. Eine Schicht, die als Wunsch markiert ist, wird hier automatisch entfernt." : "Shifts this person would rather not work. A shift marked as preferred is automatically removed from this list."} /></div>
           <div className="flex flex-wrap gap-1.5">
             {SHIFT_CODES.map((code) => (
               <button key={`u-${code}`} type="button" onClick={() => setDraft((current) => ({ ...current, unwanted: toggle(current.unwanted, code), preferred: current.preferred.filter((entry) => entry !== code) }))} className={`rounded-full px-3 py-1 text-xs font-medium transition ${chip(draft.unwanted.includes(code), "danger")}`}>{code}</button>
@@ -144,7 +145,7 @@ export function UserPreferenceEditor({ userId, value, colleagueOptions, isGerman
           </div>
         </div>
         <div>
-          <div className={label}>{isGerman ? "Nicht verfügbare Wochentage" : "Unavailable weekdays"}</div>
+          <div className="flex items-center gap-1.5"><div className={label}>{isGerman ? "Nicht verfügbare Wochentage" : "Unavailable weekdays"}</div><FieldHelp text={isGerman ? "Wochentage, an denen die Person nicht eingeplant werden soll, zum Beispiel wegen fester Termine. Ein Klick schaltet den Tag um." : "Weekdays on which this person should not be scheduled, for example because of fixed appointments. Click a day to toggle it."} /></div>
           <div className="flex flex-wrap gap-1.5">
             {WEEKDAYS.map((day) => (
               <button key={`d-${day.value}`} type="button" onClick={() => setDraft((current) => ({ ...current, blocked: toggle(current.blocked, day.value) }))} className={`rounded-full px-3 py-1 text-xs font-medium transition ${chip(draft.blocked.includes(day.value), "danger")}`}>{isGerman ? day.de : day.en}</button>
@@ -153,25 +154,25 @@ export function UserPreferenceEditor({ userId, value, colleagueOptions, isGerman
         </div>
         <div className="grid grid-cols-3 gap-3">
           <label className="text-xs text-muted-foreground">
-            <span className={label}>{isGerman ? "Nachtmodell" : "Night model"}</span>
+            <span className={`${label} inline-flex items-center gap-1.5`}>{isGerman ? "Nachtmodell" : "Night model"}<FieldHelp text={isGerman ? "Legt fest, wie die Nachtschichten verteilt werden: sieben Nächte am Stück oder kurze Nachtblöcke." : "Defines how night shifts are arranged: seven nights in a row or short night blocks."} /></span>
             <select value={draft.nightModel} onChange={(event) => setDraft((current) => ({ ...current, nightModel: event.target.value === "SHORT" ? "SHORT" : "SEVEN_DAY" }))} className="mt-1 w-full rounded-lg border border-border/40 bg-background/70 px-2 py-1.5 text-xs text-foreground">
               <option value="SEVEN_DAY">{isGerman ? "7 Nächte" : "7 nights"}</option>
               <option value="SHORT">{isGerman ? "Kurz" : "Short"}</option>
             </select>
           </label>
           <label className="text-xs text-muted-foreground">
-            <span className={label}>{isGerman ? "Max. Nächte" : "Max nights"}</span>
+            <span className={`${label} inline-flex items-center gap-1.5`}>{isGerman ? "Max. Nächte" : "Max nights"}<FieldHelp text={isGerman ? "Höchstens so viele Nachtschichten pro Monat. Leer lassen, wenn es keine Obergrenze gibt." : "Maximum number of night shifts per month. Leave empty if there is no limit."} /></span>
             <input type="number" min="0" max="21" value={draft.maxNights} placeholder="–" onChange={(event) => setDraft((current) => ({ ...current, maxNights: event.target.value }))} className="mt-1 w-full rounded-lg border border-border/40 bg-background/70 px-2 py-1.5 text-xs text-foreground" />
           </label>
           <label className="text-xs text-muted-foreground">
-            <span className={label}>{isGerman ? "Max. Wochenenden" : "Max weekends"}</span>
+            <span className={`${label} inline-flex items-center gap-1.5`}>{isGerman ? "Max. Wochenenden" : "Max weekends"}<FieldHelp text={isGerman ? "Höchstens so viele Wochenenden pro Monat, an denen die Person arbeitet. Leer lassen, wenn es keine Obergrenze gibt." : "Maximum number of weekends per month on which this person works. Leave empty if there is no limit."} /></span>
             <input type="number" min="0" max="3" value={draft.maxWeekends} placeholder="–" onChange={(event) => setDraft((current) => ({ ...current, maxWeekends: event.target.value }))} className="mt-1 w-full rounded-lg border border-border/40 bg-background/70 px-2 py-1.5 text-xs text-foreground" />
           </label>
         </div>
       </div>
 
       <div>
-        <div className={label}>{isGerman ? "Wunschkollegen (höchstens vier)" : "Preferred colleagues (at most four)"}</div>
+        <div className="flex items-center gap-1.5"><div className={label}>{isGerman ? "Wunschkollegen (höchstens vier)" : "Preferred colleagues (at most four)"}</div><FieldHelp text={isGerman ? "Bis zu vier Kolleginnen oder Kollegen, mit denen diese Person möglichst zusammen eingeplant werden möchte. Jedes Feld ist optional." : "Up to four colleagues this person would like to be scheduled with. Each field is optional."} /></div>
         <div className="grid gap-2 sm:grid-cols-2">
           {[0, 1, 2, 3].map((slot) => (
             <SearchableSelect
@@ -200,6 +201,7 @@ export function UserPreferenceEditor({ userId, value, colleagueOptions, isGerman
           <Save className="mr-1.5 h-3.5 w-3.5" />
           {saving ? (isGerman ? "Speichert…" : "Saving…") : (isGerman ? "Wünsche speichern" : "Save wishes")}
         </Button>
+        <FieldHelp text={isGerman ? "Speichert die Wünsche dieser Person. Danach erscheint eine Rückmeldung, ob es geklappt hat." : "Saves this person's wishes. A message afterwards shows whether it worked."} />
         {message ? <span className={`text-xs ${message.type === "ok" ? "text-emerald-400" : "text-red-400"}`}>{message.text}</span> : null}
       </div>
     </div>

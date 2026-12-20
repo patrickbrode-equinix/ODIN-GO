@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, Users } from "lucide-react";
 import { api } from "../../api/api";
+import { FieldHelp } from "../ui/FieldHelp";
 
 interface Combination {
   employees: string[];
@@ -63,25 +64,30 @@ export function ShiftCombinations({ year, employees, de }: { year: number; emplo
             </button>
           ))}
         </div>
+        <FieldHelp text={de ? "Wie viele Personen gleichzeitig betrachtet werden: zwei, drei oder vier Mitarbeitende, die zusammen im Dienst sind." : "How many people are looked at together: two, three or four employees who work together on duty."} />
         <select aria-label={de ? "Schichtart" : "Shift type"} value={shiftType} onChange={(event) => setShiftType(event.target.value)} className={selectClass}>
           <option value="all">{de ? "Alle Schichten" : "All shifts"}</option>
           <option value="early">{de ? "Nur Früh" : "Early only"}</option>
           <option value="late">{de ? "Nur Spät" : "Late only"}</option>
           <option value="night">{de ? "Nur Nacht" : "Night only"}</option>
         </select>
+        <FieldHelp text={de ? "Filtert nach Schichtart: Früh, Spät oder Nacht. „Alle Schichten“ zählt alle drei Arten." : "Filters by shift type: early, late or night. \"All shifts\" counts all three types."} />
         <select aria-label={de ? "Tage" : "Days"} value={days} onChange={(event) => setDays(event.target.value)} className={selectClass}>
           <option value="all">{de ? "Alle Tage" : "All days"}</option>
           <option value="weekend">{de ? "Nur Wochenende" : "Weekends only"}</option>
           <option value="weekdays">{de ? "Nur Werktage" : "Weekdays only"}</option>
         </select>
+        <FieldHelp text={de ? "Beschränkt die Auswertung auf Wochenenden oder Werktage. „Alle Tage“ berücksichtigt den ganzen Kalender." : "Limits the analysis to weekends or weekdays. \"All days\" uses the whole calendar."} />
         <select aria-label={de ? "Monat" : "Month"} value={month} onChange={(event) => setMonth(Number(event.target.value))} className={selectClass}>
           <option value={0}>{de ? "Ganzes Jahr" : "Whole year"}</option>
           {MONTHS_DE.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
         </select>
+        <FieldHelp text={de ? "Zeigt nur einen bestimmten Monat. „Ganzes Jahr“ wertet das gesamte gewählte Jahr aus." : "Shows only one particular month. \"Whole year\" analyses the entire selected year."} />
         <select aria-label={de ? "Mitarbeiter" : "Employee"} value={employee} onChange={(event) => setEmployee(event.target.value)} className={`${selectClass} max-w-56`}>
           <option value="">{de ? "Alle Mitarbeiter" : "All employees"}</option>
           {employees.map((name) => <option key={name} value={name}>{name}</option>)}
         </select>
+        <FieldHelp text={de ? "Zeigt nur Kombinationen, an denen diese Person beteiligt ist. „Alle Mitarbeiter“ zeigt alle." : "Shows only combinations that include this person. \"All employees\" shows everyone."} />
         {loading ? <span className="text-xs text-slate-400">{de ? "Lade …" : "Loading …"}</span> : null}
       </div>
 

@@ -3,6 +3,7 @@ import { FileSpreadsheet } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { loadExcelInclude, saveExcelInclude, type ExcelExportInclude } from '../../api/planningPeriods';
 import { Button } from '../ui/button';
+import { FieldHelp } from '../ui/FieldHelp';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 
 interface Props {
@@ -24,19 +25,22 @@ export function ExcelExportDialog({ open, subject, busy = false, onConfirm, onCa
     if (open) setInclude(loadExcelInclude());
   }, [open]);
 
-  const options: Array<{ key: keyof ExcelExportInclude; title: string; hint: string }> = [
+  const options: Array<{ key: keyof ExcelExportInclude; title: string; hint: string; help: string }> = [
     {
       key: 'hours',
+      help: de ? 'Hakt du dies an, sind Soll- und Ist-Stunden in der Excel enthalten. Abgewählt fehlen diese Spalten.' : 'If ticked, target and actual hours are included in the Excel. If not ticked, these columns are left out.',
       title: de ? 'Soll- und Ist-Stunden' : 'Target and actual hours',
       hint: de ? 'Soll, Ist, Differenz und „Soll erreicht“ je Mitarbeiter und Monat; Stundenspalte im Monatsblatt.' : 'Target, actual, difference and share reached per employee and month; hours column on the month sheet.',
     },
     {
       key: 'wishes',
+      help: de ? 'Hakt du dies an, werden die Wünsche und ihre Erfüllung in der Excel ausgewertet.' : 'If ticked, the wishes and how many were fulfilled are evaluated in the Excel.',
       title: de ? 'Wünsche (Erfüllung und Details)' : 'Wishes (fulfilment and details)',
       hint: de ? 'Wunscherfüllung in % und ein Blatt „Wunschdetails“ mit jedem einzelnen Wunsch, inklusive Urlaubswünschen.' : 'Fulfilment in % and a sheet with every single wish, including vacation wishes.',
     },
     {
       key: 'wishStatus',
+      help: de ? 'Hakt du dies an, zeigt die Excel, wer Wünsche abgegeben hat. Wer keine abgegeben hat, wird gelb markiert.' : 'If ticked, the Excel shows who submitted wishes. People without wishes are marked in yellow.',
       title: de ? 'Wünsche abgegeben (ja/nein)' : 'Wishes submitted (yes/no)',
       hint: de ? 'Zeigt, wer Wünsche abgegeben hat. Personen ohne Wünsche werden in allen Blättern gelb hervorgehoben.' : 'Shows who submitted wishes. Employees without wishes are highlighted in yellow on every sheet.',
     },
@@ -62,7 +66,7 @@ export function ExcelExportDialog({ open, subject, busy = false, onConfirm, onCa
                 onChange={(event) => setInclude((current) => ({ ...current, [option.key]: event.target.checked }))}
               />
               <span>
-                <span className="block font-semibold text-foreground">{option.title}</span>
+                <span className="block font-semibold text-foreground">{option.title}<FieldHelp text={option.help} /></span>
                 <span className="mt-0.5 block text-xs text-muted-foreground">{option.hint}</span>
               </span>
             </label>
@@ -73,6 +77,7 @@ export function ExcelExportDialog({ open, subject, busy = false, onConfirm, onCa
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>{de ? 'Abbrechen' : 'Cancel'}</Button>
+          <FieldHelp text={de ? 'Schließt das Fenster, ohne eine Excel-Datei zu erstellen.' : 'Closes the window without creating an Excel file.'} />
           <Button
             type="button"
             disabled={busy || nothingChosen}
@@ -80,6 +85,7 @@ export function ExcelExportDialog({ open, subject, busy = false, onConfirm, onCa
           >
             {busy ? (de ? 'Excel wird erstellt …' : 'Creating Excel …') : (de ? 'Excel erstellen' : 'Create Excel')}
           </Button>
+          <FieldHelp text={de ? 'Erstellt die Excel-Datei mit den angehakten Inhalten und lädt sie herunter. Ohne Auswahl ist der Knopf gesperrt.' : 'Creates the Excel file with the ticked contents and downloads it. The button is disabled without a selection.'} />
         </DialogFooter>
       </DialogContent>
     </Dialog>

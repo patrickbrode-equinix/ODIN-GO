@@ -6,6 +6,7 @@ import { api } from "../../api/api";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { PlanNotificationSettings } from "../settings/PlanNotificationSettings";
+import { FieldHelp } from "../ui/FieldHelp";
 
 interface Props { open: boolean; onClose: () => void; isGerman: boolean }
 
@@ -61,7 +62,9 @@ export function SickVisibilityDialog({ open, onClose, isGerman }: Props) {
         {message ? <p role="alert" className="text-sm text-red-300">{message}</p> : null}
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>{isGerman ? "Abbrechen" : "Cancel"}</Button>
+          <FieldHelp text={isGerman ? "Schließt das Fenster, ohne die Einstellungen zu ändern." : "Closes the window without changing the settings."} />
           <Button onClick={() => void save()} disabled={saving}>{saving ? (isGerman ? "Speichert …" : "Saving …") : (isGerman ? "Speichern" : "Save")}</Button>
+          <FieldHelp text={isGerman ? "Speichert, wer Krankmeldungen sehen darf und wer die Planmitteilungen erhält." : "Saves who may see sick leave and who receives the plan notifications."} />
         </DialogFooter>
       </DialogContent>
     </Dialog>

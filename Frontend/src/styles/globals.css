@@ -2521,3 +2521,139 @@ body::before,
     radial-gradient(34% 34% at 14% 88%, rgba(20, 184, 166, 0.34), transparent 72%),
     radial-gradient(30% 30% at 50% 50%, rgba(79, 70, 229, 0.20), transparent 72%);
 }
+
+/* ================================================================ */
+/* DESIGN SYSTEM v4 – shared tokens (visual only, final layer)      */
+/* One token set for web, Jarvis extension and TV. Same names in    */
+/* light and dark. Later rules win, so this block refines the       */
+/* earlier theme layers without touching their markup.              */
+/* ================================================================ */
+:root {
+  /* Typography: system UI stack, tabular figures for every number */
+  --ds-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, sans-serif;
+  --ds-font-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, sans-serif;
+  --ds-font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --ds-num: tabular-nums lining-nums;
+
+  /* Radii: 8 / 10 / 14 / 16 / 20 px */
+  --ds-radius-sm: 8px;
+  --ds-radius-md: 10px;
+  --ds-radius-lg: 14px;
+  --ds-radius-xl: 16px;
+  --ds-radius-2xl: 20px;
+
+  /* Control heights and motion */
+  --ds-control-h: 36px;
+  --ds-control-h-sm: 32px;
+  --ds-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ds-dur-fast: 150ms;
+  --ds-dur: 220ms;
+}
+
+.dark {
+  --ds-bg: #0a0f18;
+  --ds-surface: #111a27;
+  --ds-surface-2: #172233;
+  --ds-glass: rgba(20, 30, 46, 0.72);
+  --ds-border: rgba(148, 170, 200, 0.14);
+  --ds-border-strong: rgba(148, 170, 200, 0.28);
+  --ds-text: #e8eef7;
+  --ds-text-2: #a7b4c7;
+  --ds-text-3: #6f7d92;
+  --ds-accent: #6aa5ff;
+  --ds-accent-strong: #3b82f6;
+  --ds-accent-soft: rgba(106, 165, 255, 0.14);
+  --ds-ring: 0 0 0 2px #0a0f18, 0 0 0 4px rgba(106, 165, 255, 0.65);
+  --ds-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(148, 170, 200, 0.06);
+  --ds-shadow-2: 0 12px 28px -14px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(148, 170, 200, 0.08);
+  --ds-shadow-3: 0 30px 70px -24px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(148, 170, 200, 0.10);
+}
+
+.light {
+  --ds-bg: #f3f6fb;
+  --ds-surface: #ffffff;
+  --ds-surface-2: #f6f8fc;
+  --ds-glass: rgba(255, 255, 255, 0.72);
+  --ds-border: rgba(20, 40, 80, 0.09);
+  --ds-border-strong: rgba(20, 40, 80, 0.18);
+  --ds-text: #0f1a2b;
+  --ds-text-2: #465569;
+  --ds-text-3: #7a8799;
+  --ds-accent: #2563eb;
+  --ds-accent-strong: #1d4ed8;
+  --ds-accent-soft: rgba(37, 99, 235, 0.10);
+  --ds-ring: 0 0 0 2px #f3f6fb, 0 0 0 4px rgba(37, 99, 235, 0.55);
+  --ds-shadow-1: 0 1px 2px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(20, 40, 80, 0.05);
+  --ds-shadow-2: 0 10px 24px -14px rgba(30, 50, 100, 0.22), 0 0 0 1px rgba(20, 40, 80, 0.06);
+  --ds-shadow-3: 0 28px 60px -24px rgba(30, 50, 100, 0.30), 0 0 0 1px rgba(20, 40, 80, 0.07);
+}
+
+/* Tailwind utilities for the tokens above */
+@theme inline {
+  --font-sans: var(--ds-font-sans);
+  --radius-2xl: var(--ds-radius-2xl);
+  --color-border-strong: var(--ds-border-strong);
+  --shadow-ds-1: var(--ds-shadow-1);
+  --shadow-ds-2: var(--ds-shadow-2);
+  --shadow-ds-3: var(--ds-shadow-3);
+}
+
+@layer base {
+  /* One focus style for every interactive element: clear, not glowing */
+  :where(button, a, [role="button"], [role="tab"], input, select, textarea):focus-visible {
+    outline: none;
+    box-shadow: var(--ds-ring);
+    border-radius: var(--ds-radius-sm);
+  }
+
+  /* Numbers: tabular and aligned everywhere they are shown */
+  .ds-num,
+  [data-ds-num] {
+    font-variant-numeric: var(--ds-num);
+  }
+
+  /* Empty states and quiet secondary text */
+  .ds-muted { color: var(--ds-text-2); }
+}
+
+/* Ambient background: two soft light sources, no images */
+.dark body::before {
+  background:
+    radial-gradient(60% 40% at 8% -6%, rgba(59, 130, 246, 0.10), transparent 70%),
+    radial-gradient(50% 40% at 96% 0%, rgba(99, 102, 241, 0.08), transparent 70%);
+}
+.light body::before {
+  background:
+    radial-gradient(60% 40% at 8% -6%, rgba(37, 99, 235, 0.06), transparent 70%),
+    radial-gradient(50% 40% at 96% 0%, rgba(99, 102, 241, 0.05), transparent 70%);
+}
+
+/* Smooth, modern surfaces for the shared building blocks */
+.ent-card {
+  transition: border-color var(--ds-dur) var(--ds-ease), box-shadow var(--ds-dur) var(--ds-ease);
+}
+.ent-card:hover {
+  border-color: var(--ds-border-strong) !important;
+}
+
+/* Liquid panels, KPI tiles and header chips: one radius scale */
+#root .liquid-panel,
+#root .liquid-hero,
+#root .liquid-kpi { border-radius: var(--ds-radius-xl) !important; }
+#root .odin-chip { border-radius: var(--ds-radius-lg) !important; }
+#root .liquid-tab { transition-duration: var(--ds-dur-fast) !important; }
+
+/* Workspace navigation: active group reads as a raised, filled pill */
+.odin-go-workspace-shell nav[aria-label="ODIN GO Anwendungen"] button[aria-current="page"] {
+  box-shadow: 0 6px 16px -8px rgba(37, 99, 235, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.odin-go-workspace-shell nav[aria-label="ODIN GO Anwendungen"] button {
+  transition: background-color var(--ds-dur-fast) var(--ds-ease), color var(--ds-dur-fast) var(--ds-ease), border-color var(--ds-dur-fast) var(--ds-ease), transform var(--ds-dur-fast) var(--ds-ease);
+}
+.odin-go-workspace-shell nav[aria-label="ODIN GO Anwendungen"] button:active {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ent-card, .odin-go-workspace-shell nav button { transition: none !important; }
+}

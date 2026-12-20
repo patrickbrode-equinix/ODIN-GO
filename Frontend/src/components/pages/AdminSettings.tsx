@@ -15,6 +15,7 @@ import { ShiftPlanningSettingsPanel } from "./ShiftAdminSettings";
 import WellbeingStatistics from "./WellbeingStatistics";
 import StaffingLimitsTab from "./StaffingLimitsTab";
 import AccessDenied from "./AccessDenied";
+import { FieldHelp } from "../ui/FieldHelp";
 import {
   Loader2, History, CalendarClock, KeyRound, HeartPulse, Users,
 } from "lucide-react";
@@ -200,11 +201,11 @@ function AdminPasswordTab() {
         </div>
       </div>
       <form onSubmit={submit} className="max-w-xl space-y-4">
-        <label className="block text-sm text-muted-foreground">{isGerman ? "Altes Passwort" : "Current password"}<input type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" /></label>
-        <label className="block text-sm text-muted-foreground">{isGerman ? "Neues Passwort" : "New password"}<input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" /></label>
-        <label className="block text-sm text-muted-foreground">{isGerman ? "Neues Passwort wiederholen" : "Repeat new password"}<input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" /></label>
+        <label className="block text-sm text-muted-foreground">{isGerman ? "Altes Passwort" : "Current password"}<FieldHelp text={isGerman ? "Gib dein aktuelles Admin-Passwort ein. Nur wenn es stimmt, kann das neue Passwort gesetzt werden." : "Enter your current admin password. The new password can only be set if this one is correct."} /><input type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" /></label>
+        <label className="block text-sm text-muted-foreground">{isGerman ? "Neues Passwort" : "New password"}<FieldHelp text={isGerman ? "Das neue Admin-Passwort. Wähle ein sicheres Passwort, das du sonst nirgends verwendest." : "The new admin password. Choose a strong password that you do not use anywhere else."} /><input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" /></label>
+        <label className="block text-sm text-muted-foreground">{isGerman ? "Neues Passwort wiederholen" : "Repeat new password"}<FieldHelp text={isGerman ? "Gib das neue Passwort noch einmal ein. Beide Eingaben müssen gleich sein, sonst wird nichts gespeichert." : "Type the new password again. Both entries must match, otherwise nothing is saved."} /><input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" /></label>
         {message && <div className={`rounded-lg border px-3 py-2 text-sm ${message.ok ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : "border-red-500/40 bg-red-500/10 text-red-300"}`}>{message.text}</div>}
-        <button type="submit" disabled={busy} className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-60">{busy ? (isGerman ? "Wird gespeichert..." : "Saving...") : (isGerman ? "Passwort speichern" : "Save password")}</button>
+        <button type="submit" disabled={busy} className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-60">{busy ? (isGerman ? "Wird gespeichert..." : "Saving...") : (isGerman ? "Passwort speichern" : "Save password")}</button><FieldHelp label={isGerman ? "Hilfe zu Passwort speichern" : "Help for save password"} text={isGerman ? "Speichert das neue Admin-Passwort. Danach gilt es sofort beim nächsten Admin-Login." : "Saves the new admin password. It applies right away at the next admin login."} />
       </form>
     </EnterpriseCard>
   );

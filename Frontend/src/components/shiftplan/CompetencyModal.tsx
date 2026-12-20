@@ -6,11 +6,12 @@
 
 import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { X, Star, Plus, Trash2, ChevronDown, GraduationCap, Loader2 } from "lucide-react";
+import { X, Star, Plus, Trash2, GraduationCap, Loader2 } from "lucide-react";
 import { api } from "../../api/api";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { useLanguage } from "../../context/LanguageContext";
+import { FieldHelp } from "../ui/FieldHelp";
 
 /* ---- Types ---- */
 interface Competency {
@@ -60,7 +61,8 @@ interface Props {
 }
 
 export function CompetencyModal({ employeeName, isOpen, onClose }: Props) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const isGerman = language === "de";
   const [competencies, setCompetencies] = useState<Competency[]>([]);
   const [loading, setLoading] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
@@ -188,6 +190,7 @@ export function CompetencyModal({ employeeName, isOpen, onClose }: Props) {
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
+                  <FieldHelp text={isGerman ? "Entfernt diese Fähigkeit bei der Person. Das lässt sich nicht rückgängig machen." : "Removes this skill from the person. This cannot be undone."} />
                 </div>
               ))}
 
@@ -202,8 +205,10 @@ export function CompetencyModal({ employeeName, isOpen, onClose }: Props) {
                     className="h-8 text-xs rounded-lg"
                     autoFocus
                   />
+                  <FieldHelp text={isGerman ? "Die Fähigkeit oder Qualifikation, z. B. „Kasse“ oder „Staplerschein“. Sie hilft bei der Planung, die passende Person einzuteilen. Ohne Bezeichnung kann nicht gespeichert werden." : "The skill or qualification, e.g. „cash desk“ or „forklift licence“. It helps planning assign the right person. A name is required to save."} />
                   <div className="flex items-center gap-3">
                     <span className="text-xs text-muted-foreground">{t("competency.level")}:</span>
+                    <FieldHelp text={isGerman ? "Wie gut die Person diese Fähigkeit beherrscht: 1 Stern für Grundkenntnisse, 2 Sterne für fortgeschritten, 3 Sterne für Experte." : "How well the person masters this skill: 1 star for basic knowledge, 2 stars for advanced, 3 stars for expert."} />
                     <StarRating level={newLevel} onChange={setNewLevel} />
                     <span className="text-[11px] text-muted-foreground">{LEVEL_LABELS[newLevel]}</span>
                   </div>
@@ -213,6 +218,7 @@ export function CompetencyModal({ employeeName, isOpen, onClose }: Props) {
                     onChange={(e) => setNewNotes(e.target.value)}
                     className="h-8 text-xs rounded-lg"
                   />
+                  <FieldHelp text={isGerman ? "Optionaler Hinweis zur Fähigkeit, z. B. ein Zertifikat oder ein Einsatzgebiet. Das Feld darf leer bleiben." : "Optional note on the skill, e.g. a certificate or area of use. This field can stay empty."} />
                   <div className="flex justify-end gap-2">
                     <Button
                       variant="ghost" size="sm"
@@ -221,12 +227,14 @@ export function CompetencyModal({ employeeName, isOpen, onClose }: Props) {
                     >
                       {t("common.cancel")}
                     </Button>
+                    <FieldHelp text={isGerman ? "Verwirft die neue Fähigkeit und schließt das Formular." : "Discards the new skill and closes the form."} />
                     <Button
                       size="sm" onClick={handleAdd} disabled={saving || !newCapability.trim()}
                       className="h-7 px-3 text-xs bg-indigo-600/80 hover:bg-indigo-600 text-white"
                     >
                       {saving ? <Loader2 className="w-3 h-3 animate-spin" /> : t("competency.add")}
                     </Button>
+                    <FieldHelp text={isGerman ? "Speichert die neue Fähigkeit für diese Person. Dafür muss eine Bezeichnung eingetragen sein." : "Saves the new skill for this person. A name must be entered first."} />
                   </div>
                 </div>
               )}
@@ -242,6 +250,7 @@ export function CompetencyModal({ employeeName, isOpen, onClose }: Props) {
                   <Plus className="w-3.5 h-3.5 mr-1.5" />
                   {t("competency.addCompetency")}
                 </Button>
+                <FieldHelp text={isGerman ? "Öffnet das Formular, um eine neue Fähigkeit für diese Person anzulegen." : "Opens the form to add a new skill for this person."} />
               </div>
             )}
           </div>

@@ -10,6 +10,7 @@ import {
 import { api } from "../api/api";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage, type LanguageCode } from "../context/LanguageContext";
+import { FieldHelp } from "./ui/FieldHelp";
 
 /* ─────────────── i18n ─────────────── */
 
@@ -210,7 +211,7 @@ function CreatePollForm({ onCreated, onCancel }: { onCreated: () => void; onCanc
 
       {/* Title */}
       <div>
-        <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{c.pollTitle}</label>
+        <label className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{c.pollTitle}<FieldHelp text={language === "de" ? "Die Kurzfassung der Frage, die alle zuerst sehen. Pflichtfeld, maximal 500 Zeichen." : "The short version of the question everyone sees first. Required, up to 500 characters."} /></label>
         <input
           className="mt-1 w-full rounded-lg border border-border bg-background/85 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-sky-500/50 focus:outline-none focus:ring-1 focus:ring-sky-500/30"
           placeholder={c.pollTitlePlaceholder}
@@ -222,7 +223,7 @@ function CreatePollForm({ onCreated, onCancel }: { onCreated: () => void; onCanc
 
       {/* Description */}
       <div>
-        <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{c.description}</label>
+        <label className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{c.description}<FieldHelp text={language === "de" ? "Optionaler Hintergrund: Warum wird gefragt und worauf kommt es an? Hilft den Teilnehmenden bei der Entscheidung." : "Optional background: why the question is asked and what matters. Helps participants decide."} /></label>
         <textarea
           className="mt-1 min-h-[80px] w-full resize-y rounded-lg border border-border bg-background/85 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-sky-500/50 focus:outline-none focus:ring-1 focus:ring-sky-500/30"
           placeholder={c.descriptionPlaceholder}
@@ -233,7 +234,7 @@ function CreatePollForm({ onCreated, onCancel }: { onCreated: () => void; onCanc
 
       {/* Options */}
       <div>
-        <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{c.options}</label>
+        <label className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{c.options}<FieldHelp text={language === "de" ? "Die Antworten, zwischen denen abgestimmt werden kann. Mindestens zwei Optionen, höchstens zehn." : "The answers people can vote for. At least two options, at most ten."} /></label>
         <div className="mt-1 space-y-2">
           {options.map((opt, i) => (
             <div key={i} className="flex gap-2">
@@ -248,6 +249,7 @@ function CreatePollForm({ onCreated, onCancel }: { onCreated: () => void; onCanc
                 }}
                 maxLength={200}
               />
+              <FieldHelp text={language === "de" ? "Eine Antwortmöglichkeit. Leere Optionen werden beim Anlegen ignoriert." : "One answer option. Empty options are ignored when the poll is created."} />
               {options.length > 2 && (
                 <button
                   onClick={() => setOptions(options.filter((_, j) => j !== i))}
@@ -260,19 +262,23 @@ function CreatePollForm({ onCreated, onCancel }: { onCreated: () => void; onCanc
           ))}
         </div>
         {options.length < 10 && (
-          <button
-            onClick={() => setOptions([...options, ""])}
-            className="mt-2 text-xs text-sky-400 hover:text-sky-300 font-medium"
-          >
-            + {c.addOption}
-          </button>
+          <div className="mt-2 flex items-center gap-1.5">
+            <button
+              onClick={() => setOptions([...options, ""])}
+              className="text-xs text-sky-400 hover:text-sky-300 font-medium"
+            >
+              + {c.addOption}
+            </button>
+            <FieldHelp text={language === "de" ? "Fügt eine weitere leere Antwortzeile hinzu. Bis zu zehn Optionen sind möglich." : "Adds another empty answer line. Up to ten options are possible."} />
+          </div>
         )}
       </div>
 
       {/* End date */}
       <div>
-        <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <label className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           {c.endsAt} <span className="normal-case text-slate-600 dark:text-slate-400">({c.optional})</span>
+          <FieldHelp text={language === "de" ? "Ab diesem Zeitpunkt wird nicht mehr abgestimmt. Ohne Angabe bleibt die Abstimmung offen, bis sie geschlossen wird." : "After this point no more votes are accepted. If left empty, the vote stays open until it is closed."} />
         </label>
         <input
           type="datetime-local"
@@ -291,6 +297,7 @@ function CreatePollForm({ onCreated, onCancel }: { onCreated: () => void; onCanc
         >
           {c.cancel}
         </button>
+        <FieldHelp text={language === "de" ? "Schließt das Formular, ohne eine Umfrage anzulegen. Eingegebene Inhalte gehen verloren." : "Closes the form without creating a poll. Anything typed in is lost."} />
         <button
           onClick={handleCreate}
           disabled={saving}
@@ -299,6 +306,7 @@ function CreatePollForm({ onCreated, onCancel }: { onCreated: () => void; onCanc
           {saving ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
           {saving ? c.creating : c.create}
         </button>
+        <FieldHelp text={language === "de" ? "Legt die Umfrage mit Titel, Beschreibung und Optionen an. Fehlt der Titel oder sind weniger als zwei Optionen ausgefüllt, erscheint ein Hinweis." : "Creates the poll with title, description and options. If the title is missing or fewer than two options are filled in, a message appears."} />
       </div>
     </div>
   );
@@ -436,6 +444,9 @@ function PollCard({ poll, onUpdate }: { poll: Poll; onUpdate: () => void }) {
           {/* Options / Voting */}
           {detail ? (
             <div className="space-y-1.5">
+              <div className="flex justify-end">
+                <FieldHelp text={language === "de" ? "Ein Klick auf eine Option gibt deine Stimme ab. Die Stimme lässt sich später ändern, solange die Abstimmung läuft." : "One click on an option casts your vote. You can change your vote later as long as the vote is open."} />
+              </div>
               {options.map((opt, i) => {
                 const voteData = detail.votes.find(v => v.option_index === i);
                 const count = voteData?.count || 0;
@@ -514,14 +525,17 @@ function PollCard({ poll, onUpdate }: { poll: Poll; onUpdate: () => void }) {
                     className="w-full resize-y rounded-lg border border-border/70 bg-background/60 px-3 py-2 text-sm text-foreground outline-none transition focus:border-sky-500/40"
                   />
                   {commentError ? <p className="text-xs text-red-400">{commentError}</p> : null}
-                  <button
-                    type="button"
-                    disabled={commenting || !comment.trim()}
-                    onClick={addComment}
-                    className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/15 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {commenting ? c.addingComment : c.addComment}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={commenting || !comment.trim()}
+                      onClick={addComment}
+                      className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/15 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {commenting ? c.addingComment : c.addComment}
+                    </button>
+                    <FieldHelp text={language === "de" ? "Veröffentlicht deinen Kommentar unter der Umfrage. Der Knopf ist erst aktiv, wenn Text eingegeben wurde." : "Publishes your comment under the poll. The button is only active once text has been entered."} />
+                  </div>
                 </div>
               ) : (
                 <p className="text-xs text-amber-400/80">{c.voteToComment}</p>
@@ -538,19 +552,24 @@ function PollCard({ poll, onUpdate }: { poll: Poll; onUpdate: () => void }) {
               >
                 {poll.closed ? c.reopenPoll : c.closePoll}
               </button>
+              <FieldHelp text={language === "de" ? "Schließt die Abstimmung oder öffnet sie wieder. Bei geschlossener Abstimmung können keine Stimmen mehr abgegeben werden." : "Closes or reopens the vote. While the vote is closed, no more votes can be cast."} />
               <button
                 onClick={toggleArchived}
                 className="rounded border border-border/60 px-2 py-1 text-[11px] text-muted-foreground transition hover:border-border hover:text-foreground"
               >
                 {poll.archived ? c.unarchivePoll : c.archivePoll}
               </button>
+              <FieldHelp text={language === "de" ? "Verschiebt die Umfrage ins Archiv oder holt sie zurück. Archivierte Umfragen bleiben erhalten und stehen im Reiter Archivierte Umfragen." : "Moves the poll to the archive or takes it back out. Archived polls are kept and listed under the archived tab."} />
               {!confirmDelete ? (
-                <button
-                  onClick={() => setConfirmDelete(true)}
-                  className="text-[11px] text-red-400/70 hover:text-red-400 transition px-2 py-1 rounded border border-red-500/10 hover:border-red-500/30 flex items-center gap-1"
-                >
-                  <Trash2 className="h-3 w-3" /> {c.deletePoll}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => setConfirmDelete(true)}
+                    className="text-[11px] text-red-400/70 hover:text-red-400 transition px-2 py-1 rounded border border-red-500/10 hover:border-red-500/30 flex items-center gap-1"
+                  >
+                    <Trash2 className="h-3 w-3" /> {c.deletePoll}
+                  </button>
+                  <FieldHelp text={language === "de" ? "Löscht die Umfrage samt aller Stimmen und Kommentare endgültig. Vorher wird noch einmal nachgefragt." : "Permanently deletes the poll with all votes and comments. You will be asked once more before it is deleted."} />
+                </div>
               ) : (
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] text-red-400">{c.deleteConfirm}</span>
@@ -560,12 +579,14 @@ function PollCard({ poll, onUpdate }: { poll: Poll; onUpdate: () => void }) {
                   >
                     {c.deletePoll}
                   </button>
+                  <FieldHelp text={language === "de" ? "Bestätigt das endgültige Löschen der Umfrage samt Stimmen und Kommentaren. Das kann nicht rückgängig gemacht werden." : "Confirms the permanent deletion of the poll with its votes and comments. This cannot be undone."} />
                   <button
                     onClick={() => setConfirmDelete(false)}
                     className="text-[10px] text-muted-foreground hover:text-foreground"
                   >
                     {c.cancel}
                   </button>
+                  <FieldHelp text={language === "de" ? "Bricht das Löschen ab. Die Umfrage bleibt unverändert." : "Cancels the deletion. The poll stays unchanged."} />
                 </div>
               )}
             </div>
@@ -616,6 +637,9 @@ export function PollsPanel() {
             <Plus className="h-3 w-3" />
             {c.newPoll}
           </button>
+        )}
+        {!showCreate && (
+          <FieldHelp text={language === "de" ? "Öffnet das Formular, um eine neue Umfrage mit Titel und Antwortmöglichkeiten anzulegen." : "Opens the form to create a new poll with a title and answer options."} />
         )}
       </div>
 

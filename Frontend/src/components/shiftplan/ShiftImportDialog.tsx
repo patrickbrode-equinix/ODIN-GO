@@ -1,12 +1,13 @@
 
 import { useRef, useState } from "react";
-import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, X, Loader2, Database, UserMinus, UserPlus } from "lucide-react";
+import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, X, Loader2, Database } from "lucide-react";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { useLanguage } from "../../context/LanguageContext";
 import { normalizePlansByMonth } from "./shiftplan.months";
 import { api } from "../../api/api";
+import { FieldHelp } from "../ui/FieldHelp";
 
 interface MonthSummary {
   label: string;
@@ -360,6 +361,7 @@ export function ShiftImportDialog({ onImportSuccess }: Props) {
           {copy.trigger}
         </Button>
       </DialogTrigger>
+      <FieldHelp text={isGerman ? "Öffnet das Fenster, um eine Dienstplan-Excel hochzuladen und die Schichten daraus zu übernehmen." : "Opens the window to upload a shift plan Excel file and take over the shifts from it."} />
 
       <DialogContent className="theme-modal-surface max-w-lg rounded-2xl border border-blue-500/15 shadow-[0_32px_80px_rgba(0,0,0,0.7)]">
         <DialogHeader>
@@ -403,6 +405,7 @@ export function ShiftImportDialog({ onImportSuccess }: Props) {
                 </div>
               )}
               <Button onClick={() => setOpen(false)} className="mt-2 bg-green-600/80 hover:bg-green-600 text-white">{copy.close}</Button>
+              <FieldHelp text={isGerman ? "Schließt das Fenster. Der Plan ist jetzt mit den importierten Schichten aktualisiert." : "Closes the window. The plan is now updated with the imported shifts."} />
             </div>
           ) : !parsedData ? (
             /* DROPZONE */
@@ -426,6 +429,7 @@ export function ShiftImportDialog({ onImportSuccess }: Props) {
                   <div className="text-center">
                     <p className="text-sm font-semibold text-foreground">{copy.dropFile}</p>
                     <p className="text-xs text-muted-foreground mt-1">{copy.clickSelect}</p>
+                    <FieldHelp text={isGerman ? "Ziehe eine Excel-Datei (.xls, .xlsx oder .xlsm) hierher oder klicke, um sie auszuwählen. Die Datei wird zuerst nur geprüft, noch nichts wird gespeichert." : "Drag an Excel file (.xls, .xlsx or .xlsm) here or click to choose it. The file is only checked first, nothing is saved yet."} />
                   </div>
                 </>
               )}
@@ -441,6 +445,7 @@ export function ShiftImportDialog({ onImportSuccess }: Props) {
                 <button onClick={reset} className="text-muted-foreground hover:text-foreground p-1 rounded">
                   <X className="w-4 h-4" />
                 </button>
+                <FieldHelp text={isGerman ? "Entfernt die gewählte Datei wieder, damit du eine andere auswählen kannst." : "Removes the chosen file again so you can choose another one."} />
               </div>
 
               <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3 space-y-1.5">
@@ -456,6 +461,7 @@ export function ShiftImportDialog({ onImportSuccess }: Props) {
                       <option key={year} value={year}>{year}</option>
                     ))}
                   </select>
+                  <FieldHelp text={isGerman ? "Das Jahr, zu dem die Schichten der Excel-Datei gehören. Wichtig, wenn ein Monat über den Jahreswechsel reicht." : "The year the shifts of the Excel file belong to. Important if a month runs across the turn of the year."} />
                 </label>
                 <p className="text-[11px] text-muted-foreground leading-relaxed">{copy.yearHint}</p>
               </div>
@@ -563,6 +569,7 @@ export function ShiftImportDialog({ onImportSuccess }: Props) {
                                 onCheckedChange={(checked) => updateImportedEmployee(item.name, { includeInImport: checked === true })}
                               />
                               <span>{copy.includeInSchedule}</span>
+                              <FieldHelp text={isGerman ? "Ist das Kästchen angehakt, wird diese Person mit ihren Schichten in den Plan übernommen. Ohne Haken wird sie nicht importiert." : "If the box is ticked, this person is taken over with their shifts into the plan. Without a tick she or he is not imported."} />
                             </label>
                             {!item.existsInTargetMonths && (
                               <label className={`flex items-center gap-2 rounded-lg border border-border bg-background/80 px-2.5 py-2 text-xs ${item.canCreateUser ? 'text-foreground' : 'text-muted-foreground/70'}`}>
@@ -572,6 +579,7 @@ export function ShiftImportDialog({ onImportSuccess }: Props) {
                                   onCheckedChange={(checked) => updateImportedEmployee(item.name, { createUser: checked === true })}
                                 />
                                 <span>{item.canCreateUser ? copy.createOdinUser : copy.odinUserExists}</span>
+                                <FieldHelp text={isGerman ? "Legt für diese Person ein ODIN-Benutzerkonto an, damit sie sich anmelden kann. Ist das Kästchen ausgegraut, existiert bereits ein Konto." : "Creates an ODIN user account for this person so they can sign in. If the box is greyed out, an account already exists."} />
                               </label>
                             )}
                           </div>
@@ -607,12 +615,14 @@ export function ShiftImportDialog({ onImportSuccess }: Props) {
         {!importResult && (
           <DialogFooter className="gap-2">
             <Button variant="ghost" onClick={() => setOpen(false)} className="text-muted-foreground hover:text-foreground">{copy.cancel}</Button>
+            <FieldHelp text={isGerman ? "Schließt das Fenster, ohne etwas zu übernehmen." : "Closes the window without taking anything over."} />
             {parsedData && (
               <Button onClick={handleConfirm} disabled={uploading}
                 className="bg-indigo-600/80 hover:bg-indigo-600 text-white font-bold">
                 {uploading ? <><Loader2 className="w-3.5 h-3.5 mr-2 animate-spin" />{copy.importing}</> : copy.overwriteNow}
               </Button>
             )}
+            {parsedData && <FieldHelp text={isGerman ? "Übernimmt die geprüften Schichten in den Plan und ersetzt dafür die bisherigen Einträge der betroffenen Monate. Das lässt sich nicht rückgängig machen." : "Takes the checked shifts into the plan and replaces the existing entries of the affected months. This cannot be undone."} />}
           </DialogFooter>
         )}
       </DialogContent>

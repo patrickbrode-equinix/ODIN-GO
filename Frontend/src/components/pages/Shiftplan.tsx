@@ -76,6 +76,7 @@ import { fetchConstraints, fetchViolations as fetchConstraintViolations, Employe
 import { ConstraintDialog } from "../shiftplan/ConstraintDialog";
 import { getShiftplanPreferences, updateShiftplanPreferences } from "../../api/userPreferences";
 import { fetchAttendance, upsertAttendance, type AttendanceRecord } from "../../api/attendance";
+import { FieldHelp } from "../ui/FieldHelp";
 
 type IssuePriorityMode = "staffing_first" | "balanced" | "fairness_first";
 
@@ -1782,6 +1783,7 @@ export default function Shiftplan() {
               >
                 {showHolidayOverlay ? t("shiftplan.holidaysOn") : t("shiftplan.holidays")}
               </Button>
+              <FieldHelp text={isGerman ? "Blendet die Feiertage im Plan ein oder aus. Ein Rechtsklick zeigt die Liste aller Feiertage des Monats." : "Shows or hides public holidays in the plan. A right-click shows the list of all holidays of the month."} />
             </div>
 
             <div className="theme-divider mx-1 h-5 w-px" />
@@ -1799,6 +1801,7 @@ export default function Shiftplan() {
             >
               {warningsVisible ? t("shiftplan.warningsOn") : t("shiftplan.warnings")}
             </Button>
+            <FieldHelp text={isGerman ? "Zeigt oder versteckt die Warnungen im Plan, zum Beispiel bei Unterbesetzung. Ein Rechtsklick öffnet die Übersicht aller Warnungen." : "Shows or hides warnings in the plan, for example for understaffing. A right-click opens the overview of all warnings."} />
 
             <Button
               variant={hiddenPanelVisible ? "default" : "secondary"}
@@ -1808,8 +1811,9 @@ export default function Shiftplan() {
             >
               {hiddenPanelVisible ? `${t("shiftplan.hiddenOn")}: ${hiddenEmployees.size}` : `${t("shiftplan.hidden")} (${hiddenEmployees.size})`}
             </Button>
+            <FieldHelp text={isGerman ? "Zeigt alle ausgeblendeten Mitarbeiter an, damit du sie wieder einblenden kannst." : "Shows all hidden employees so you can show them again."} />
 
-            {user.isAdmin && (
+            {user.isAdmin && (<>
               <Button
                 variant="secondary"
                 size="sm"
@@ -1819,7 +1823,8 @@ export default function Shiftplan() {
               >
                 {isGerman ? "Krank-Sicht" : "Sick access"}
               </Button>
-            )}
+              <FieldHelp text={isGerman ? "Legt fest, wer Krankmeldungen sehen darf und wer dazu Mitteilungen erhält." : "Sets who can see sick leave and who receives notifications about it."} />
+            </>)}
 
             {canEdit && (
               <>
@@ -1832,6 +1837,7 @@ export default function Shiftplan() {
                 >
                   {t("common.save")}
                 </Button>
+                <FieldHelp text={isGerman ? "Speichert alle Änderungen am Dienstplan dieses Monats. Der Button ist nur aktiv, wenn es ungespeicherte Änderungen gibt." : "Saves all changes to this month's shift plan. The button is only active when there are unsaved changes."} />
               </>
             )}
 
@@ -1972,6 +1978,7 @@ export default function Shiftplan() {
                     ? (isGerman ? "Nur manuelle Mitarbeiter aktiv" : "Manual-only filter active")
                     : (isGerman ? "Nur manuelle Mitarbeiter" : "Manual employees only")}
                 </Button>
+                <FieldHelp text={isGerman ? "Blendet alle anderen Mitarbeiter aus und zeigt nur die manuell angelegten. Ein erneuter Klick zeigt wieder alle." : "Hides all other employees and shows only the manually added ones. Click again to show everyone."} />
               </div>
             </div>
 
@@ -1990,6 +1997,7 @@ export default function Shiftplan() {
                   className="h-9 bg-background/75 text-sm"
                   disabled={manualEmployeesSaving}
                 />
+                <FieldHelp text={isGerman ? "Name eines Mitarbeiters, der nicht aus dem Excel-Import stammt. Mit Enter oder „Manuell anlegen“ wird er übernommen." : "Name of an employee who does not come from the Excel import. Press Enter or 'Add manual employee' to save them."} />
                 <Button
                   type="button"
                   className="h-9 shrink-0 bg-amber-500/85 font-bold text-slate-950 hover:bg-amber-400"
@@ -1999,6 +2007,7 @@ export default function Shiftplan() {
                   <Plus className="mr-2 h-4 w-4" />
                   {isGerman ? "Manuell anlegen" : "Add manual employee"}
                 </Button>
+                <FieldHelp text={isGerman ? "Legt den eingegebenen Namen als manuellen Mitarbeiter an. Der Button ist erst aktiv, wenn ein Name eingegeben wurde." : "Adds the entered name as a manual employee. The button is active once a name has been entered."} />
               </div>
             )}
           </div>
@@ -2016,7 +2025,7 @@ export default function Shiftplan() {
                     <span className="rounded-full border border-amber-400/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.22em] text-amber-200">
                       {isGerman ? "MANUELL" : "MANUAL"}
                     </span>
-                    {canEdit && (
+                    {canEdit && (<>
                       <Button
                         type="button"
                         variant="ghost"
@@ -2028,7 +2037,8 @@ export default function Shiftplan() {
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
-                    )}
+                      <FieldHelp text={isGerman ? "Entfernt diesen manuellen Mitarbeiter aus dem Dienstplan." : "Removes this manual employee from the shift plan."} />
+                    </>)}
                   </div>
                 );
               })
@@ -2099,9 +2109,11 @@ export default function Shiftplan() {
                   <span key={name} className="px-2 py-0.5 bg-background rounded border text-xs flex items-center gap-1">
                     {name}
                     <button className="hover:text-red-400" onClick={() => unhideEmployee(name)}>×</button>
+                    <FieldHelp text={isGerman ? "Blendet diesen Mitarbeiter wieder im Plan ein." : "Shows this employee in the plan again."} />
                   </span>
                 ))}
                 <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={unhideAll}>Alle zeigen</Button>
+                <FieldHelp text={isGerman ? "Blendet alle ausgeblendeten Mitarbeiter wieder ein." : "Shows all hidden employees again."} />
               </div>
             )}
           </div>
@@ -2345,6 +2357,7 @@ export default function Shiftplan() {
             </div>
             <div>
               <label className="text-xs font-medium text-muted-foreground">{isGerman ? "Neue Schicht" : "New shift"}</label>
+              <FieldHelp text={isGerman ? "Die Schicht, die an den markierten Tagen eingetragen werden soll." : "The shift to be entered on the selected days."} />
               <Select value={manualChangeValue} onValueChange={setManualChangeValue}>
                 <SelectTrigger className="mt-1"><SelectValue placeholder={isGerman ? "Schicht auswählen" : "Select a shift"} /></SelectTrigger>
                 <SelectContent>
@@ -2362,7 +2375,9 @@ export default function Shiftplan() {
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setManualChangeOpen(false)}>{t("common.cancel")}</Button>
+            <FieldHelp text={isGerman ? "Schließt das Fenster, ohne die Änderung zu übernehmen." : "Closes the window without applying the change."} />
             <Button onClick={confirmManualShiftChange} disabled={!manualChangeValue}>{isGerman ? "Änderung prüfen" : "Review change"}</Button>
+            <FieldHelp text={isGerman ? "Öffnet eine letzte Prüfung der Änderung, bevor sie gespeichert wird." : "Opens a final check of the change before it is saved."} />
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2441,11 +2456,13 @@ export default function Shiftplan() {
                               className={`rounded border px-2 py-0.5 ${decision === true ? "border-emerald-400 bg-emerald-500/30 text-emerald-100" : "border-border text-muted-foreground hover:text-foreground"}`}>
                               {isGerman ? "Übernehmen" : "Accept"}
                             </button>
+                            <FieldHelp text={isGerman ? "Übernimmt die vorgeschlagene Ausgleichsschicht für diesen Tag." : "Accepts the suggested compensation shift for this day."} />
                             <button type="button"
                               onClick={() => setCompensationDecisions((prev) => ({ ...prev, [candidate.day]: false }))}
                               className={`rounded border px-2 py-0.5 ${decision === false ? "border-red-400 bg-red-500/20 text-red-100" : "border-border text-muted-foreground hover:text-foreground"}`}>
                               {isGerman ? "Ablehnen" : "Decline"}
                             </button>
+                            <FieldHelp text={isGerman ? "Lehnt die vorgeschlagene Ausgleichsschicht für diesen Tag ab." : "Declines the suggested compensation shift for this day."} />
                           </span>
                         </div>
                       );
@@ -2462,9 +2479,11 @@ export default function Shiftplan() {
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setManualChangeConfirmOpen(false)} disabled={manualChangeSaving}>{t("common.cancel")}</Button>
+            <FieldHelp text={isGerman ? "Bricht ab, ohne die Schicht zu ändern." : "Cancels without changing the shift."} />
             <Button onClick={() => void saveManualShiftChange()} disabled={manualChangeSaving}>
               {manualChangeSaving ? (isGerman ? "Wird gespeichert…" : "Saving…") : (isGerman ? "Jetzt verbindlich ändern" : "Apply change")}
             </Button>
+            <FieldHelp text={isGerman ? "Speichert die Schichtänderung verbindlich. Sie wird im Änderungsprotokoll festgehalten." : "Saves the shift change permanently. It is recorded in the change log."} />
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2517,10 +2536,13 @@ export default function Shiftplan() {
                 <SelectItem value="ABW">ABW ({t("shiftplan.absent")})</SelectItem>
               </SelectContent>
             </Select>
+            <FieldHelp text={isGerman ? "Wählt die neue Schicht für diesen Tag. „Leer“ entfernt die Schicht." : "Chooses the new shift for this day. 'Empty' removes the shift."} />
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setEditOpen(false)}>{t("common.cancel")}</Button>
+            <FieldHelp text={isGerman ? "Schließt das Fenster, ohne die Schicht zu ändern." : "Closes the window without changing the shift."} />
             <Button onClick={applyEdit}>{t("common.apply")}</Button>
+            <FieldHelp text={isGerman ? "Übernimmt die gewählte Schicht für diesen Tag." : "Applies the chosen shift to this day."} />
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2553,11 +2575,13 @@ export default function Shiftplan() {
                     ? `Auf alle ${attendanceSelectionTargets.length} ausgewählten Zellen anwenden`
                     : `Apply to all ${attendanceSelectionTargets.length} selected cells`}
                 </span>
+                <FieldHelp text={isGerman ? "Wendet die Anwesenheit auf alle markierten Zellen an, nicht nur auf diese eine." : "Applies the attendance to all selected cells, not just this one."} />
               </label>
             ) : null}
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="text-xs text-muted-foreground">{isGerman ? "Kommen (HH:MM)" : "Arrival (HH:MM)"}</label>
+                <FieldHelp text={isGerman ? "Uhrzeit, zu der die Person gekommen ist, im Format Stunden:Minuten, zum Beispiel 06:00." : "Time the person arrived, in hours:minutes, for example 06:00."} />
                 <input
                   type="time"
                   value={attendanceArrival}
@@ -2567,6 +2591,7 @@ export default function Shiftplan() {
               </div>
               <div>
                 <label className="text-xs text-muted-foreground">{isGerman ? "Gehen (HH:MM)" : "Departure (HH:MM)"}</label>
+                <FieldHelp text={isGerman ? "Uhrzeit, zu der die Person gegangen ist, im Format Stunden:Minuten, zum Beispiel 14:30." : "Time the person left, in hours:minutes, for example 14:30."} />
                 <input
                   type="time"
                   value={attendanceDeparture}
@@ -2577,6 +2602,7 @@ export default function Shiftplan() {
             </div>
             <div>
               <label className="text-xs text-muted-foreground">{isGerman ? "Notiz" : "Note"}</label>
+              <FieldHelp text={isGerman ? "Optionale Notiz zur Anwesenheit, etwa der Grund für eine Abweichung." : "Optional note about the attendance, for example the reason for a deviation."} />
               <textarea
                 value={attendanceNote}
                 onChange={(event) => setAttendanceNote(event.target.value)}
@@ -2587,7 +2613,9 @@ export default function Shiftplan() {
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setAttendanceOpen(false)}>{t("common.cancel")}</Button>
+            <FieldHelp text={isGerman ? "Schließt das Fenster, ohne die Anwesenheit zu speichern." : "Closes the window without saving the attendance."} />
             <Button onClick={() => void applyAttendance()}>{isGerman ? "Speichern" : "Save"}</Button>
+            <FieldHelp text={isGerman ? "Speichert Kommen, Gehen und Notiz für diesen Tag." : "Saves arrival, departure and note for this day."} />
           </DialogFooter>
         </DialogContent>
       </Dialog>

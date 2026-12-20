@@ -5,6 +5,7 @@ import { useLanguage, getLanguageLocale } from '../../context/LanguageContext';
 import { deletePlanningDrafts, exportPlanningGroup, isEditableGroupId, type ExcelExportInclude, type ExcelExportVariant, updateGroupMetadata, type PlanningDraftGroup, type PlanningDraftSummary } from '../../api/planningPeriods';
 import { Button } from '../ui/button';
 import { ExcelExportDialog } from './ExcelExportDialog';
+import { FieldHelp } from '../ui/FieldHelp';
 
 interface Props<D extends PlanningDraftSummary> {
   groups: PlanningDraftGroup<D>[];
@@ -153,9 +154,12 @@ export function GroupedDraftList<D extends PlanningDraftSummary>({ groups, activ
         <p className="mt-1 text-[10px] text-muted-foreground">{new Date(draft.created_at).toLocaleString(locale)}{draft.created_by ? ` · ${draft.created_by}` : ''}</p>
       </button>
       <Button type="button" size="icon" variant="ghost" title={de ? 'Excel für das Team (nur Schichten)' : 'Excel for the team (shifts only)'} aria-label={`${de ? 'Monat als Team-Excel exportieren' : 'Export month for the team'}: ${monthLabel(draft.month)}, v${draft.version}`} onClick={() => onExportMonth(draft, 'team')}><FileSpreadsheet className="h-4 w-4" /></Button>
+      <FieldHelp text={de ? 'Lädt diesen Monat als Excel für das Team herunter. Die Datei enthält nur die Schichten.' : 'Downloads this month as an Excel for the team. The file contains only the shifts.'} />
       {canExportManagement && <Button type="button" size="icon" variant="ghost" title={de ? 'Excel für die Leitung (Stunden und Wünsche)' : 'Excel for management (hours and wishes)'} aria-label={`${de ? 'Monat als Leitungs-Excel exportieren' : 'Export month for management'}: ${monthLabel(draft.month)}, v${draft.version}`} onClick={() => setExportDialog({ kind: 'month', draft })}><BarChart3 className="h-4 w-4" /></Button>}
+      {canExportManagement && <FieldHelp text={de ? 'Erstellt eine Excel für die Leitung mit Stunden und Wünschen dieses Monats. Vorher wählst du, welche Daten enthalten sind.' : 'Creates an Excel for management with the hours and wishes of this month. You choose first which data is included.'} />}
       {onDeleted && draft.status !== 'activated' && <Button type="button" size="icon" variant="ghost" title={de ? 'Draft löschen' : 'Delete draft'} aria-label={`${de ? 'Draft löschen' : 'Delete draft'}: ${monthLabel(draft.month)}, v${draft.version}`} disabled={deleting !== null}
         onClick={() => void removeDrafts([draft.id], de ? `Draft ${monthLabel(draft.month)} v${draft.version} wirklich löschen?` : `Delete draft ${monthLabel(draft.month)} v${draft.version}?`)}><Trash2 className="h-4 w-4 text-red-300" /></Button>}
+      {onDeleted && draft.status !== 'activated' && <FieldHelp text={de ? 'Löscht diesen Draft nach einer Rückfrage endgültig. Aktivierte Drafts können nicht gelöscht werden.' : 'Permanently deletes this draft after a confirmation. Activated drafts cannot be deleted.'} />}
     </div>
     {renderMonth?.(draft)}
   </div>;
@@ -195,14 +199,18 @@ export function GroupedDraftList<D extends PlanningDraftSummary>({ groups, activ
       <Button type="button" size="sm" variant={selectMode ? 'default' : 'outline'} onClick={() => { setSelectMode((current) => !current); setSelected(new Set()); }}>
         {selectMode ? (de ? 'Auswahl beenden' : 'Stop selecting') : (de ? 'Mehrere auswählen' : 'Select several')}
       </Button>
+      <FieldHelp text={de ? 'Schaltet die Auswahl mit Kästchen ein oder aus, um mehrere Drafts gleichzeitig zu löschen. Der Schalter ändert nichts an den Drafts selbst.' : 'Turns selection with checkboxes on or off, to delete several drafts at once. The switch does not change the drafts themselves.'} />
       {selectMode && <>
         <Button type="button" size="sm" variant="outline" onClick={() => toggleSelected(deletableIds, true)}>{de ? 'Alle auswählen' : 'Select all'}</Button>
+        <FieldHelp text={de ? 'Markiert alle Drafts, die gelöscht werden dürfen. Aktivierte Drafts bleiben ausgenommen.' : 'Marks all drafts that may be deleted. Activated drafts are left out.'} />
         <Button type="button" size="sm" variant="outline" disabled={selected.size === 0} onClick={() => setSelected(new Set())}>{de ? 'Auswahl aufheben' : 'Clear'}</Button>
+        <FieldHelp text={de ? 'Entfernt alle Markierungen, ohne etwas zu löschen.' : 'Removes all markings without deleting anything.'} />
         <span className="text-muted-foreground">{selected.size} {de ? 'ausgewählt' : 'selected'} · {de ? 'Shift-Klick wählt einen Bereich' : 'Shift-click selects a range'}</span>
         <Button type="button" size="sm" variant="outline" className="ml-auto border-red-500/40 text-red-300 hover:bg-red-500/10" disabled={selected.size === 0 || deleting !== null}
           onClick={() => void removeDrafts([...selected], de ? `${selected.size} ausgewählte Drafts wirklich löschen? Das kann nicht rückgängig gemacht werden.` : `Delete ${selected.size} selected drafts? This can not be undone.`)}>
           <Trash2 className="mr-1.5 h-3.5 w-3.5" />{de ? 'Ausgewählte löschen' : 'Delete selected'}
         </Button>
+        <FieldHelp text={de ? 'Löscht alle markierten Drafts nach einer Rückfrage. Das kann nicht rückgängig gemacht werden. Aktivierte Drafts bleiben erhalten.' : 'Deletes all marked drafts after a confirmation. This cannot be undone. Activated drafts are kept.'} />
       </>}
     </div>}
     {entries.map(entry => {
@@ -236,26 +244,34 @@ export function GroupedDraftList<D extends PlanningDraftSummary>({ groups, activ
             <ChevronDown className={`mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} />
           </button>
           {editable && <Button type="button" size="icon" variant="ghost" aria-label={de ? 'Titel und Beschreibung bearbeiten' : 'Edit title and description'} onClick={() => startEdit(group, defaultTitle)}><Pencil className="h-4 w-4" /></Button>}
+          {editable && <FieldHelp text={de ? 'Öffnet die Eingabe für Titel und Beschreibung dieser Planung.' : 'Opens the fields for the title and description of this plan.'} />}
           <Button type="button" size="icon" variant="ghost" title={de ? 'Gesamte Planung als Team-Excel (nur Schichten)' : 'Entire plan for the team (shifts only)'} aria-label={de ? 'Gesamte Planung als Team-Excel' : 'Export entire plan for the team'} disabled={exporting !== null} onClick={() => void exportGroup(group.id, 'team')}>
             <FileSpreadsheet className={`h-4 w-4 ${exporting === `${group.id}:team` ? 'animate-pulse' : ''}`} />
           </Button>
+          <FieldHelp text={de ? 'Lädt die gesamte Planung als Excel für das Team herunter. Die Datei enthält nur die Schichten.' : 'Downloads the entire plan as an Excel for the team. The file contains only the shifts.'} />
           {canExportManagement && <Button type="button" size="icon" variant="ghost" title={de ? 'Gesamte Planung als Leitungs-Excel (Stunden und Wünsche)' : 'Entire plan for management (hours and wishes)'} aria-label={de ? 'Gesamte Planung als Leitungs-Excel' : 'Export entire plan for management'} disabled={exporting !== null} onClick={() => setExportDialog({ kind: 'group', id: group.id, title })}>
             <BarChart3 className={`h-4 w-4 ${exporting === `${group.id}:management` ? 'animate-pulse' : ''}`} />
           </Button>}
+          {canExportManagement && <FieldHelp text={de ? 'Erstellt eine Leitungs-Excel für die gesamte Planung mit Stunden und Wünschen. Vorher wählst du, welche Daten enthalten sind.' : 'Creates a management Excel for the entire plan with hours and wishes. You choose first which data is included.'} />}
           {onDeleted && (() => {
             const deletableIds = group.drafts.filter(draft => draft.status !== 'activated').map(draft => draft.id);
             if (!deletableIds.length) return null;
             return <Button type="button" size="icon" variant="ghost" title={de ? 'Gesamte Planung löschen (aktivierte Drafts bleiben)' : 'Delete the entire plan (activated drafts stay)'} aria-label={de ? 'Gesamte Planung löschen' : 'Delete entire plan'} disabled={deleting !== null}
               onClick={() => void removeDrafts(deletableIds, de ? `${title}: ${deletableIds.length} Drafts wirklich löschen? Aktivierte Drafts bleiben erhalten.` : `${title}: delete ${deletableIds.length} drafts? Activated drafts are kept.`)}><Trash2 className="h-4 w-4 text-red-300" /></Button>;
           })()}
+          {onDeleted && <FieldHelp text={de ? 'Löscht alle noch nicht aktivierten Drafts dieser Planung nach einer Rückfrage.' : 'Deletes all not yet activated drafts of this plan after a confirmation.'} />}
         </div>
         {open && <div className="space-y-2 border-t border-border/20 p-3">
           {editingId === group.id && <div className="space-y-2 rounded-lg border border-border/30 p-2">
             <input value={editTitle} maxLength={200} onChange={event => setEditTitle(event.target.value)} placeholder={de ? 'Titel' : 'Title'} className="w-full rounded-lg border border-border/40 bg-background px-3 py-2 text-sm" />
+            <FieldHelp text={de ? 'Der Name der Planung, z. B. „Quartal 1 Frühjahr“. Er erscheint in der Liste und im Export. Das Feld darf leer bleiben.' : 'The name of the plan, e.g. „Q1 spring“. It appears in the list and the export. This field can stay empty.'} />
             <textarea value={editDescription} maxLength={2000} rows={3} onChange={event => setEditDescription(event.target.value)} placeholder={de ? 'Beschreibung' : 'Description'} className="w-full rounded-lg border border-border/40 bg-background px-3 py-2 text-sm" />
+            <FieldHelp text={de ? 'Ein kurzer Text zur Planung, z. B. Besonderheiten dieses Zeitraums. Das Feld darf leer bleiben.' : 'A short text about the plan, e.g. special features of this period. This field can stay empty.'} />
             <div className="flex justify-end gap-2">
               <Button type="button" size="sm" variant="outline" disabled={savingId === group.id} onClick={() => setEditingId(null)}>{de ? 'Abbrechen' : 'Cancel'}</Button>
+              <FieldHelp text={de ? 'Verwirft die Änderungen an Titel und Beschreibung.' : 'Discards the changes to title and description.'} />
               <Button type="button" size="sm" disabled={savingId === group.id} onClick={() => void saveEdit(group.id)}>{savingId === group.id ? (de ? 'Speichert…' : 'Saving…') : (de ? 'Speichern' : 'Save')}</Button>
+              <FieldHelp text={de ? 'Speichert Titel und Beschreibung dieser Planung.' : 'Saves the title and description of this plan.'} />
             </div>
           </div>}
           {members.map(draft => renderDraft(draft, false))}

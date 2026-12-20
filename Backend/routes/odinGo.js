@@ -12,7 +12,7 @@ router.use(requireAuth);
 
 const WEATHER_CACHE_TTL_MS = 10 * 60 * 1000;
 const weatherCache = new Map();
-const FALLBACK_LOCATION = {
+export const FALLBACK_LOCATION = {
   latitude: Number(process.env.WEATHER_FALLBACK_LAT || 50.1109),
   longitude: Number(process.env.WEATHER_FALLBACK_LON || 8.6821),
   city: String(process.env.WEATHER_FALLBACK_NAME || "Frankfurt am Main"),
@@ -229,11 +229,11 @@ router.get("/overview", async (req, res) => {
   }
 });
 
-async function serveWeather(req, res) {
-  const location = await resolveWeatherLocation(req);
+/** Weather for one location, cached. Shared by the header endpoint and the TV top bar. */
+export async function getWeatherSnapshot(location = FALLBACK_LOCATION) {
   const cacheKey = `${location.latitude.toFixed(2)}:${location.longitude.toFixed(2)}`;
   const cached = weatherCache.get(cacheKey);
-  if (cached && Date.now() - cached.fetchedAt < WEATHER_CACHE_TTL_MS) return res.json({ ...cached.data, cached: true });
+  if (cached && Date.now() - cached.fetchedAt < WEATHER_CACHE_TTL_MS) return { ...cached.data, cached: true };
   try {
     const query = new URLSearchParams({
       latitude: String(location.latitude),
@@ -247,12 +247,17 @@ async function serveWeather(req, res) {
     const weather = await fetchJson(`https://api.open-meteo.com/v1/forecast?${query.toString()}`, 5000);
     const data = buildWeatherPayload(weather, location);
     weatherCache.set(cacheKey, { data, fetchedAt: Date.now() });
-    return res.json(data);
+    return data;
   } catch (error) {
     console.warn("[odin-go] Weather unavailable", error?.message || error);
-    if (cached) return res.json({ ...cached.data, cached: true, stale: true });
-    return res.json({ available: false, location: { city: location.city, region: location.region, country: location.country, source: location.source }, current: null, source: "open-meteo", cached: false });
+    if (cached) return { ...cached.data, cached: true, stale: true };
+    return { available: false, location: { city: location.city, region: location.region, country: location.country, source: location.source }, current: null, source: "open-meteo", cached: false };
   }
+}
+
+async function serveWeather(req, res) {
+  const location = await resolveWeatherLocation(req);
+  return res.json(await getWeatherSnapshot(location));
 }
 
 router.use(requireVerifiedIdentity);

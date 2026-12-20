@@ -18,6 +18,7 @@ import {
 import { api } from "../../api/api";
 import { useAuth } from "../../context/AuthContext";
 import { LANGUAGE_TO_LOCALE, useLanguage } from "../../context/LanguageContext";
+import { FieldHelp } from "../ui/FieldHelp";
 
 type Direction = "early_to_late" | "late_to_night" | "night_to_early";
 type Category = "general_information" | "incidents" | "cross_connect" | "trouble_ticket" | "smart_hand";
@@ -266,12 +267,12 @@ export default function ShiftHandover() {
 
         <div className="grid gap-4 lg:grid-cols-3">
           <label className="space-y-1.5 text-xs font-semibold text-slate-300">
-            <span className="flex items-center gap-1.5"><CalendarClock className="h-3.5 w-3.5" />{copy.dateTime}</span>
+            <span className="flex items-center gap-1.5"><CalendarClock className="h-3.5 w-3.5" />{copy.dateTime}<FieldHelp text={language === "de" ? "Datum und Uhrzeit der Übergabe. Sie sollte dem Zeitpunkt entsprechen, zu dem die Schicht übergeben wird." : "Date and time of the handover. It should match when the shift is handed over."} /></span>
             <input required type="datetime-local" value={handoverAt} onChange={(event) => setHandoverAt(event.target.value)} className="block w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 [color-scheme:dark]" />
           </label>
 
           <label className="space-y-1.5 text-xs font-semibold text-slate-300">
-            <span className="flex items-center gap-1.5"><ArrowRight className="h-3.5 w-3.5" />{copy.direction}</span>
+            <span className="flex items-center gap-1.5"><ArrowRight className="h-3.5 w-3.5" />{copy.direction}<FieldHelp text={language === "de" ? "Gibt an, ob die Übergabe an die nächste oder von der vorherigen Schicht kommt." : "Shows whether the handover goes to the next shift or comes from the previous one."} /></span>
             <select value={direction} onChange={(event) => setDirection(event.target.value as Direction)} className="block w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2.5 text-sm text-slate-100">
               {Object.entries(directions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
@@ -284,7 +285,7 @@ export default function ShiftHandover() {
         </div>
 
         <label className="mt-4 block space-y-1.5 text-xs font-semibold text-slate-300">
-          {copy.category}
+          <span className="flex items-center gap-1.5">{copy.category}<FieldHelp text={language === "de" ? "Legt fest, um welche Art von Übergabe es geht, zum Beispiel allgemein oder zu einem Ticket. Je nach Auswahl erscheinen weitere Felder." : "Sets the type of handover, for example general or linked to a ticket. More fields appear depending on your choice."} /></span>
           <select value={category} onChange={(event) => { setCategory(event.target.value as Category); setTicketNumber(""); setCustomerName(""); }} className="block w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2.5 text-sm text-slate-100">
             {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
@@ -293,18 +294,18 @@ export default function ShiftHandover() {
         {isTicketCategory ? (
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <label className="space-y-1.5 text-xs font-semibold text-slate-300">
-              <span className="flex items-center gap-1.5"><Ticket className="h-3.5 w-3.5" />{copy.ticketNumber}</span>
+              <span className="flex items-center gap-1.5"><Ticket className="h-3.5 w-3.5" />{copy.ticketNumber}<FieldHelp text={language === "de" ? "Die Nummer des Tickets, zu dem diese Übergabe gehört. Pflichtfeld, damit die Übergabe später eindeutig zugeordnet werden kann." : "The number of the ticket this handover belongs to. Required so the handover can be matched clearly later."} /></span>
               <input required value={ticketNumber} onChange={(event) => setTicketNumber(event.target.value)} placeholder={copy.ticketPlaceholder} maxLength={120} className="block w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2.5 text-sm text-slate-100" />
             </label>
             <label className="space-y-1.5 text-xs font-semibold text-slate-300">
-              <span className="flex items-center gap-1.5"><Building2 className="h-3.5 w-3.5" />{copy.customer}</span>
+              <span className="flex items-center gap-1.5"><Building2 className="h-3.5 w-3.5" />{copy.customer}<FieldHelp text={language === "de" ? "Name des Kunden, auf den sich das Ticket bezieht. Pflichtfeld, damit klar ist, für wen die Übergabe gilt." : "The name of the customer the ticket relates to. Required so it is clear who the handover is for."} /></span>
               <input required value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder={copy.customerPlaceholder} maxLength={240} className="block w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2.5 text-sm text-slate-100" />
             </label>
           </div>
         ) : null}
 
         <label className="mt-4 block space-y-1.5 text-xs font-semibold text-slate-300">
-          {language === "de" ? "Status" : "Status"}
+          <span className="flex items-center gap-1.5">{language === "de" ? "Status" : "Status"}<FieldHelp text={language === "de" ? "Zeigt an, ob die Übergabe noch offen ist oder bereits erledigt wurde. Geschlossene Übergaben gelten als abgeschlossen." : "Shows whether the handover is still open or already done. Closed handovers count as finished."} /></span>
           <select value={status} onChange={(event) => setStatus(event.target.value as HandoverStatus)} className="block w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2.5 text-sm text-slate-100">
             <option value="open">{language === "de" ? "Offen" : "Open"}</option>
             <option value="closed">{language === "de" ? "Geschlossen" : "Closed"}</option>
@@ -312,15 +313,16 @@ export default function ShiftHandover() {
         </label>
 
         <label className="mt-4 block space-y-1.5 text-xs font-semibold text-slate-300">
-          <span className="flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" />{isTicketCategory ? copy.ticketNotes : copy.generalNotes}</span>
+          <span className="flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" />{isTicketCategory ? copy.ticketNotes : copy.generalNotes}<FieldHelp text={language === "de" ? "Pflichtfeld: Beschreibe, was die nächste Schicht wissen muss, etwa offene Punkte oder den aktuellen Stand." : "Required: describe what the next shift needs to know, such as open points or the current status."} /></span>
           <textarea required value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={8000} placeholder={isTicketCategory ? copy.ticketNotesPlaceholder : copy.generalNotesPlaceholder} className="min-h-32 w-full resize-y rounded-lg border border-slate-600 bg-slate-950 px-3 py-2.5 text-sm leading-6 text-slate-100" />
         </label>
 
         <div className="mt-4 flex justify-end gap-2">
-          {editingId ? <button type="button" onClick={cancelEdit} className="inline-flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-700"><X className="h-4 w-4" />{editorCopy.cancelEdit}</button> : null}
+          {editingId ? <><button type="button" onClick={cancelEdit} className="inline-flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-700"><X className="h-4 w-4" />{editorCopy.cancelEdit}</button><FieldHelp text={language === "de" ? "Verwirft deine Änderungen an diesem Eintrag und leert das Formular. Der gespeicherte Eintrag bleibt unverändert." : "Discards your changes to this entry and clears the form. The saved entry stays unchanged."} /></> : null}
           <button disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-500 disabled:cursor-wait disabled:opacity-60">
             <Save className="h-4 w-4" />{saving ? copy.saving : editingId ? editorCopy.update : copy.save}
           </button>
+          <FieldHelp text={language === "de" ? "Speichert die Übergabe, damit sie für alle Schichten sichtbar ist. Bei einer Bearbeitung wird der bestehende Eintrag aktualisiert." : "Saves the handover so every shift can see it. When editing, the existing entry is updated."} />
         </div>
       </form>
 
@@ -334,10 +336,10 @@ export default function ShiftHandover() {
             <select aria-label={copy.filter} value={filter} onChange={(event) => setFilter(event.target.value as "all" | Category)} className="rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-xs text-slate-200">
               <option value="all">{copy.allCategories}</option>
               {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-            <input type="date" aria-label={editorCopy.dateFilter} value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} className="rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-xs text-slate-200 [color-scheme:dark]" />
+            </select><FieldHelp text={language === "de" ? "Filtert die Liste der gespeicherten Übergaben nach Kategorie. „Alle“ zeigt jede Kategorie an." : "Filters the saved handovers by category. 'All' shows every category."} />
+            <input type="date" aria-label={editorCopy.dateFilter} value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} className="rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-xs text-slate-200 [color-scheme:dark]" /><FieldHelp text={language === "de" ? "Zeigt nur Übergaben an, die an diesem Tag liegen. Mit dem X-Symbol entfernst du den Datumsfilter wieder." : "Shows only handovers from this day. Use the X symbol to remove the date filter again."} />
             {dateFilter ? <button type="button" onClick={() => setDateFilter("")} className="rounded-lg border border-slate-600 bg-slate-800 p-2 text-slate-300 hover:bg-slate-700" title={editorCopy.clearDate}><X className="h-4 w-4" /></button> : null}
-            <button type="button" onClick={() => void loadEntries()} className="rounded-lg border border-slate-600 bg-slate-800 p-2 text-slate-300 hover:bg-slate-700" title={copy.refresh}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /></button>
+            <button type="button" onClick={() => void loadEntries()} className="rounded-lg border border-slate-600 bg-slate-800 p-2 text-slate-300 hover:bg-slate-700" title={copy.refresh}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /></button><FieldHelp text={language === "de" ? "Lädt die Liste der Übergaben neu, damit du die neuesten Einträge siehst." : "Reloads the handover list so you see the latest entries."} />
           </div>
         </div>
 
@@ -362,9 +364,11 @@ export default function ShiftHandover() {
                   <button type="button" onClick={() => editEntry(entry)} className="inline-flex items-center gap-1.5 rounded-md border border-blue-500/40 bg-blue-500/10 px-2.5 py-1.5 text-xs font-semibold text-blue-200 hover:bg-blue-500/20" title={editorCopy.edit}>
                     <Pencil className="h-3.5 w-3.5" />{editorCopy.edit}
                   </button>
+                  <FieldHelp text={language === "de" ? "Lädt diesen Eintrag ins Formular oben, damit du ihn ändern und erneut speichern kannst." : "Loads this entry into the form above so you can change it and save again."} />
                   <button type="button" onClick={() => void deleteEntry(entry)} disabled={deletingId === entry.id} className="inline-flex items-center gap-1.5 rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-500/20 disabled:cursor-wait disabled:opacity-60" title={copy.deleteTitle}>
                     <Trash2 className="h-3.5 w-3.5" />{deletingId === entry.id ? copy.deleting : copy.delete}
                   </button>
+                  <FieldHelp text={language === "de" ? "Löscht diesen Eintrag nach einer Rückfrage. Gelöschte Übergaben lassen sich nicht wiederherstellen." : "Deletes this entry after a confirmation question. Deleted handovers cannot be restored."} />
                 </div>
               </div>
 

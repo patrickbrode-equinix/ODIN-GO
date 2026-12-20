@@ -4,6 +4,7 @@ import { fetchWellbeingConfig, fetchWellbeingMetrics, type WellbeingConfig, type
 import { EnterprisePageShell } from "../layout/EnterpriseLayout";
 import { Button } from "../ui/button";
 import { LANGUAGE_TO_LOCALE, useLanguage } from "../../context/LanguageContext";
+import { FieldHelp } from "../ui/FieldHelp";
 
 type WellbeingCopy = {
   balance: string;
@@ -121,10 +122,10 @@ export default function WellbeingStatistics({ embedded = false }: { embedded?: b
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <select value={period} onChange={(event) => setPeriod(event.target.value as "month" | "quarter" | "year")} className="liquid-control rounded-xl px-3 py-2 text-sm"><option value="month">{copy.month}</option><option value="quarter">{copy.quarter}</option><option value="year">{copy.year}</option></select>
+            <FieldHelp text={language === "de" ? "Wähle den Zeitraum der Auswertung: Monat, Quartal oder Jahr." : "Choose the period of the analysis: month, quarter or year."} /><select value={period} onChange={(event) => setPeriod(event.target.value as "month" | "quarter" | "year")} className="liquid-control rounded-xl px-3 py-2 text-sm"><option value="month">{copy.month}</option><option value="quarter">{copy.quarter}</option><option value="year">{copy.year}</option></select>
             {period !== "year" ? <select value={period === "quarter" ? Math.floor((month - 1) / 3) + 1 : month} onChange={(event) => setMonth(period === "quarter" ? (Number(event.target.value) - 1) * 3 + 1 : Number(event.target.value))} className="liquid-control rounded-xl px-3 py-2 text-sm">{period === "quarter" ? [1, 2, 3, 4].map((quarter) => <option key={quarter} value={quarter}>Q{quarter}</option>) : Array.from({ length: 12 }, (_, index) => new Date(2024, index, 1).toLocaleDateString(locale, { month: "long" })).map((label, index) => <option key={label} value={index + 1}>{label}</option>)}</select> : null}
-            <select value={year} onChange={(event) => setYear(Number(event.target.value))} className="liquid-control rounded-xl px-3 py-2 text-sm">{Array.from({ length: 6 }, (_, index) => now.getFullYear() - 1 + index).map((value) => <option key={value}>{value}</option>)}</select>
-            <Button onClick={load} disabled={loading} className="liquid-button"><RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> {copy.refresh}</Button>
+            <FieldHelp text={language === "de" ? "Wähle das Jahr, für das die Werte angezeigt werden." : "Choose the year for which the values are shown."} /><select value={year} onChange={(event) => setYear(Number(event.target.value))} className="liquid-control rounded-xl px-3 py-2 text-sm">{Array.from({ length: 6 }, (_, index) => now.getFullYear() - 1 + index).map((value) => <option key={value}>{value}</option>)}</select>
+            <Button onClick={load} disabled={loading} className="liquid-button"><RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> {copy.refresh}</Button><FieldHelp text={language === "de" ? "Lädt die Auswertung mit den aktuellen Daten neu." : "Reloads the analysis with the current data."} />
           </div>
         </div>
       </section>

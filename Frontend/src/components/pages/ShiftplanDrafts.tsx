@@ -32,6 +32,7 @@ import { useAuth } from "../../context/AuthContext";
 import { SearchableSelect } from "../ui/SearchableSelect";
 import { DraftShiftTable } from "./ShiftplanControlCenter";
 import { getPlanningMonth, usePlanningDateStore } from "../../store/planningDateStore";
+import { FieldHelp } from "../ui/FieldHelp";
 
 type DraftSummary = {
   id: number;
@@ -185,6 +186,8 @@ const DraftScheduleTable = memo(function DraftScheduleTable({ draft, compact = f
 
 export default function ShiftplanDrafts() {
   const { user, canWrite } = useAuth();
+  const { language } = useLanguage();
+  const isGerman = language === "de";
   const canEditDrafts = canWrite("shiftplan_control");
   const initialParams = new URLSearchParams(window.location.search);
   // Height of the sticky shift-time bar: the sticky date row of the tables starts right below it.
@@ -471,16 +474,19 @@ export default function ShiftplanDrafts() {
             <select value={selectedYear} onChange={(event) => void selectYear(Number(event.target.value))} className="rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm">
               {availableYears.map((year) => <option key={year} value={year}>{year}</option>)}
             </select>
+            <FieldHelp text={isGerman ? "Wählt das Jahr, dessen Dienstplan-Entwürfe angezeigt werden." : "Chooses the year whose shift plan drafts are shown."} />
             <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter">
               {([["all", "Alle"], ["month", "Monat"], ["quarter", "Quartal"], ["year", "Jahr"], ["custom", "Monatsauswahl"]] as [ViewMode, string][]).map(([mode, label]) => (
                 <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)}
                   className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${viewMode === mode ? "border-blue-400 bg-blue-500/20 text-blue-100" : "border-slate-600 bg-slate-950 text-muted-foreground hover:text-foreground"}`}>{label}</button>
               ))}
             </div>
-            {viewMode === 'quarter' && <select aria-label="Quartal" value={selectedQuarter} onChange={event => setSelectedQuarter(Number(event.target.value))} className="rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm">
+            <FieldHelp text={isGerman ? "Filtert die Entwürfe nach Zeitraum: alle, ein einzelner Monat, ein Quartal, das Jahr oder eine eigene Monatsauswahl." : "Filters the drafts by period: all, a single month, a quarter, the year or a custom selection of months."} />
+            {viewMode === 'quarter' && <><select aria-label="Quartal" value={selectedQuarter} onChange={event => setSelectedQuarter(Number(event.target.value))} className="rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm">
               {[1, 2, 3, 4].map(quarter => <option key={quarter} value={quarter}>Q{quarter}</option>)}
-            </select>}
+            </select><FieldHelp text={isGerman ? "Wählt das Quartal aus, dessen Entwürfe angezeigt werden. Nur sichtbar, wenn der Filter „Quartal“ aktiv ist." : "Chooses the quarter whose drafts are shown. Only visible when the 'Quarter' filter is active."} /></>}
             <Button onClick={loadDrafts} disabled={loading} className="liquid-button"><RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Aktualisieren</Button>
+            <FieldHelp text={isGerman ? "Lädt die Entwürfe und Pläne neu, damit du den aktuellen Stand siehst." : "Reloads the drafts and plans so you see the current status."} />
           </div>
         </div>
       </section>
@@ -508,17 +514,21 @@ export default function ShiftplanDrafts() {
                       {editingMeta ? (
                         <div className="mt-3 space-y-2">
                           <Input value={metaTitle} maxLength={200} onChange={(event) => setMetaTitle(event.target.value)} placeholder="Titel" />
+                          <FieldHelp text={isGerman ? "Der Titel des Entwurfs, zum Beispiel „Plan Mai 2026 Frühschicht“. Er hilft dem Team, den Entwurf wiederzufinden." : "The title of the draft, for example 'Plan May 2026 early shift'. It helps the team find the draft."} />
                           <textarea value={metaDescription} maxLength={2000} rows={3} onChange={(event) => setMetaDescription(event.target.value)} className="w-full rounded-xl p-3 text-sm" placeholder="Beschreibung" />
+                          <FieldHelp text={isGerman ? "Kurze Beschreibung des Entwurfs, etwa was geändert wurde oder worauf es ankommt." : "Short description of the draft, for example what changed or what matters most."} />
                           <div className="flex gap-2">
                             <Button type="button" onClick={() => void saveMeta()} disabled={metaSaving}>{metaSaving ? "Speichert..." : "Speichern"}</Button>
+                            <FieldHelp text={isGerman ? "Übernimmt Titel und Beschreibung für diesen Entwurf." : "Applies the title and description to this draft."} />
                             <Button type="button" variant="outline" onClick={() => setEditingMeta(false)} disabled={metaSaving}>Abbrechen</Button>
+                            <FieldHelp text={isGerman ? "Verwirft die Änderungen an Titel und Beschreibung." : "Discards the changes to title and description."} />
                           </div>
                         </div>
                       ) : (
                         <>
                           <div className="mt-3 flex items-start gap-2">
                             <h2 className="text-2xl font-black text-foreground break-words">{activeDraft.title || formatMonth(activeDraft.month)}</h2>
-                            {activeDraft.status !== "activated" && <Button type="button" size="icon" variant="ghost" aria-label="Titel und Beschreibung bearbeiten" onClick={startEditMeta}><Pencil className="h-4 w-4" /></Button>}
+                            {activeDraft.status !== "activated" && <><Button type="button" size="icon" variant="ghost" aria-label="Titel und Beschreibung bearbeiten" onClick={startEditMeta}><Pencil className="h-4 w-4" /></Button><FieldHelp text={isGerman ? "Öffnet Titel und Beschreibung zum Bearbeiten. Nicht verfügbar, sobald der Plan aktiviert wurde." : "Opens title and description for editing. Not available once the plan has been activated."} /></>}
                           </div>
                           {activeDraft.description && <p className="mt-2 whitespace-pre-line text-sm text-muted-foreground">{activeDraft.description}</p>}
                           {activeDraft.note && <p className="mt-2 text-xs text-muted-foreground">{activeDraft.note}</p>}
@@ -527,9 +537,12 @@ export default function ShiftplanDrafts() {
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <Button type="button" variant="outline" onClick={() => void submitVote("approve")} disabled={voting} className={currentVote === "approve" ? "border-emerald-400 bg-emerald-500/15 text-emerald-200" : "border-slate-600"}><ThumbsUp className="mr-2 h-4 w-4" />Passt für mich ({votes.approve || 0})</Button>
+                      <FieldHelp text={isGerman ? "Du bestätigst, dass der Plan für dich passt. Deine Stimme wird gezählt und zeigt die Zustimmung im Team." : "You confirm the plan works for you. Your vote is counted and shows team agreement."} />
                       <Button type="button" variant="outline" onClick={() => void submitVote("needs_changes")} disabled={voting} className={currentVote === "needs_changes" ? "border-amber-400 bg-amber-500/15 text-amber-100" : "border-slate-600"}><ThumbsDown className="mr-2 h-4 w-4" />Änderung nötig ({votes.needs_changes || 0})</Button>
+                      <FieldHelp text={isGerman ? "Du meldest, dass am Plan noch etwas geändert werden sollte. Schreibe danach unten einen Kommentar, was angepasst werden soll." : "You report that the plan still needs changes. Then write a comment below describing what should be adjusted."} />
                       <Button type="button" variant="outline" onClick={() => void exportDraft(activeDraft, "team")} disabled={exportingId === activeDraft.id} className="border-slate-600 bg-slate-950/40"><FileSpreadsheet className="mr-2 h-4 w-4" />{exportingId === activeDraft.id ? "Excel wird erstellt..." : "Excel fürs Team"}</Button>
-                      {user.isAdmin ? <Button type="button" variant="outline" onClick={() => setManagementExportOpen(true)} disabled={exportingId === activeDraft.id} className="border-slate-600 bg-slate-950/40"><BarChart3 className="mr-2 h-4 w-4" />Excel für die Leitung</Button> : null}
+                      <FieldHelp text={isGerman ? "Erstellt eine Excel-Datei des Plans, die du für das Team herunterladen kannst." : "Creates an Excel file of the plan that you can download for the team."} />
+                      {user.isAdmin ? <><Button type="button" variant="outline" onClick={() => setManagementExportOpen(true)} disabled={exportingId === activeDraft.id} className="border-slate-600 bg-slate-950/40"><BarChart3 className="mr-2 h-4 w-4" />Excel für die Leitung</Button><FieldHelp text={isGerman ? "Erstellt eine Excel-Datei mit Auswertungen für die Leitung. Diese Schaltfläche ist nur für Administratoren sichtbar." : "Creates an Excel file with evaluations for management. This button is only visible to administrators."} /></> : null}
                     </div>
                   </div>
                   <div className="mt-4 flex flex-wrap gap-2" aria-label="Farblegende Schichten">{SHIFT_COLOR_LEGEND.map((item) => <span key={item.kind} style={getShiftKindStyle(item.kind)} className="inline-flex items-center gap-2 rounded-md border px-2.5 py-1 text-xs font-bold"><strong>{item.code}</strong>{item.label}</span>)}<ColoLegend isGerman />{activeDraft.config_snapshot?.planReport?.colo?.enabled ? <span className="inline-flex items-center gap-2 rounded-md border border-cyan-400/40 bg-cyan-500/10 px-2.5 py-1 text-xs font-bold text-cyan-100"><strong>Colo</strong>{activeDraft.config_snapshot.planReport.colo.assigned}/{activeDraft.config_snapshot.planReport.colo.requiredAssignments} besetzt</span> : (activeDraft.config_snapshot?.planReport?.colo ? <span className="inline-flex items-center gap-2 rounded-md border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-100"><strong>Colo</strong>Colo-Planung ist in den Admin-Einstellungen ausgeschaltet, deshalb gibt es keine COLO-Markierungen</span> : null)}<span className="inline-flex items-center gap-2 rounded-md border border-orange-400/40 bg-orange-500/10 px-2.5 py-1 text-xs font-bold text-orange-100"><strong>Ü</strong>= Überbesetzung Spätschicht (Do/Fr)</span><span className="inline-flex items-center gap-2 rounded-md border border-sky-400/40 bg-sky-500/10 px-2.5 py-1 text-xs font-bold text-sky-100"><strong>✎</strong>= manuell geändert</span></div>
@@ -556,11 +569,13 @@ export default function ShiftplanDrafts() {
                     <div className="flex items-center gap-3"><MessageSquarePlus className="h-5 w-5 text-cyan-300" /><h3 className="text-lg font-bold">Kommentar oder Verbesserung</h3></div>
                     <p className="mt-2 text-xs text-muted-foreground">Dein Name wird automatisch aus dem verifizierten Jarvis-Profil übernommen.</p>
                     <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_110px]">
-                      <SearchableSelect value={employeeName} onChange={setEmployeeName} emptyLabel="Allgemeiner Kommentar" searchPlaceholder="Mitarbeiter suchen…" options={employees.map((employee) => ({ value: employee, label: `Bezug: ${employee}` }))} />
-                      <Input type="number" min="1" max={daysInActiveMonth} value={day} onChange={(event) => setDay(event.target.value)} placeholder="Tag (optional)" />
+                      <div className="flex min-w-0 items-center gap-1.5"><div className="min-w-0 flex-1"><SearchableSelect value={employeeName} onChange={setEmployeeName} emptyLabel="Allgemeiner Kommentar" searchPlaceholder="Mitarbeiter suchen…" options={employees.map((employee) => ({ value: employee, label: `Bezug: ${employee}` }))} /></div><FieldHelp text={isGerman ? "Optional: Wähle einen Mitarbeiter, auf den sich dein Kommentar bezieht. Ohne Auswahl gilt er für den ganzen Plan." : "Optional: choose an employee your comment refers to. Without a choice it applies to the whole plan."} /></div>
+                      <div className="flex min-w-0 items-center gap-1.5"><Input type="number" min="1" max={daysInActiveMonth} value={day} onChange={(event) => setDay(event.target.value)} placeholder="Tag (optional)" /><FieldHelp text={isGerman ? "Optional: der Tag im Monat, auf den sich der Kommentar bezieht, zum Beispiel 14 für den 14. des Monats." : "Optional: the day of the month the comment refers to, for example 14 for the 14th."} /></div>
                     </div>
                     <textarea value={suggestion} onChange={(event) => setSuggestion(event.target.value)} rows={4} className="mt-3 w-full rounded-xl p-3 text-sm" placeholder="Was sollte angepasst werden und warum?" />
+                    <FieldHelp text={isGerman ? "Beschreibe kurz, was am Plan angepasst werden sollte und warum. Mindestens fünf Zeichen sind nötig." : "Briefly describe what should change in the plan and why. At least five characters are needed."} />
                     <Button onClick={submitFeedback} disabled={saving || suggestion.trim().length < 5} className="liquid-button mt-3 w-full">{saving ? "Wird gespeichert..." : "Kommentar senden"}</Button>
+                    <FieldHelp text={isGerman ? "Sendet deinen Kommentar an die Planer. Der Button ist erst aktiv, wenn du mindestens fünf Zeichen eingegeben hast." : "Sends your comment to the planners. The button becomes active once you have entered at least five characters."} />
                   </div>
 
                   <div className="liquid-panel rounded-[26px] p-5">

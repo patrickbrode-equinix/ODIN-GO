@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { fetchShiftHistory, ShiftChangeLog } from "../../api/history";
 import { Badge } from "../ui/badge";
-import { useLanguage, getLanguageLocale } from "../../context/LanguageContext";
+import { useLanguage } from "../../context/LanguageContext";
 
 interface Props {
     open: boolean;
@@ -18,7 +18,7 @@ interface Props {
 export function HistoryDialog({ open, onOpenChange, year, month, employeeName }: Props) {
     const [logs, setLogs] = useState<ShiftChangeLog[]>([]);
     const [loading, setLoading] = useState(false);
-    const { t, language } = useLanguage();
+    const { t } = useLanguage();
 
     useEffect(() => {
         if (open) {

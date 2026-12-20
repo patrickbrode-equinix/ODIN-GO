@@ -1,46 +1,35 @@
 import type { KpiStatus, Priority } from "../../api/operations";
+import { OpsChip } from "./OpsUi";
 
 /* ———————————————————————————————— */
-/* Shared status/priority pills.                    */
-/* Color is never the only signal — every badge      */
+/* Shared status/priority chips.                    */
+/* Color is never the only signal — every chip       */
 /* carries a text label too (green/yellow/red/gray). */
 /* ———————————————————————————————— */
 
-const KPI_STATUS_STYLE: Record<KpiStatus, { label: { de: string; en: string }; className: string }> = {
-  good: { label: { de: "Im Ziel", en: "On target" }, className: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" },
-  warning: { label: { de: "Warnung", en: "Warning" }, className: "border-amber-500/40 bg-amber-500/10 text-amber-300" },
-  critical: { label: { de: "Kritisch", en: "Critical" }, className: "border-rose-500/40 bg-rose-500/10 text-rose-300" },
-  no_data: { label: { de: "Keine Daten", en: "No data" }, className: "border-border/40 bg-background/80 text-muted-foreground" },
-  not_evaluated: { label: { de: "Nicht bewertet", en: "Not evaluated" }, className: "border-border/40 bg-background/80 text-muted-foreground" },
+const KPI_STATUS_TONE: Record<KpiStatus, { tone: "good" | "warning" | "critical" | "neutral"; label: { de: string; en: string } }> = {
+  good: { tone: "good", label: { de: "Im Ziel", en: "On target" } },
+  warning: { tone: "warning", label: { de: "Warnung", en: "Warning" } },
+  critical: { tone: "critical", label: { de: "Kritisch", en: "Critical" } },
+  no_data: { tone: "neutral", label: { de: "Keine Daten", en: "No data" } },
+  not_evaluated: { tone: "neutral", label: { de: "Nicht bewertet", en: "Not evaluated" } },
 };
 
 export function KpiStatusBadge({ status, isGerman }: { status: KpiStatus; isGerman: boolean }) {
-  const s = KPI_STATUS_STYLE[status];
-  return (
-    <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold ${s.className}`}>
-      {isGerman ? s.label.de : s.label.en}
-    </span>
-  );
+  const s = KPI_STATUS_TONE[status];
+  return <OpsChip tone={s.tone}>{isGerman ? s.label.de : s.label.en}</OpsChip>;
 }
 
-const PRIORITY_STYLE: Record<Priority, string> = {
-  normal: "border-border/40 bg-background/80 text-muted-foreground",
-  high: "border-amber-500/40 bg-amber-500/10 text-amber-300",
-  critical: "border-rose-500/40 bg-rose-500/10 text-rose-300",
+const PRIORITY_TONE: Record<Priority, "neutral" | "warning" | "critical"> = {
+  normal: "neutral",
+  high: "warning",
+  critical: "critical",
 };
 
 export function PriorityBadge({ priority }: { priority: Priority }) {
-  return (
-    <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold capitalize ${PRIORITY_STYLE[priority]}`}>
-      {priority}
-    </span>
-  );
+  return <OpsChip tone={PRIORITY_TONE[priority]} className="capitalize">{priority}</OpsChip>;
 }
 
 export function OverdueBadge({ isGerman }: { isGerman: boolean }) {
-  return (
-    <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-      {isGerman ? "Überfällig" : "Overdue"}
-    </span>
-  );
+  return <OpsChip tone="warning">{isGerman ? "Überfällig" : "Overdue"}</OpsChip>;
 }

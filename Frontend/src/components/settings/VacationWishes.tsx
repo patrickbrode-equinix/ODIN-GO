@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Calendar } from '../ui/calendar';
+import { FieldHelp } from '../ui/FieldHelp';
 
 interface VacationEntry {
   id: number;
@@ -101,10 +102,12 @@ export function VacationWishes() {
             >
               {Array.from({ length: 5 }, (_, index) => currentYear - 1 + index).map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
+            <FieldHelp text={isGerman ? 'Wähle das Jahr, dessen Urlaub du sehen oder eintragen möchtest. Das Urlaubskontingent gilt jeweils für dieses Jahr.' : 'Choose the year whose vacation you want to see or enter. The vacation allowance applies to that year.'} />
           </label>
           <Button type="button" size="sm" onClick={() => setDialog({ entry: null })} className="gap-1.5">
             <Plus className="h-3.5 w-3.5" />{isGerman ? 'Urlaub eintragen' : 'Add vacation'}
           </Button>
+          <FieldHelp text={isGerman ? 'Öffnet ein Fenster, in dem du einen neuen Urlaubszeitraum auswählst und speicherst.' : 'Opens a window where you select and save a new vacation period.'} />
         </div>
       </div>
 
@@ -141,12 +144,15 @@ export function VacationWishes() {
                 {confirmDeleteId === entry.id ? (
                   <>
                     <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => void remove(entry.id)}>{isGerman ? 'Wirklich löschen' : 'Delete'}</Button>
+                    <FieldHelp text={isGerman ? 'Entfernt diesen Urlaubseintrag endgültig. Der Vorgang kann nicht rückgängig gemacht werden.' : 'Permanently removes this vacation entry. This cannot be undone.'} />
                     <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmDeleteId(null)}>{isGerman ? 'Abbrechen' : 'Cancel'}</Button>
                   </>
                 ) : (
                   <>
                     <Button type="button" size="icon" variant="ghost" aria-label={isGerman ? 'Urlaub ändern' : 'Edit vacation'} onClick={() => setDialog({ entry })}><Pencil className="h-4 w-4" /></Button>
+                    <FieldHelp text={isGerman ? 'Öffnet diesen Urlaubseintrag, um Zeitraum oder Notiz zu ändern.' : 'Opens this vacation entry to change its period or note.'} />
                     <Button type="button" size="icon" variant="ghost" aria-label={isGerman ? 'Urlaub löschen' : 'Delete vacation'} onClick={() => setConfirmDeleteId(entry.id)}><Trash2 className="h-4 w-4 text-red-500" /></Button>
+                    <FieldHelp text={isGerman ? 'Löscht diesen Urlaubseintrag, nachdem du die Löschung bestätigt hast.' : 'Deletes this vacation entry after you confirm.'} />
                   </>
                 )}
               </div>
@@ -243,6 +249,7 @@ function VacationDialog({ entry, initialYear, isGerman, formatDate, onClose, onS
               onChange={(event) => setMonth(new Date(month.getFullYear(), Number(event.target.value), 1))}>
               {monthNames.map((name, index) => <option key={name} value={index}>{name}</option>)}
             </select>
+            <FieldHelp text={isGerman ? 'Springt im Kalender direkt zu Jahr und Monat. Du kannst auch die Pfeile daneben nutzen.' : 'Jumps the calendar directly to a year and month. You can also use the arrows next to it.'} />
           </div>
           <Button type="button" size="icon" variant="outline" aria-label={isGerman ? 'Nächster Monat' : 'Next month'} onClick={() => goMonth(1)}><ChevronRight className="h-4 w-4" /></Button>
         </div>
@@ -273,7 +280,7 @@ function VacationDialog({ entry, initialYear, isGerman, formatDate, onClose, onS
         </div>
 
         <label className="space-y-1 text-xs">
-          <span>{isGerman ? 'Notiz (optional)' : 'Note (optional)'}</span>
+          <span className="flex items-center gap-1">{isGerman ? 'Notiz (optional)' : 'Note (optional)'}<FieldHelp text={isGerman ? 'Ein kurzer Hinweis zu deinem Urlaub, z. B. „Familienurlaub“. Das Feld darf leer bleiben.' : 'A short note about your vacation, e.g. „family holiday“. This field can stay empty.'} /></span>
           <Input maxLength={2000} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} />
         </label>
 
@@ -284,6 +291,7 @@ function VacationDialog({ entry, initialYear, isGerman, formatDate, onClose, onS
           <Button type="button" disabled={busy || !startKey} onClick={() => void save()}>
             {busy ? (isGerman ? 'Wird gespeichert…' : 'Saving…') : (isGerman ? 'Speichern' : 'Save')}
           </Button>
+          <FieldHelp text={isGerman ? 'Speichert den ausgewählten Zeitraum als Urlaub. Vorher muss ein Start- und ein Endtag gewählt sein.' : 'Saves the selected period as vacation. A start and an end day must be selected first.'} />
         </div>
       </DialogContent>
     </Dialog>

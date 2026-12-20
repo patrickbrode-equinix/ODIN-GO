@@ -3,7 +3,9 @@ import { ClipboardList, Gauge, ArrowRightLeft, AlertTriangle, Lightbulb, ListChe
 import { EnterprisePageShell, EnterpriseHeader } from "../layout/EnterpriseLayout";
 import { useLanguage } from "../../context/LanguageContext";
 import QuickUpdate from "../operations/QuickUpdate";
+import { OPS_SEGMENT_GROUP, opsTabClass } from "../operations/OpsUi";
 import KpiConfig from "../operations/KpiConfig";
+import KpiComparisonAdmin from "../operations/KpiComparisonAdmin";
 import HandoverAdmin from "../operations/HandoverAdmin";
 import EscalationAdmin from "../operations/EscalationAdmin";
 import IdeasAdmin from "../operations/IdeasAdmin";
@@ -38,7 +40,7 @@ export default function OperationsAdmin() {
           ? "KPIs, Schichtübergabe, Eskalationen, Verbesserungsideen, Weekly Actions und TV-Anzeige zentral verwalten."
           : "Manage KPIs, shift handover, escalations, improvement ideas, weekly actions and the TV display centrally."}
       />
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Operations admin sections">
+      <div className={OPS_SEGMENT_GROUP} role="tablist" aria-label="Operations admin sections">
         {tabs.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -46,7 +48,7 @@ export default function OperationsAdmin() {
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${tab === id ? "border-indigo-500/60 bg-indigo-600 text-white" : "border-border/40 bg-background/80 text-muted-foreground hover:text-foreground"}`}
+            className={opsTabClass(tab === id)}
           >
             <Icon className="h-3.5 w-3.5" /> {label}
           </button>
@@ -54,7 +56,12 @@ export default function OperationsAdmin() {
       </div>
       <div>
         {tab === "quick-update" && <QuickUpdate />}
-        {tab === "kpi-config" && <KpiConfig />}
+        {tab === "kpi-config" && (
+          <div className="space-y-6">
+            <KpiConfig />
+            <KpiComparisonAdmin />
+          </div>
+        )}
         {tab === "handovers" && <HandoverAdmin />}
         {tab === "escalations" && <EscalationAdmin />}
         {tab === "ideas" && <IdeasAdmin />}

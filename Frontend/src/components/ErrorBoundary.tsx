@@ -1,6 +1,7 @@
 import React, { Component, ErrorInfo, ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button } from "./ui/button"; // Adjust path if needed
+import { FieldHelp } from "./ui/FieldHelp";
 
 type ErrorBoundaryLanguage = "de" | "en";
 
@@ -100,7 +101,10 @@ export class ErrorBoundary extends Component<Props, State> {
                         </code>
                     </div>
 
-                    <Button onClick={this.handleReload}>{copy.reload}</Button>
+                    <div className="flex items-center gap-1.5">
+                        <Button onClick={this.handleReload}>{copy.reload}</Button>
+                        <FieldHelp text={getErrorBoundaryLanguage() === "de" ? "Lädt die Seite neu. Ungespeicherte Eingaben können dabei verloren gehen." : "Reloads the page. Unsaved input may be lost."} />
+                    </div>
                 </div>
             );
         }

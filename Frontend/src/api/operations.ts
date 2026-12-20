@@ -255,6 +255,34 @@ export const adminUpdateKpiDefinition = (id: number, input: Partial<KpiDefinitio
 export const adminArchiveKpiDefinition = (id: number) =>
   api.delete<{ ok: boolean; definition: KpiDefinition }>(`${ADMIN_BASE}/kpi-definitions/${id}`).then((r) => r.data.definition);
 
+/* Permanent delete. Removes the definition AND all its values (cascade).
+   The server refuses (409) unless confirmValueCount equals the real value count.
+   Calling without confirmValueCount deletes nothing and returns the counts in the 409 body,
+   which is how the UI learns the count before asking for confirmation. */
+export interface KpiPermanentDeleteResponse {
+  ok: boolean;
+  error?: string;
+  valueCount?: number;
+  liveValueCount?: number;
+  deleted?: { id: number; key: string; name: string };
+}
+
+export const adminPermanentlyDeleteKpiDefinition = (id: number, confirmValueCount?: number) =>
+  api
+    .delete<KpiPermanentDeleteResponse>(`${ADMIN_BASE}/kpi-definitions/${id}/permanent`, {
+      params: confirmValueCount === undefined ? undefined : { confirmValueCount },
+    })
+    .then((r) => r.data);
+
+/* Probe: returns the value counts without deleting anything (server answers 409 without confirmation). */
+export const adminProbeKpiDefinitionValueCount = (id: number) =>
+  adminPermanentlyDeleteKpiDefinition(id)
+    .then((data) => data)
+    .catch((error: any) => {
+      if (error?.response?.status === 409 && error.response.data) return error.response.data as KpiPermanentDeleteResponse;
+      throw error;
+    });
+
 /* ---- Admin: KPI values ---- */
 export interface DraftValueInput {
   kpiId: number; periodType: KpiPeriodType; periodStart: string; periodEnd: string;
@@ -281,6 +309,92 @@ export const adminGetKpiHistory = (kpiId: number, periodType: KpiPeriodType, sta
 
 export const adminDeleteKpiValue = (id: number) =>
   api.delete<{ ok: boolean; deletedId: number; mode: "hard" | "soft" }>(`${ADMIN_BASE}/kpi-values/${id}`).then((r) => r.data);
+
+/* ---- Alle Werte inkl. Historie, endgültiges Löschen ---- */
+
+/** Admin history row: includes soft-deleted values (deletedAt set), which the normal read path hides. */
+export interface KpiValueHistoryRow extends KpiValue {
+  deletedAt?: string | null;
+}
+
+export const adminListAllKpiValues = (kpiId: number) =>
+  api.get<{ ok: boolean; values: KpiValueHistoryRow[] }>(`${ADMIN_BASE}/kpi-definitions/${kpiId}/values`).then((r) => r.data.values);
+
+export const adminPermanentlyDeleteKpiValue = (id: number) =>
+  api.delete<{ ok: boolean; deletedId: number }>(`${ADMIN_BASE}/kpi-values/${id}/permanent`).then((r) => r.data);
+
+export interface KpiAllValuesDeleteResponse {
+  ok: boolean;
+  error?: string;
+  valueCount?: number;
+}
+
+/** Löscht alle Werte einer KPI. Ohne exakte Anzahl wird nichts gelöscht (409 mit der echten Anzahl). */
+export const adminPermanentlyDeleteAllKpiValues = (kpiId: number, confirmValueCount: number) =>
+  api.delete<KpiAllValuesDeleteResponse>(`${ADMIN_BASE}/kpi-definitions/${kpiId}/values/permanent`, {
+    params: { confirmValueCount },
+    validateStatus: (status) => status < 500,
+  }).then((r) => r.data);
+
+/* ---- KPI-Vergleiche ---- */
+
+export interface KpiComparisonDef {
+  id: number;
+  name: string;
+  labelA: string;
+  startA: string;
+  endA: string;
+  labelB: string;
+  startB: string;
+  endB: string;
+  sortOrder: number;
+  active: boolean;
+}
+
+export interface KpiComparisonInput {
+  name: string;
+  labelA: string;
+  startA: string;
+  endA: string;
+  labelB: string;
+  startB: string;
+  endB: string;
+}
+
+export interface KpiComparisonKpiRow {
+  kpiId: number;
+  key: string;
+  name: string;
+  unit: string | null;
+  unitLabel: string | null;
+  decimals: number | null;
+  evaluationDirection: string | null;
+  a: { value: number | null; count: number; method: string | null };
+  b: { value: number | null; count: number; method: string | null };
+  delta: number | null;
+  deltaPct: number | null;
+  trend: { delta: number; direction: "up" | "down" | "flat" } | null;
+}
+
+export interface KpiComparisonReport {
+  id: number;
+  name: string;
+  a: { label: string; start: string; end: string };
+  b: { label: string; start: string; end: string };
+  kpis: KpiComparisonKpiRow[];
+}
+
+export const adminListKpiComparisons = () =>
+  api.get<{ ok: boolean; comparisons: KpiComparisonDef[] }>(`${ADMIN_BASE}/kpi-comparisons`).then((r) => r.data.comparisons);
+
+export const adminCreateKpiComparison = (input: KpiComparisonInput) =>
+  api.post<{ ok: boolean; comparison: KpiComparisonDef }>(`${ADMIN_BASE}/kpi-comparisons`, input).then((r) => r.data.comparison);
+
+export const adminDeleteKpiComparison = (id: number) =>
+  api.delete<{ ok: boolean; deletedId: number }>(`${ADMIN_BASE}/kpi-comparisons/${id}`).then((r) => r.data);
+
+export const getKpiComparisonReport = () =>
+  api.get<{ ok: boolean; comparisons: KpiComparisonReport[] }>(`${READ_BASE}/kpi-comparisons/report`).then((r) => r.data.comparisons);
 
 export const adminListKpiValuesForPeriod = (periodType: KpiPeriodType, start: string, end: string) =>
   api.get<{ ok: boolean; values: KpiValue[] }>(`${ADMIN_BASE}/kpi-values/period`, { params: { periodType, start, end } }).then((r) => r.data.values);

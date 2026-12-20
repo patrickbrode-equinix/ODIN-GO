@@ -44,11 +44,57 @@ export interface DisplayConfigResponse {
   profile: DisplayProfileConfig;
 }
 
+/** Eine Schicht-Gruppe (Früh / Spät / Nacht) mit allen Mitarbeitenden. */
+export interface TvShiftGroupMember {
+  employeeName: string;
+  shiftCode: string;
+  shiftName: string;
+  status: "active" | "upcoming";
+  roles: string[];
+}
+
+export interface TvShiftGroup {
+  shiftType: string;
+  label: string;
+  colorHex: string | null;
+  status: "active" | "upcoming";
+  targetKind: "end" | "start";
+  targetAt: string | null;
+  windowStart: string | null;
+  windowEnd: string | null;
+  members: TvShiftGroupMember[];
+}
+
+/** Persistente Oberleiste, Einstellungen im Display-Profil (statusBarConfig). */
+export interface TvStatusBarConfig {
+  enabled: boolean;
+  showClock: boolean;
+  showWeather: boolean;
+  showStock: boolean;
+}
+
+export interface TvTopBar {
+  config: TvStatusBarConfig;
+  weather: {
+    available: boolean;
+    location: { city?: string | null } | null;
+    current: { temperature: number | null; weatherCode: number | null; isDay: boolean } | null;
+  } | null;
+  stock: {
+    symbol: string;
+    available: boolean;
+    currency: string | null;
+    price: number | null;
+    changePercent: number | null;
+  } | null;
+}
+
 export interface DisplayDataResponse {
   ok: boolean;
   generatedAt: string;
+  topBar: TvTopBar | null;
   kpis: { operational: unknown[]; workforce: unknown[] };
-  shiftOverview: { asOf: string; timeZone?: string; counts: Record<string, number>; pages: unknown[][]; total: number };
+  shiftOverview: { asOf: string; timeZone?: string; counts: Record<string, number>; groups: TvShiftGroup[]; pages: unknown[][]; total: number };
   handovers: { pages: unknown[][]; total: number };
   escalations: { pages: unknown[][]; total: number };
   ideas: { pages: unknown[][]; total: number };

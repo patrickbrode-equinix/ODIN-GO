@@ -6,6 +6,7 @@
 /* ================================================ */
 
 import { useLanguage } from '../../context/LanguageContext';
+import { FieldHelp } from "../ui/FieldHelp";
 
 export type PreferenceType =
   | 'unwanted_shifts'
@@ -100,7 +101,7 @@ export function PreferenceWeightSettings({ value, onChange, disabled = false }: 
           return (
             <div key={type} className="rounded-2xl border border-white/10 bg-slate-900/55 px-4 py-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="text-sm font-medium text-slate-200">{labels[type].label}</div>
+                <div className="flex items-center gap-1 text-sm font-medium text-slate-200">{labels[type].label}<FieldHelp text={isGerman ? "Stellt ein, wie stark dieser Wunsch beim Erstellen des Plans berücksichtigt wird. Der Regler reicht von 0 % (wird ignoriert) bis 100 % (immer eingehalten)." : "Sets how strongly this wish is respected when the plan is created. The slider goes from 0 % (ignored) to 100 % (always kept)."} /></div>
                 <div className="flex items-center gap-2">
                   {strength >= 100 ? (
                     <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-300">

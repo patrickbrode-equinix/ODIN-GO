@@ -25,6 +25,7 @@ import { PLANNING_YEARS } from '../../api/planningPeriods';
 import { getPlanningMonth, usePlanningDateStore } from '../../store/planningDateStore';
 import { CostControlPanel, type CostControlData } from '../shiftplan/CostControlPanel';
 import { getHessenHolidayMap } from '../../utils/deHolidays';
+import { FieldHelp } from "../ui/FieldHelp";
 
 /* ------------------------------------------------ */
 /* TYPES                                            */
@@ -505,8 +506,9 @@ export default function ShiftplanControlCenter() {
                 </button>
               ))}
             </div>
+            <FieldHelp text={isGerman ? "Wählt, für welchen Zeitraum ein Plan erstellt wird: ein Monat, ein Quartal, ein ganzes Jahr oder einzelne Monate." : "Chooses the period for the plan: one month, a quarter, a whole year or selected months."} />
 
-            {planningMode === 'month' && (
+            {planningMode === 'month' && (<>
               <select
                 value={selectedMonth}
                 disabled={generating}
@@ -518,9 +520,10 @@ export default function ShiftplanControlCenter() {
                   <option key={m} value={m}>{monthLabel(m, locale)}</option>
                 ))}
               </select>
-            )}
+              <FieldHelp text={isGerman ? "Wählt den Monat, für den ein Plan erstellt wird." : "Chooses the month for which a plan is created."} />
+            </>)}
 
-            {planningMode !== 'month' && (
+            {planningMode !== 'month' && (<>
               <select
                 value={selectedPlanningYear}
                 disabled={generating}
@@ -530,8 +533,9 @@ export default function ShiftplanControlCenter() {
               >
                 {yearOptions.map((year) => <option key={year} value={year}>{year}</option>)}
               </select>
-            )}
-            {planningMode === 'quarter' && (
+              <FieldHelp text={isGerman ? "Wählt das Jahr, für das die Planung erstellt wird." : "Chooses the year for which the plan is created."} />
+            </>)}
+            {planningMode === 'quarter' && (<>
               <select
                 value={selectedQuarter}
                 disabled={generating}
@@ -541,7 +545,8 @@ export default function ShiftplanControlCenter() {
               >
                 {[1, 2, 3, 4].map(quarter => <option key={quarter} value={quarter}>Q{quarter}</option>)}
               </select>
-            )}
+              <FieldHelp text={isGerman ? "Wählt das Quartal aus, also drei aufeinanderfolgende Monate, für die Planung." : "Chooses the quarter, meaning three consecutive months, for the plan."} />
+            </>)}
           </div>
 
           {planningMode === 'custom' && (
@@ -564,13 +569,16 @@ export default function ShiftplanControlCenter() {
                   );
                 })}
               </div>
+              <FieldHelp text={isGerman ? "Klicke auf die Monate, die in die Planung aufgenommen werden sollen. Ein erneuter Klick entfernt einen Monat wieder." : "Click the months that should be included in the plan. Clicking again removes a month."} />
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <button type="button" disabled={generating} onClick={() => setSelectedCustomMonths(Array.from({ length: 12 }, (_, index) => index + 1))} className="underline hover:text-foreground disabled:opacity-50">
                   {isGerman ? 'Alle auswählen' : 'Select all'}
                 </button>
+                <FieldHelp text={isGerman ? "Wählt alle zwölf Monate des Jahres für die Planung aus." : "Selects all twelve months of the year for the plan."} />
                 <button type="button" disabled={generating || selectedCustomMonths.length === 0} onClick={() => setSelectedCustomMonths([])} className="underline hover:text-foreground disabled:opacity-50">
                   {isGerman ? 'Auswahl aufheben' : 'Clear'}
                 </button>
+                <FieldHelp text={isGerman ? "Entfernt alle markierten Monate wieder aus der Auswahl." : "Removes all selected months from the selection."} />
                 <span>{selectedCustomMonths.length} {isGerman ? 'Monate ausgewählt' : 'months selected'}</span>
               </div>
             </div>
@@ -586,6 +594,7 @@ export default function ShiftplanControlCenter() {
                 onChange={(event) => setGenTitle(event.target.value)}
                 placeholder={isGerman ? 'Optionaler Titel für diese Planung' : 'Optional title for this plan'}
               />
+              <FieldHelp text={isGerman ? "Optionaler Name für diese Planung, damit sie später leichter zu finden ist." : "Optional name for this plan so it is easier to find later."} />
             </label>
             <label className="space-y-1 text-xs font-semibold text-muted-foreground md:row-span-1">
               {isGerman ? 'Beschreibung' : 'Description'}
@@ -598,6 +607,7 @@ export default function ShiftplanControlCenter() {
                 placeholder={isGerman ? 'z. B. Kurze Nachtschichten, andere Arbeitszeiten …' : 'e.g. short night shifts, different working hours …'}
                 className="w-full rounded-md border border-border/40 bg-background/75 px-3 py-2 text-sm font-normal text-foreground"
               />
+              <FieldHelp text={isGerman ? "Optionale Notiz zur Planung, etwa welche Besonderheiten gelten. Sie wird zusammen mit dem Entwurf angezeigt." : "Optional note about the plan, for example special conditions. It is shown together with the draft."} />
             </label>
           </div>
 
@@ -618,6 +628,7 @@ export default function ShiftplanControlCenter() {
                       ? (isGerman ? `${selectedCustomMonths.length} Monate ${selectedPlanningYear} erstellen` : `Generate ${selectedCustomMonths.length} months ${selectedPlanningYear}`)
                       : (isGerman ? `Jahresplanung ${selectedPlanningYear} erstellen` : `Generate year plan ${selectedPlanningYear}`)}
             </button>
+            <FieldHelp text={isGerman ? "Erstellt den gewählten Zeitraum als Planungsentwurf. Vorher wird um eine Bestätigung gebeten." : "Creates the chosen period as a planning draft. You are asked to confirm first."} />
             {confirmGenerate && (
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-100">
                 <span>
@@ -626,7 +637,9 @@ export default function ShiftplanControlCenter() {
                     : `Generate a connected plan for ${planningMode === 'quarter' ? `Q${selectedQuarter} ${selectedPlanningYear}` : planningMode === 'custom' ? `${selectedCustomMonths.length} selected months in ${selectedPlanningYear}` : selectedPlanningYear}?`}
                 </span>
                 <button type="button" disabled={planningMode === 'custom' && selectedCustomMonths.length === 0} onClick={() => void runGenerate()} className="rounded-md bg-emerald-600 px-3 py-1 font-bold text-white hover:bg-emerald-500 disabled:opacity-50">{isGerman ? 'Ja, generieren' : 'Yes, generate'}</button>
+                <FieldHelp text={isGerman ? "Bestätigt die Erstellung und startet die Planung für den angezeigten Zeitraum." : "Confirms the creation and starts the planning for the period shown."} />
                 <button type="button" onClick={() => setConfirmGenerate(false)} className="rounded-md border border-border/40 px-3 py-1 text-muted-foreground hover:text-foreground">{t('common.cancel')}</button>
+                <FieldHelp text={isGerman ? "Bricht die Planung ab. Es wird nichts erstellt." : "Cancels the planning. Nothing is created."} />
               </div>
             )}
           </div>
@@ -643,6 +656,7 @@ export default function ShiftplanControlCenter() {
                 {isGerman ? 'Zu den Entwürfen' : 'Go to drafts'}
               </a>
               <button type="button" onClick={() => setGenResult(null)} className="text-xs underline hover:text-white">{isGerman ? 'Schließen' : 'Close'}</button>
+              <FieldHelp text={isGerman ? "Blendet diese Erfolgsmeldung aus." : "Hides this success message."} />
             </div>
           )}
         </div>
@@ -675,6 +689,7 @@ export default function ShiftplanControlCenter() {
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span className="flex-1">{error}</span>
           <button onClick={() => setError(null)} className="text-xs underline hover:text-red-300">{isGerman ? 'Schließen' : 'Close'}</button>
+          <FieldHelp text={isGerman ? "Blendet diese Fehlermeldung aus." : "Hides this error message."} />
         </div>
       )}
       <EnterpriseCard>
@@ -701,6 +716,7 @@ export default function ShiftplanControlCenter() {
                   ? (isGerman ? 'Nur manuelle Mitarbeiter aktiv' : 'Manual-only filter active')
                   : (isGerman ? 'Nur manuelle Mitarbeiter' : 'Manual employees only')}
               </button>
+              <FieldHelp text={isGerman ? "Zeigt nur die manuell angelegten Mitarbeiter an. Ein erneuter Klick zeigt wieder alle." : "Shows only the manually added employees. Click again to show everyone."} />
               {selectedMonthManualSummary?.count ? (
                 <span className="inline-flex items-center rounded-full border border-amber-400/30 bg-amber-500/15 px-2.5 py-1 text-[11px] font-black uppercase tracking-[0.2em] text-amber-200">
                   {selectedMonthManualSummary.count} {isGerman ? 'manuelle Quelle(n)' : 'manual source(s)'}
@@ -722,6 +738,7 @@ export default function ShiftplanControlCenter() {
               className="h-9 bg-background/75 text-sm"
               disabled={manualEmployeesSaving}
             />
+            <FieldHelp text={isGerman ? "Name eines Mitarbeiters, der nicht aus dem Excel-Import stammt. Mit Enter oder „Manuell anlegen“ wird er übernommen." : "Name of an employee who does not come from the Excel import. Press Enter or 'Add manual employee' to save them."} />
             <button
               onClick={handleCreateManualEmployee}
               disabled={manualEmployeesSaving || !manualEmployeeDraft.trim()}
@@ -730,6 +747,7 @@ export default function ShiftplanControlCenter() {
               <Users className="w-3.5 h-3.5" />
               {isGerman ? 'Manuell anlegen' : 'Add manual employee'}
             </button>
+            <FieldHelp text={isGerman ? "Legt den eingegebenen Namen als manuellen Mitarbeiter für diesen Monat an. Der Button ist erst aktiv, wenn ein Name eingegeben ist." : "Adds the entered name as a manual employee for this month. The button is active once a name has been entered."} />
           </div>
         </div>
         <div className="mt-4 flex flex-wrap gap-2.5">
@@ -749,6 +767,7 @@ export default function ShiftplanControlCenter() {
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
+                <FieldHelp text={isGerman ? "Entfernt diesen manuellen Mitarbeiter aus der Planung dieses Monats." : "Removes this manual employee from this month's plan."} />
               </div>
             );
           }) : (
@@ -775,29 +794,34 @@ export default function ShiftplanControlCenter() {
               <span className="text-xs text-muted-foreground">{t('sc.created')}: {formatDT(activeDraft.created_at, locale)} {t('sc.by')} {activeDraft.created_by}</span>
             </div>
             <div className="flex items-center gap-2">
-              {activeDraft.status === 'draft' && (
+              {activeDraft.status === 'draft' && (<>
                 <button onClick={() => handleStatusChange(activeDraft.id, 'in_review')} className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-md bg-amber-600/20 border border-amber-500/30 text-amber-400 hover:bg-amber-600/30 transition">
                   <Eye className="w-3.5 h-3.5" /> {t('sc.markInReview')}
                 </button>
-              )}
-              {(activeDraft.status === 'draft' || activeDraft.status === 'in_review') && (
+                <FieldHelp text={isGerman ? "Setzt den Entwurf auf „In Prüfung“, damit andere Personen ihn kontrollieren können." : "Sets the draft to 'In review' so others can check it."} />
+              </>)}
+              {(activeDraft.status === 'draft' || activeDraft.status === 'in_review') && (<>
                 <button onClick={() => handleStatusChange(activeDraft.id, 'approved')} className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-md bg-green-600/20 border border-green-500/30 text-green-400 hover:bg-green-600/30 transition">
                   <CheckCircle2 className="w-3.5 h-3.5" /> {t('sc.approve')}
                 </button>
-              )}
-              {activeDraft.status === 'approved' && (
+                <FieldHelp text={isGerman ? "Markiert den Entwurf als freigegeben. Danach kann der Plan aktiviert werden." : "Marks the draft as approved. The plan can then be activated."} />
+              </>)}
+              {activeDraft.status === 'approved' && (<>
                 <button onClick={() => setConfirmActivate(true)} className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-md bg-emerald-600 text-white hover:bg-emerald-500 transition font-medium">
                   <ArrowRight className="w-3.5 h-3.5" /> {t('sc.activatePlan')}
                 </button>
-              )}
+                <FieldHelp text={isGerman ? "Aktiviert den freigegebenen Plan, damit er als gültiger Dienstplan gilt. Vorher wird um eine Bestätigung gebeten." : "Activates the approved plan so it counts as the valid shift plan. You are asked to confirm first."} />
+              </>)}
               <button onClick={() => handleExport(activeDraft.id)} className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-md border border-border/40 bg-background/60 text-muted-foreground hover:text-foreground hover:bg-background/80 transition">
                 <FileSpreadsheet className="w-3.5 h-3.5" /> {t('sc.excelExport')}
               </button>
-              {activeDraft.status !== 'activated' && (
+              <FieldHelp text={isGerman ? "Lädt diesen Entwurf als Excel-Datei herunter." : "Downloads this draft as an Excel file."} />
+              {activeDraft.status !== 'activated' && (<>
                 <button onClick={() => handleDelete(activeDraft.id)} className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-md border border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20 transition">
                   <Trash2 className="w-3.5 h-3.5" /> {t('sc.discard')}
                 </button>
-              )}
+                <FieldHelp text={isGerman ? "Verwirft diesen Entwurf. Das lässt sich nicht rückgängig machen." : "Discards this draft. This cannot be undone."} />
+              </>)}
             </div>
           </div>
         </EnterpriseCard>
@@ -821,9 +845,11 @@ export default function ShiftplanControlCenter() {
               <button onClick={() => setConfirmActivate(false)} className="px-4 py-2 text-sm rounded-md border border-border/40 bg-background/60 hover:bg-background/80 text-muted-foreground transition">
                 {t('common.cancel')}
               </button>
+              <FieldHelp text={isGerman ? "Schließt den Dialog, ohne den Plan zu aktivieren." : "Closes the dialog without activating the plan."} />
               <button onClick={handleActivate} className="px-4 py-2 text-sm rounded-md bg-emerald-600 hover:bg-emerald-500 text-white transition font-medium">
                 {t('sc.confirmActivate')}
               </button>
+              <FieldHelp text={isGerman ? "Aktiviert den Plan. Dieser Schritt lässt sich nicht rückgängig machen." : "Activates the plan. This step cannot be undone."} />
             </div>
           </div>
         </div>
@@ -886,6 +912,7 @@ export default function ShiftplanControlCenter() {
                     <div className="grid gap-3 md:grid-cols-[1fr_2fr_auto] md:items-end">
                       <label className="space-y-1 text-xs font-semibold text-muted-foreground">
                         {isGerman ? 'Titel' : 'Title'}
+                        <FieldHelp text={isGerman ? "Der Name dieses Entwurfs, damit er in der Liste leicht zu finden ist. Gesperrt, sobald der Plan aktiviert ist." : "The name of this draft so it is easy to find in the list. Locked once the plan is activated."} />
                         <Input
                           value={draftTitle}
                           maxLength={200}
@@ -896,6 +923,7 @@ export default function ShiftplanControlCenter() {
                       </label>
                       <label className="space-y-1 text-xs font-semibold text-muted-foreground">
                         {isGerman ? 'Beschreibung' : 'Description'}
+                        <FieldHelp text={isGerman ? "Eine kurze Beschreibung des Entwurfs. Auch sie ist gesperrt, sobald der Plan aktiviert ist." : "A short description of the draft. Also locked once the plan is activated."} />
                         <Input
                           value={draftDescription}
                           maxLength={2000}
@@ -912,6 +940,7 @@ export default function ShiftplanControlCenter() {
                       >
                         {draftMetadataSaving ? (isGerman ? 'Speichert...' : 'Saving...') : (isGerman ? 'Draft speichern' : 'Save draft')}
                       </button>
+                      <FieldHelp text={isGerman ? "Speichert Titel und Beschreibung dieses Entwurfs." : "Saves the title and description of this draft."} />
                     </div>
                   </div>
                   <CostControlPanel costControl={activeDraft.cost_control} isGerman={isGerman} />
@@ -1191,6 +1220,7 @@ export function DraftShiftTable({ draft, manualOnly = false, onCellChange, onSwa
         >
           {isGerman ? (showHolidays ? 'Feiertage an' : 'Feiertage aus') : (showHolidays ? 'Holidays on' : 'Holidays off')}
         </button>
+        <FieldHelp text={isGerman ? "Blendet die Feiertage mit ihrem Namen in der Datumsleiste ein oder aus." : "Shows or hides public holidays with their name in the date bar."} />
         <button
           type="button"
           onClick={() => setEditMode((current) => !current)}
@@ -1199,6 +1229,7 @@ export function DraftShiftTable({ draft, manualOnly = false, onCellChange, onSwa
         >
           {editMode ? (isGerman ? 'Bearbeitung beenden' : 'Stop editing') : (isGerman ? 'Draft manuell bearbeiten' : 'Edit draft manually')}
         </button>
+        <FieldHelp text={isGerman ? "Schaltet den manuellen Bearbeitungsmodus ein oder aus. In diesem Modus kannst du Schichten in den Zellen tauschen oder setzen." : "Turns manual edit mode on or off. In this mode you can swap or set shifts in the cells."} />
       </div>
       {manualOnly && employees.length === 0 && (
         <div className="rounded-lg border border-dashed border-amber-400/20 bg-amber-500/5 px-4 py-3 text-sm text-muted-foreground">
@@ -1221,6 +1252,7 @@ export function DraftShiftTable({ draft, manualOnly = false, onCellChange, onSwa
                 className="ml-auto inline-flex items-center gap-1 rounded-lg border border-border/40 px-2.5 py-1 font-bold text-foreground transition hover:bg-muted/40 disabled:opacity-40">
                 <Undo2 className="h-3.5 w-3.5" />{isGerman ? 'Rückgängig' : 'Undo'}{history.length ? ` (${history.length})` : ''}
               </button>
+              <FieldHelp text={isGerman ? "Macht die letzte Änderung an der Planung rückgängig. Die Zahl zeigt, wie viele Schritte möglich sind." : "Undoes the last change to the plan. The number shows how many steps are possible."} />
             </div>
             {selA && !selB ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -1231,14 +1263,16 @@ export function DraftShiftTable({ draft, manualOnly = false, onCellChange, onSwa
                   {shiftOptions.filter((code) => code).map((code) => <option key={code} value={code}>{code}</option>)}
                   <option value="__clear__">{isGerman ? '– (Schicht entfernen)' : '– (remove shift)'}</option>
                 </select>
+                <FieldHelp text={isGerman ? "Setzt die gewählte Schicht in die markierte Zelle. „Schicht entfernen“ leert die Zelle wieder." : "Sets the chosen shift in the selected cell. 'Remove shift' empties the cell again."} />
                 {onColoChange && (codeOf(selA) || getColoMark(coloMarks, selA.employeeName, `${draft.month}-${String(selA.day).padStart(2, '0')}`)) ? (
-                  <button type="button" disabled={busy}
+                  <><button type="button" disabled={busy}
                     onClick={() => { const cell = selA; const marked = Boolean(getColoMark(coloMarks, cell.employeeName, `${draft.month}-${String(cell.day).padStart(2, '0')}`)); void runEdit(async () => { await onColoChange(cell.employeeName, cell.day, !marked); resetSelection(); }); }}
                     className="rounded border border-cyan-400/40 px-2 py-1 font-bold text-cyan-200 hover:bg-cyan-500/10 disabled:opacity-50">
                     {isGerman ? 'Colo umschalten' : 'Toggle Colo'}
-                  </button>
+                  </button><FieldHelp text={isGerman ? "Schaltet die Colo-Markierung für diese Zelle ein oder aus." : "Turns the Colo mark for this cell on or off."} /></>
                 ) : null}
                 <button type="button" onClick={resetSelection} className="rounded border border-border/40 px-2 py-1 text-muted-foreground hover:bg-muted/40">{isGerman ? 'Abbrechen' : 'Cancel'}</button>
+                <FieldHelp text={isGerman ? "Bricht die Auswahl ab, ohne etwas zu ändern." : "Cancels the selection without changing anything."} />
               </div>
             ) : null}
             {selA && selB ? (
@@ -1248,7 +1282,9 @@ export function DraftShiftTable({ draft, manualOnly = false, onCellChange, onSwa
                 <span className="font-semibold text-foreground">{cellLabel(selB)} · {codeOf(selB) || '–'}</span>
                 <button type="button" onClick={doSwap} disabled={busy || !onSwap}
                   className="rounded bg-blue-600 px-3 py-1 font-bold text-white hover:bg-blue-500 disabled:opacity-50">{busy ? '…' : (isGerman ? 'Tauschen' : 'Swap')}</button>
+                <FieldHelp text={isGerman ? "Tauscht die Schichten der beiden markierten Zellen. Die Änderung wird gespeichert." : "Swaps the shifts of the two selected cells. The change is saved."} />
                 <button type="button" onClick={resetSelection} className="rounded border border-border/40 px-2 py-1 text-muted-foreground hover:bg-muted/40">{isGerman ? 'Abbrechen' : 'Cancel'}</button>
+                <FieldHelp text={isGerman ? "Bricht die Auswahl ab, ohne etwas zu ändern." : "Cancels the selection without changing anything."} />
               </div>
             ) : null}
             {editError ? <div className="rounded border border-red-500/30 bg-red-500/10 px-2 py-1 text-red-300">{editError}</div> : null}
@@ -1257,6 +1293,7 @@ export function DraftShiftTable({ draft, manualOnly = false, onCellChange, onSwa
                 <div className="mb-1 flex items-center gap-2 font-bold">
                   <AlertTriangle className="h-3.5 w-3.5" />{isGerman ? 'Hinweise zur letzten Änderung (nur Warnung, Änderung ist gespeichert)' : 'Hints for the last change (warning only, the change is saved)'}
                   <button type="button" onClick={() => setTouched([])} className="ml-auto text-[10px] font-normal underline">{isGerman ? 'ausblenden' : 'hide'}</button>
+                  <FieldHelp text={isGerman ? "Blendet die Hinweise zur letzten Änderung aus." : "Hides the hints about the last change."} />
                 </div>
                 <ul className="list-disc space-y-0.5 pl-5">
                   {issues.map((entry, index) => <li key={`${entry.cell.employeeName}-${entry.cell.day}-${index}`}>{cellLabel(entry.cell)}: {entry.text}</li>)}
@@ -1596,6 +1633,7 @@ function PlanningBasisView({ basis, loading, onReload, manualOnly = false }: { b
     return (
       <div className="text-center py-6 text-muted-foreground text-xs">
         <button onClick={onReload} className="text-blue-400 underline">{t('sc.loadPlanningBasis')}</button>
+        <FieldHelp text={isGerman ? "Lädt die Planungsbasis für diesen Monat, also die Mitarbeiter- und Schichtdaten, auf denen der Plan aufbaut." : "Loads the planning basis for this month, meaning the employee and shift data the plan is built on."} />
       </div>
     );
   }
@@ -1614,6 +1652,7 @@ function PlanningBasisView({ basis, loading, onReload, manualOnly = false }: { b
             </span>
           )}
           <button onClick={onReload} className="text-xs text-blue-400 underline">{t('common.refresh')}</button>
+          <FieldHelp text={isGerman ? "Lädt die Planungsbasis neu, damit Änderungen sichtbar werden." : "Reloads the planning basis so changes become visible."} />
         </div>
       </div>
 

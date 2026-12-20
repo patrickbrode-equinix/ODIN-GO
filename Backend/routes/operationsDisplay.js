@@ -17,6 +17,9 @@ import {
 } from "../services/operationsTvAccess.js";
 import { parseCookies, buildTvSessionCookie, buildClearTvSessionCookie, TV_SESSION_COOKIE } from "../lib/tvSessionCookie.js";
 import { createTvLoginLimiter } from "../lib/tvLoginLimiter.js";
+import { getWeatherSnapshot, FALLBACK_LOCATION } from "./odinGo.js";
+import { getEqixQuote } from "./market.js";
+import { normalizeStatusBarConfig, buildShiftGroups } from "../lib/tvDisplayExtras.js";
 
 const router = express.Router();
 const loginLimiter = createTvLoginLimiter();
@@ -132,11 +135,31 @@ router.get("/config", requireTvSession, async (req, res) => {
   }
 });
 
+/* Oberleiste: Wetter und EQIX-Kurs nur laden, wenn sie im Profil aktiviert sind.
+   Ein Ausfall eines Dienstes darf die TV-Daten nie blockieren. */
+async function settleOrNull(task) {
+  try {
+    return await task();
+  } catch (error) {
+    console.warn("[ops-display] top bar source unavailable", error?.message || error);
+    return null;
+  }
+}
+
+async function buildTopBarPayload(rawConfig) {
+  const config = normalizeStatusBarConfig(rawConfig);
+  if (!config.enabled) return null;
+  const [weather, stock] = await Promise.all([
+    config.showWeather ? settleOrNull(() => getWeatherSnapshot(FALLBACK_LOCATION)) : null,
+    config.showStock ? settleOrNull(() => getEqixQuote()) : null,
+  ]);
+  return { config, weather, stock };
+}
+
 router.get("/data", requireTvSession, async (req, res) => {
   try {
     const profile = await getProfile();
     const pageSize = profile.maxEntriesPerSlide || 4;
-    const namePageSize = profile.maxNamesPerSlide || 8;
 
     const [kpisRaw, handovers, escalations, ideas, weeklyActions, shiftOverview] = await Promise.all([
       getKpiOverview({ surface: "tv" }),
@@ -152,10 +175,12 @@ router.get("/data", requireTvSession, async (req, res) => {
       ...entry,
       employeeName: formatEmployeeName(entry.employeeName, profile.nameDisplayMode),
     }));
+    const shiftGroups = buildShiftGroups(shiftEntries);
 
     res.json({
       ok: true,
       generatedAt: new Date().toISOString(),
+      topBar: await buildTopBarPayload(profile.statusBarConfig),
       kpis: {
         operational: kpis.filter((k) => k.kpi.category === "operational").slice(0, profile.maxKpisPerSlide || 6),
         workforce: kpis.filter((k) => k.kpi.category === "workforce").slice(0, profile.maxKpisPerSlide || 6),
@@ -164,7 +189,8 @@ router.get("/data", requireTvSession, async (req, res) => {
         asOf: shiftOverview.asOf,
         timeZone: shiftOverview.timeZone,
         counts: shiftOverview.counts,
-        pages: paginate(shiftEntries, namePageSize),
+        groups: shiftGroups,
+        pages: shiftGroups.length ? [shiftGroups] : [],
         total: shiftEntries.length,
       },
       handovers: { pages: paginate(handovers, pageSize), total: handovers.length },

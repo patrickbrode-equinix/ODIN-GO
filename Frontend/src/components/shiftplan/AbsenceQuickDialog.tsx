@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
 import { createAbsence, type Absence } from "../../api/absences";
+import { FieldHelp } from "../ui/FieldHelp";
 
 const TYPE_OPTIONS: Array<{ value: Absence["type"]; de: string; en: string }> = [
   { value: "VACATION", de: "Urlaub", en: "Vacation" },
@@ -105,7 +106,7 @@ export function AbsenceQuickDialog({ employeeName, year, monthIndex1, isGerman, 
         <div className="space-y-3 py-2 text-sm">
           <div><span className="text-muted-foreground">{isGerman ? "Mitarbeiter:" : "Employee:"}</span> <strong>{employeeName}</strong></div>
           <label className="block space-y-1">
-            <span className="text-xs text-muted-foreground">{isGerman ? "Art" : "Type"}</span>
+            <span className="text-xs text-muted-foreground">{isGerman ? "Art" : "Type"}<FieldHelp text={isGerman ? "Die Art der Abwesenheit, z. B. Urlaub, Krank oder Seminar. Sie erscheint so im Schichtplan." : "The type of absence, e.g. vacation, sick or training. It is shown this way in the shift plan."} /></span>
             <select className={inputCls} value={type} onChange={(e) => setType(e.target.value as Absence["type"])}>
               {TYPE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>{isGerman ? option.de : option.en}</option>
@@ -114,11 +115,11 @@ export function AbsenceQuickDialog({ employeeName, year, monthIndex1, isGerman, 
           </label>
           <div className="grid grid-cols-2 gap-3">
             <label className="block space-y-1">
-              <span className="text-xs text-muted-foreground">{isGerman ? "Von" : "From"}</span>
+              <span className="text-xs text-muted-foreground">{isGerman ? "Von" : "From"}<FieldHelp text={isGerman ? "Der erste Tag der Abwesenheit. Standardmäßig ist es der 1. des angezeigten Monats." : "The first day of the absence. By default it is the 1st of the month shown."} /></span>
               <input type="date" className={inputCls} value={from} onChange={(e) => { setFrom(e.target.value); if (!to || e.target.value > to) setTo(e.target.value); }} />
             </label>
             <label className="block space-y-1">
-              <span className="text-xs text-muted-foreground">{isGerman ? "Bis (inklusive)" : "To (inclusive)"}</span>
+              <span className="text-xs text-muted-foreground">{isGerman ? "Bis (inklusive)" : "To (inclusive)"}<FieldHelp text={isGerman ? "Der letzte Tag der Abwesenheit. Dieser Tag zählt noch mit dazu." : "The last day of the absence. This day is included."} /></span>
               <input type="date" className={inputCls} min={from || undefined} value={to} onChange={(e) => setTo(e.target.value)} />
             </label>
           </div>
@@ -128,16 +129,18 @@ export function AbsenceQuickDialog({ employeeName, year, monthIndex1, isGerman, 
               : `${counts.calendar} calendar days, ${counts.weekdays} weekdays (Mon–Fri).`}
           </div>
           <label className="block space-y-1">
-            <span className="text-xs text-muted-foreground">{isGerman ? "Notiz (optional)" : "Note (optional)"}</span>
+            <span className="text-xs text-muted-foreground">{isGerman ? "Notiz (optional)" : "Note (optional)"}<FieldHelp text={isGerman ? "Ein kurzer Hinweis zur Abwesenheit. Bleibt das Feld leer, wird automatisch „Via Schichtplan (Rechtsklick)“ eingetragen." : "A short remark about the absence. If left empty, „Via Schichtplan (Rechtsklick)“ is entered automatically."} /></span>
             <input type="text" className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
           </label>
           {error && <p className="text-xs text-red-400">{error}</p>}
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose} disabled={saving}>{isGerman ? "Abbrechen" : "Cancel"}</Button>
+          <FieldHelp text={isGerman ? "Schließt das Fenster, ohne eine Abwesenheit einzutragen." : "Closes the window without entering an absence."} />
           <Button onClick={() => void save()} disabled={saving}>
             {saving ? (isGerman ? "Wird gespeichert…" : "Saving…") : (isGerman ? "Abwesenheit speichern" : "Save absence")}
           </Button>
+          <FieldHelp text={isGerman ? "Trägt die Abwesenheit für alle Tage im gewählten Zeitraum ein. Dabei wird nichts anderes im Plan verändert." : "Enters the absence for all days in the chosen period. Nothing else in the plan is changed."} />
         </DialogFooter>
       </DialogContent>
     </Dialog>

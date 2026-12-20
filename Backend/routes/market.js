@@ -149,52 +149,27 @@ router.get("/eqix/history", requireApplicationKey, async (_req, res) => {
   }
 });
 
-router.get("/eqix", requireApplicationKey, async (_req, res) => {
+/** EQIX quote with 5-minute cache. Shared by the market route and the TV top bar. */
+export async function getEqixQuote() {
   if (cachedEqixQuote && Date.now() - cachedEqixQuote.fetchedAt < CACHE_TTL_MS) {
-    return res.json({
-      ...cachedEqixQuote.data,
-      cached: true,
-      stale: false,
-    });
+    return { ...cachedEqixQuote.data, cached: true, stale: false };
   }
-
   try {
     const data = await fetchEqixQuote();
-    cachedEqixQuote = {
-      data,
-      fetchedAt: Date.now(),
-    };
-
-    return res.json({
-      ...data,
-      cached: false,
-      stale: false,
-    });
+    cachedEqixQuote = { data, fetchedAt: Date.now() };
+    return { ...data, cached: false, stale: false };
   } catch (error) {
     console.warn("[market] EQIX quote unavailable", error);
-
-    if (cachedEqixQuote) {
-      return res.json({
-        ...cachedEqixQuote.data,
-        cached: true,
-        stale: true,
-      });
-    }
-
-    return res.json({
-      symbol: "EQIX",
-      available: false,
-      currency: "USD",
-      marketState: null,
-      price: null,
-      change: null,
-      changePercent: null,
-      asOf: null,
-      source: "yahoo-finance",
-      cached: false,
-      stale: false,
-    });
+    if (cachedEqixQuote) return { ...cachedEqixQuote.data, cached: true, stale: true };
+    return {
+      symbol: "EQIX", available: false, currency: "USD", marketState: null, price: null,
+      change: null, changePercent: null, asOf: null, source: "yahoo-finance", cached: false, stale: false,
+    };
   }
+}
+
+router.get("/eqix", requireApplicationKey, async (_req, res) => {
+  res.json(await getEqixQuote());
 });
 
 export default router;

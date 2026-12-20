@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import type { AccessLevel } from "../context/AuthContext";
 import AccessDenied from "../components/pages/AccessDenied";
 import { getDefaultRouteForCurrentMode } from "../config/appMode";
+import { FieldHelp } from "../components/ui/FieldHelp";
 
 type Props = {
   pageKey: string;
@@ -51,6 +52,7 @@ function AdminUnlockGate() {
         </p>
         <label className="mt-6 block text-xs font-semibold uppercase tracking-wider text-slate-400" htmlFor="shiftplanner-admin-password">
           Admin-Passwort
+          <FieldHelp text={"Das Admin-Passwort schaltet den Adminbereich frei. Es ist nur für Administratoren bestimmt."} />
         </label>
         <input
           id="shiftplanner-admin-password"
@@ -68,8 +70,9 @@ function AdminUnlockGate() {
           disabled={submitting || !password}
           className="mt-5 h-11 w-full rounded-lg bg-blue-600 px-4 text-sm font-bold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {submitting ? "Freigabe wird geprueft..." : "Adminbereich oeffnen"}
+          {submitting ? "Freigabe wird geprüft..." : "Adminbereich öffnen"}
         </button>
+        <FieldHelp text={"Prüft das eingegebene Passwort und öffnet den Adminbereich, wenn es stimmt."} />
       </form>
     </div>
   );

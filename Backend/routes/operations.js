@@ -12,6 +12,7 @@ import { requireAuth } from "../middleware/authMiddleware.js";
 import { requirePageAccess } from "../middleware/requirePageAccess.js";
 import { getKpiOverview, getKpiHistory } from "../services/operationsKpi.js";
 import { getShiftOverview } from "../services/operationsShiftOverview.js";
+import { getKpiComparisonReport } from "../services/operationsKpiComparison.js";
 
 const router = express.Router();
 router.use(requireAuth);
@@ -28,6 +29,17 @@ router.get("/kpis", async (req, res) => {
     res.json({ ok: true, kpis: overview });
   } catch (error) {
     console.error("OPS KPI OVERVIEW ERROR:", error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+/* KPI-Vergleiche (Jahr/Quartal gegen Jahr/Quartal), nur lesend */
+router.get("/kpi-comparisons/report", async (req, res) => {
+  try {
+    const comparisons = await getKpiComparisonReport({ surface: surfaceOf(req) });
+    res.json({ ok: true, comparisons });
+  } catch (error) {
+    console.error("OPS KPI COMPARISON REPORT ERROR:", error);
     res.status(500).json({ ok: false, error: error.message });
   }
 });

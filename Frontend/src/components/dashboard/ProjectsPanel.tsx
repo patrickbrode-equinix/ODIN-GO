@@ -12,6 +12,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
+import { FieldHelp } from "../ui/FieldHelp";
 import { matchesSearch } from "../ui/SearchableSelect";
 import { Plus, Pencil, Check, X, FolderKanban, Calendar, User } from "lucide-react";
 
@@ -83,7 +84,8 @@ function CreateProjectForm({
   defaultCreator: string;
   employees: string[];
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const isGerman = language === "de";
   const [name, setName] = useState("");
   const [responsible, setResponsible] = useState("");
   const [expectedDone, setExpectedDone] = useState("");
@@ -127,7 +129,7 @@ function CreateProjectForm({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div className="space-y-1">
-          <Label className="text-xs text-slate-400">{t("projects.projectNameLabel")}</Label>
+          <Label className="flex items-center gap-1 text-xs text-slate-400">{t("projects.projectNameLabel")}<FieldHelp text={isGerman ? "Der Name des Projekts, damit alle es wiedererkennen. Pflichtfeld: Ohne Namen lässt sich das Projekt nicht anlegen." : "The name of the project so everyone can recognise it. Required: the project cannot be created without a name."} /></Label>
           <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -138,7 +140,7 @@ function CreateProjectForm({
         </div>
 
         <div className="space-y-1">
-          <Label className="text-xs text-slate-400">{t("projects.responsibleLabel")}</Label>
+          <Label className="flex items-center gap-1 text-xs text-slate-400">{t("projects.responsibleLabel")}<FieldHelp text={isGerman ? "Die Person, die für dieses Projekt verantwortlich ist und den Fortschritt im Blick behält. Das Feld darf leer bleiben." : "The person responsible for this project who keeps track of its progress. This field can stay empty."} /></Label>
           <Input
             value={responsible}
             onChange={(e) => setResponsible(e.target.value)}
@@ -148,7 +150,7 @@ function CreateProjectForm({
         </div>
 
         <div className="space-y-1">
-          <Label className="text-xs text-slate-400">{t("projects.endDateLabel")}</Label>
+          <Label className="flex items-center gap-1 text-xs text-slate-400">{t("projects.endDateLabel")}<FieldHelp text={isGerman ? "Bis wann das Projekt voraussichtlich abgeschlossen sein soll. Danach zeigt die Anzeige, wie viele Tage noch übrig sind." : "The date by which the project should be finished. The display then shows how many days are left."} /></Label>
           <Input
             type="date"
             value={expectedDone}
@@ -158,7 +160,7 @@ function CreateProjectForm({
         </div>
 
         <div className="space-y-1">
-          <Label className="text-xs text-slate-400">{t("projects.progressLabel")}: {progress}%</Label>
+          <Label className="flex items-center gap-1 text-xs text-slate-400">{t("projects.progressLabel")}: {progress}%<FieldHelp text={isGerman ? "Wie weit das Projekt schon ist, in Prozent. Den Wert kannst du später über den Stift-Button ändern." : "How far the project has progressed, in percent. You can change this later with the pencil button."} /></Label>
           <input
             type="range"
             min={0}
@@ -172,7 +174,7 @@ function CreateProjectForm({
       </div>
 
       <div className="space-y-1">
-        <Label className="text-xs text-slate-400">{t("projects.descriptionLabel")}</Label>
+        <Label className="flex items-center gap-1 text-xs text-slate-400">{t("projects.descriptionLabel")}<FieldHelp text={isGerman ? "Eine kurze Beschreibung, worum es im Projekt geht. Das Feld darf leer bleiben." : "A short description of what the project is about. This field can stay empty."} /></Label>
         <Textarea
           value={description}
           onChange={(e) => setDescription(e.target.value)}
@@ -183,7 +185,7 @@ function CreateProjectForm({
       </div>
 
       <div className="space-y-1">
-        <Label className="text-xs text-slate-400">{t("projects.participantsLabel")}</Label>
+        <Label className="flex items-center gap-1 text-xs text-slate-400">{t("projects.participantsLabel")}<FieldHelp text={isGerman ? "Wähle die Personen aus, die am Projekt mitarbeiten. Mit gedrückter Strg- bzw. Cmd-Taste sind mehrere Auswahlen möglich." : "Choose the people who work on the project. Hold Ctrl or Cmd to select several."} /></Label>
         <input
           value={participantSearch}
           onChange={(event) => setParticipantSearch(event.target.value)}
@@ -191,6 +193,7 @@ function CreateProjectForm({
           aria-label="Mitarbeiter suchen"
           className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-100 placeholder:text-slate-500"
         />
+        <FieldHelp text={isGerman ? "Tippe einen Namen ein, um die Liste unten einzugrenzen. Die Suche verändert deine Auswahl nicht." : "Type a name to narrow down the list below. Searching does not change your selection."} />
         <select multiple value={participants} onChange={(event) => {
           // Only the visible (filtered) options change; selected people that are filtered out stay selected.
           const visible = new Set([...event.currentTarget.options].map((option) => option.value));
@@ -199,6 +202,7 @@ function CreateProjectForm({
         }} className="min-h-32 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100">
           {employees.filter((employee) => matchesSearch(employee, participantSearch)).map((employee) => <option key={employee} value={employee}>{employee}</option>)}
         </select>
+        <FieldHelp text={isGerman ? "Hier siehst du die gefundenen Mitarbeiter. Ein Klick markiert sie als Projektbeteiligte." : "Here you see the matching employees. A click marks them as project participants."} />
         <p className="text-[11px] text-slate-500">{t("projects.participantsHint")}</p>
       </div>
 
@@ -212,9 +216,11 @@ function CreateProjectForm({
         >
           {t("common.cancel")}
         </Button>
+        <FieldHelp text={isGerman ? "Schließt das Formular, ohne ein neues Projekt anzulegen." : "Closes the form without creating a new project."} />
         <Button type="submit" size="sm" disabled={saving || !name.trim()}>
           {saving ? t("common.saving") : t("projects.createProjectButton")}
         </Button>
+        <FieldHelp text={isGerman ? "Legt das neue Projekt mit den Angaben oben an. Dafür ist mindestens ein Name nötig." : "Creates the new project with the details above. At least a name is required."} />
       </div>
     </form>
   );
@@ -321,7 +327,7 @@ function ProjectCard({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          {project.status !== "completed" && (
+          {project.status !== "completed" && (<>
             <button
               onClick={handleComplete}
               className="p-1.5 rounded-lg hover:bg-green-500/20 text-slate-500 hover:text-green-400 transition"
@@ -329,7 +335,8 @@ function ProjectCard({
             >
               <Check className="w-3.5 h-3.5" />
             </button>
-          )}
+            <FieldHelp text={isGerman ? "Markiert das Projekt als abgeschlossen. Es wandert in die Liste „Abgeschlossen“ und der Fortschritt wird auf 100 % gesetzt." : "Marks the project as completed. It moves to the „Completed“ list and its progress is set to 100%."} />
+          </>)}
           <button
             onClick={() => setEditing((v) => !v)}
             className="p-1.5 rounded-lg hover:bg-blue-500/20 text-slate-500 hover:text-blue-400 transition"
@@ -337,6 +344,7 @@ function ProjectCard({
           >
             <Pencil className="w-3.5 h-3.5" />
           </button>
+          <FieldHelp text={isGerman ? "Öffnet oder schließt den Bereich, in dem du den Fortschritt mit einem Schieberegler ändern kannst." : "Opens or closes the area where you can change the progress with a slider."} />
           <button
             onClick={handleDelete}
             className="p-1.5 rounded-lg hover:bg-red-500/20 text-slate-500 hover:text-red-400 transition"
@@ -344,6 +352,7 @@ function ProjectCard({
           >
             <X className="w-3.5 h-3.5" />
           </button>
+          <FieldHelp text={isGerman ? "Löscht das Projekt endgültig, nachdem du die Löschung bestätigt hast. Das lässt sich nicht rückgängig machen." : "Permanently deletes the project after you confirm. This cannot be undone."} />
         </div>
       </div>
 
@@ -368,6 +377,7 @@ function ProjectCard({
             onChange={(e) => setProgress(Number(e.target.value))}
             className="flex-1 accent-blue-500"
           />
+          <FieldHelp text={isGerman ? "Schiebe den Regler, um den Fortschritt in Schritten von 5 Prozent einzustellen." : "Move the slider to set the progress in steps of 5 percent."} />
           <Button
             size="sm"
             onClick={handleSaveProgress}
@@ -376,6 +386,7 @@ function ProjectCard({
           >
             {saving ? "..." : t("common.save")}
           </Button>
+          <FieldHelp text={isGerman ? "Speichert den neuen Fortschritt für dieses Projekt." : "Saves the new progress for this project."} />
           <Button
             size="sm"
             variant="ghost"
@@ -384,6 +395,7 @@ function ProjectCard({
           >
             ✕
           </Button>
+          <FieldHelp text={isGerman ? "Verwirft die Änderung am Fortschritt und schließt den Bereich." : "Discards the progress change and closes the area."} />
         </div>
       )}
     </div>
@@ -397,6 +409,7 @@ function ProjectCard({
 export function ProjectsPanel({ compact = false }: { compact?: boolean }) {
   const { language, t } = useLanguage();
   const { user } = useAuth();
+  const isGerman = language === "de";
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
@@ -458,6 +471,7 @@ export function ProjectsPanel({ compact = false }: { compact?: boolean }) {
             <Plus className="w-3.5 h-3.5" />
             {t("projects.newProjectButton")}
           </Button>
+          <FieldHelp text={isGerman ? "Öffnet das Formular, um ein neues Projekt anzulegen." : "Opens the form to create a new project."} />
         </div>
       )}
 
@@ -513,6 +527,7 @@ export function ProjectsPanel({ compact = false }: { compact?: boolean }) {
           <Button size="sm" variant="outline" onClick={() => setShowCreate(true)}>
             {t("projects.createFirstButton")}
           </Button>
+          <FieldHelp text={isGerman ? "Öffnet das Formular, um das erste Projekt anzulegen." : "Opens the form to create the first project."} />
         </div>
       )}
     </div>

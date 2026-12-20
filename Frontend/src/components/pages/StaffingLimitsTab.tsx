@@ -11,6 +11,7 @@ import { EnterpriseCard } from "../layout/EnterpriseLayout";
 import { api } from "../../api/api";
 import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { FieldHelp } from "../ui/FieldHelp";
 
 type ShiftType = "early" | "late" | "night";
 type DayContext = "weekday" | "saturday" | "sunday" | "holiday_national" | "holiday_international";
@@ -256,10 +257,12 @@ export default function StaffingLimitsTab() {
           <RotateCcw className="h-4 w-4" />
           {isGerman ? "Auf Standard zurücksetzen" : "Reset to defaults"}
         </button>
+        <FieldHelp text={isGerman ? "Setzt alle Mindest- und Höchstwerte auf die Standardwerte zurück. Die Änderungen gelten erst nach dem Speichern." : "Resets all minimum and maximum values to the defaults. Changes only apply after saving."} />
         <button type="button" onClick={() => void save()} disabled={!writable || saving || problems.length > 0} className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60">
           <Save className="h-4 w-4" />
           {saving ? (isGerman ? "Wird gespeichert…" : "Saving…") : (isGerman ? "Besetzung speichern" : "Save staffing")}
         </button>
+        <FieldHelp text={isGerman ? "Speichert die Mindest- und Höchstbesetzung. Sie gilt ab der nächsten Planerstellung. Solange Eingaben fehlerhaft sind, ist der Button deaktiviert." : "Saves the minimum and maximum staffing. It applies from the next plan generation. The button stays disabled while inputs are invalid."} />
       </div>
     </EnterpriseCard>
   );

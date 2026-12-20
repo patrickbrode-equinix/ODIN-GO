@@ -38,6 +38,7 @@ import { useAuth } from '../../context/AuthContext';
 import { dedupeEmployeeNames } from '../../utils/employeeNames';
 import { PreferenceWeightSettings } from './PreferenceWeightSettings';
 import { SearchableSelect } from '../ui/SearchableSelect';
+import { FieldHelp } from '../ui/FieldHelp';
 
 /* ── locale helpers ── */
 
@@ -577,9 +578,9 @@ const DEFAULT_OVERTIME_CONFIG: OvertimeConfig = {
 type FixedShiftTypeValue = '' | 'early' | 'late' | 'night';
 
 const FIXED_SHIFT_TYPE_OPTIONS: Array<{ value: FixedShiftTypeValue; labelDe: string; labelEn: string }> = [
-  { value: '', labelDe: 'Komplett ausschliessen', labelEn: 'Exclude completely' },
-  { value: 'early', labelDe: 'Nur Fruehschicht', labelEn: 'Early only' },
-  { value: 'late', labelDe: 'Nur Spaetschicht', labelEn: 'Late only' },
+  { value: '', labelDe: 'Komplett ausschließen', labelEn: 'Exclude completely' },
+  { value: 'early', labelDe: 'Nur Frühschicht', labelEn: 'Early only' },
+  { value: 'late', labelDe: 'Nur Spätschicht', labelEn: 'Late only' },
   { value: 'night', labelDe: 'Nur Nachtschicht', labelEn: 'Night only' },
 ];
 const BUILT_IN_SHIFT_CODES = new Set(['E1', 'E2', 'E1SA', 'E1WE', 'E2SA', 'E2WE', 'L1', 'L2', 'L1WE', 'N', 'DBS', 'FS', 'ABW', 'S']);
@@ -587,9 +588,9 @@ const BUILT_IN_SHIFT_CODES = new Set(['E1', 'E2', 'E1SA', 'E1WE', 'E2SA', 'E2WE'
 function formatFixedShiftType(value: string | null | undefined, isGerman: boolean) {
   switch (String(value || '').trim().toLowerCase()) {
     case 'early':
-      return isGerman ? 'Nur Fruehschicht' : 'Early only';
+      return isGerman ? 'Nur Frühschicht' : 'Early only';
     case 'late':
-      return isGerman ? 'Nur Spaetschicht' : 'Late only';
+      return isGerman ? 'Nur Spätschicht' : 'Late only';
     case 'night':
       return isGerman ? 'Nur Nachtschicht' : 'Night only';
     default:
@@ -1431,7 +1432,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
       setNewExclusionFixedShiftType('');
       setNewExclusionWeekdays(ALL_WEEKDAYS);
       showToast(fixedShiftType
-        ? (isGerman ? 'Regel fuer feste Schicht gespeichert.' : 'Fixed shift rule saved.')
+        ? (isGerman ? 'Regel für feste Schicht gespeichert.' : 'Fixed shift rule saved.')
         : t("shiftAdmin.toastExclAdded"));
       await loadAll();
     } catch (error: any) {
@@ -1787,7 +1788,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
           <button type="button" onClick={() => void resetToDefaults('all')} disabled={saving.startsWith('reset-')} className="inline-flex items-center gap-2 rounded-2xl border border-white/15 px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/5 disabled:opacity-50">
             <RotateCcw className="h-4 w-4" />
             {isGerman ? 'Alle Standardwerte wiederherstellen' : 'Restore all defaults'}
-          </button>
+          </button><FieldHelp text={isGerman ? "Setzt alle Schichten, Regeln und Einstellungen auf die Standardwerte zurück. Vorher wird nachgefragt, eigene Zeiten und Besetzungen werden dabei überschrieben." : "Resets all shifts, rules and settings to the default values. You are asked to confirm first, and your own times and staffing will be overwritten."} />
         </div>
 
         <div className="space-y-4">
@@ -1798,37 +1799,37 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
               <div key={definition.id} className="rounded-3xl border border-white/10 bg-slate-900/55 p-4 shadow-[0_10px_30px_rgba(2,6,23,0.2)]">
                 <div className="grid gap-3 xl:grid-cols-12">
                   <div className="xl:col-span-1">
-                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defCode")}</label>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defCode")}<FieldHelp text={isGerman ? "Der Kurzcode der Schicht, zum Beispiel F, S oder N. Er erscheint im Dienstplan und dient als eindeutige Kennung. Der Code kann hier nicht geändert werden." : "The short code of the shift, for example F, S or N. It appears in the shift plan and identifies the shift. It cannot be changed here."} /></label>
                     <input value={definition.code} disabled className="w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-xs text-slate-200" />
                   </div>
                   <div className="xl:col-span-3">
-                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defName")}</label>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defName")}<FieldHelp text={isGerman ? "Der vollständige Name der Schicht, so wie er in Listen und Auswahlfeldern angezeigt wird." : "The full name of the shift, as it appears in lists and selection fields."} /></label>
                     <input value={definition.name} onChange={(event) => updateDef(definition.id, 'name', event.target.value)} className="w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-sky-400/50" />
                   </div>
                   <div className="xl:col-span-2">
-                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defType")}</label>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defType")}<FieldHelp text={isGerman ? "Legt fest, ob die Schicht eine Frühschicht, Spätschicht, Nachtschicht oder eine andere Art ist. Besetzung und Regeln richten sich danach." : "Sets whether the shift is an early, late, night or other shift. Staffing and rules depend on this type."} /></label>
                     <select value={definition.shift_type} onChange={(event) => updateDef(definition.id, 'shift_type', event.target.value)} className="w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-400/50">
                       {shiftTypeOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                     </select>
                   </div>
                   <div className="xl:col-span-1">
-                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defFrom")}</label>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defFrom")}<FieldHelp text={isGerman ? "Die Uhrzeit, zu der die Schicht beginnt. Zusammen mit der Endzeit bestimmt sie, wie lange die Schicht dauert." : "The time the shift starts. Together with the end time it defines how long the shift lasts."} /></label>
                     <input type="time" value={definition.start_time || ''} onChange={(event) => updateDef(definition.id, 'start_time', event.target.value)} className="w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   </div>
                   <div className="xl:col-span-1">
-                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defTo")}</label>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defTo")}<FieldHelp text={isGerman ? "Die Uhrzeit, zu der die Schicht endet. Liegt das Ende nach Mitternacht, wird es automatisch als Folgetag verstanden." : "The time the shift ends. If it ends after midnight, it is understood as the next day automatically."} /></label>
                     <input type="time" value={definition.end_time || ''} onChange={(event) => updateDef(definition.id, 'end_time', event.target.value)} className="w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   </div>
                   <div className="xl:col-span-1">
-                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defHours")}</label>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defHours")}<FieldHelp text={isGerman ? "Die bezahlte Dauer der Schicht in Stunden, zum Beispiel 8 für eine Achtstundenschicht. Sie wird für Sollstunden und Überstunden verwendet." : "The paid length of the shift in hours, e.g. 8 for an eight-hour shift. It is used for target hours and overtime."} /></label>
                     <input type="number" min="0" step="0.5" value={definition.duration_hours} onChange={(event) => updateDef(definition.id, 'duration_hours', Number.parseFloat(event.target.value) || 0)} className="w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   </div>
                   <div className="xl:col-span-1">
-                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{isGerman ? 'Blocktage' : 'Block days'}</label>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{isGerman ? 'Blocktage' : 'Block days'}<FieldHelp text={isGerman ? "Wie viele Tage am Stück diese Schicht hintereinander geplant wird, bevor eine Pause folgt. 1 = jeden Einsatz einzeln planen." : "How many days in a row this shift is planned before a break follows. 1 = plan each shift on its own."} /></label>
                     <input type="number" min="1" max="31" value={definition.series_days} onChange={(event) => updateDef(definition.id, 'series_days', normalizeSeriesDays(event.target.value, 1))} className="w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   </div>
                   <div className="xl:col-span-3">
-                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{isGerman ? 'Freie Tage nach der Schicht' : 'Days off after the shift'}</label>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{isGerman ? 'Freie Tage nach der Schicht' : 'Days off after the shift'}<FieldHelp text={isGerman ? "Wie viele freie Tage nach einem abgeschlossenen Block dieser Schicht folgen. Leer lassen, dann gelten die globalen Regeln." : "How many days off follow a finished block of this shift. Leave empty to use the global rules."} /></label>
                     <input
                       type="number"
                       min="0"
@@ -1846,17 +1847,17 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                     <input type="number" min="0" value={definition.min_staff} onChange={(event) => updateDef(definition.id, 'min_staff', Number.parseInt(event.target.value, 10) || 0)} className="w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   </div>
                   <div className="xl:col-span-1">
-                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defMax")}</label>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defMax")}<FieldHelp text={isGerman ? "Die maximale Anzahl Personen, die in dieser Schicht eingeplant werden dürfen. Der Generator überschreitet diese Grenze nicht." : "The maximum number of people that may be planned in this shift. The generator never goes above this limit."} /></label>
                     <input type="number" min="0" value={definition.max_staff} onChange={(event) => updateDef(definition.id, 'max_staff', Number.parseInt(event.target.value, 10) || 0)} className="w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   </div>
                   </>) : null}
                   <div className="xl:col-span-2">
-                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defColorStatus")}</label>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defColorStatus")}<FieldHelp text={isGerman ? "Die Farbe, mit der die Schicht im Dienstplan markiert wird. Daneben schaltest du die Schicht aktiv oder inaktiv." : "The color used to mark this shift in the shift plan. Next to it you switch the shift on or off."} /></label>
                     <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2">
                       <input type="color" value={definition.color_hex} onChange={(event) => updateDef(definition.id, 'color_hex', event.target.value)} className="h-8 w-10 cursor-pointer rounded border-none bg-transparent" />
                       <label className="flex items-center gap-2 text-xs text-slate-300">
                         <input type="checkbox" checked={definition.is_active} onChange={(event) => updateDef(definition.id, 'is_active', event.target.checked)} className="rounded border-white/20 bg-slate-950" />
-                        {t("shiftAdmin.defActive")}
+                        {t("shiftAdmin.defActive")}<FieldHelp text={isGerman ? "Aktive Schichten werden für die Planung verwendet. Inaktive Schichten bleiben gespeichert, fließen aber nicht in neue Pläne ein." : "Active shifts are used for planning. Inactive shifts stay saved but are not used in new plans."} />
                       </label>
                     </div>
                   </div>
@@ -1873,7 +1874,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                       </select>
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defEndDay")}</label>
+                      <label className="mb-1 block text-[10px] uppercase tracking-[0.18em] text-slate-400">{t("shiftAdmin.defEndDay")}<FieldHelp text={isGerman ? "Auf welchem Tag die Schicht endet: am geplanten Tag selbst oder am Folgetag, zum Beispiel bei Nachtschichten nach Mitternacht." : "On which day the shift ends: on the planned day itself or on the following day, for example for night shifts that run past midnight."} /></label>
                       <select value={normalizeShiftDayOffset(definition.end_day_offset, 1)} onChange={(event) => updateDef(definition.id, 'end_day_offset', Number.parseInt(event.target.value, 10) || 0)} className="w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-400/50">
                         {shiftDayOffsetOptions.map((option) => (
                           <option key={`end-${option.value}`} value={option.value}>{option.label}</option>
@@ -1910,14 +1911,14 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                           {fieldValue ? (
                             <>
                               <div className="grid grid-cols-2 gap-2">
-                                <label className="text-[10px] text-slate-400">{isGerman ? 'Von' : 'From'}<input type="time" value={String(fieldValue.start_time).slice(0, 5)} onChange={(event) => updateDayOverride(definition.id, option.value, 'start_time', event.target.value)} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-900 px-2 py-1 text-xs text-slate-100" /></label>
-                                <label className="text-[10px] text-slate-400">{isGerman ? 'Bis' : 'To'}<input type="time" value={String(fieldValue.end_time).slice(0, 5)} onChange={(event) => updateDayOverride(definition.id, option.value, 'end_time', event.target.value)} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-900 px-2 py-1 text-xs text-slate-100" /></label>
+                                <label className="text-[10px] text-slate-400">{isGerman ? 'Von' : 'From'}<FieldHelp text={isGerman ? "Die abweichende Beginnzeit für diesen Wochentag. Sie gilt nur für diesen Tag und ersetzt den Standard oben." : "The different start time for this weekday. It applies only to this day and replaces the standard time above."} /><input type="time" value={String(fieldValue.start_time).slice(0, 5)} onChange={(event) => updateDayOverride(definition.id, option.value, 'start_time', event.target.value)} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-900 px-2 py-1 text-xs text-slate-100" /></label>
+                                <label className="text-[10px] text-slate-400">{isGerman ? 'Bis' : 'To'}<FieldHelp text={isGerman ? "Die abweichende Endzeit für diesen Wochentag. Sie gilt nur für diesen Tag und ersetzt den Standard oben." : "The different end time for this weekday. It applies only to this day and replaces the standard time above."} /><input type="time" value={String(fieldValue.end_time).slice(0, 5)} onChange={(event) => updateDayOverride(definition.id, option.value, 'end_time', event.target.value)} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-900 px-2 py-1 text-xs text-slate-100" /></label>
                               </div>
                               <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-slate-400"><span>{isGerman ? 'Dauer' : 'Duration'}: {getShiftDurationPreview(String(fieldValue.start_time), String(fieldValue.end_time), Number(fieldValue.start_day_offset || 0), Number(fieldValue.end_day_offset || 0)).toFixed(1)}h</span><span>{isGerman ? 'abzgl. 1h Pause' : 'minus 1h break'}</span></div>
-                              <div className="mt-2 flex gap-2"><button type="button" onClick={() => void saveDayOverride(definition, option.value)} disabled={busy} className="rounded-lg bg-violet-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-50">{busy ? '…' : (isGerman ? 'Speichern' : 'Save')}</button><button type="button" onClick={() => void removeDayOverride(definition, option.value)} disabled={busy} className="rounded-lg border border-white/10 px-2 py-1 text-xs text-slate-300 hover:bg-white/5 disabled:opacity-50">{isGerman ? 'Standard' : 'Default'}</button></div>
+                              <div className="mt-2 flex gap-2"><button type="button" onClick={() => void saveDayOverride(definition, option.value)} disabled={busy} className="rounded-lg bg-violet-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-50">{busy ? '…' : (isGerman ? 'Speichern' : 'Save')}</button><FieldHelp text={isGerman ? "Speichert die abweichende Zeit für diesen Wochentag. Danach wird sie bei neuen Plänen verwendet." : "Saves the different time for this weekday. It is used for new plans from then on."} /><button type="button" onClick={() => void removeDayOverride(definition, option.value)} disabled={busy} className="rounded-lg border border-white/10 px-2 py-1 text-xs text-slate-300 hover:bg-white/5 disabled:opacity-50">{isGerman ? 'Standard' : 'Default'}</button><FieldHelp text={isGerman ? "Entfernt die abweichende Zeit für diesen Wochentag. Danach gilt wieder die Standardzeit der Schicht." : "Removes the different time for this weekday. The standard shift time applies again."} /></div>
                             </>
                           ) : (
-                            <button type="button" onClick={() => updateDayOverride(definition.id, option.value, 'weekday', option.value)} className="w-full rounded-lg border border-violet-300/25 px-2 py-2 text-xs text-violet-200 hover:bg-violet-400/10">{isGerman ? 'Zeit anpassen' : 'Adjust time'}</button>
+                            <><button type="button" onClick={() => updateDayOverride(definition.id, option.value, 'weekday', option.value)} className="w-full rounded-lg border border-violet-300/25 px-2 py-2 text-xs text-violet-200 hover:bg-violet-400/10">{isGerman ? 'Zeit anpassen' : 'Adjust time'}</button><FieldHelp text={isGerman ? "Öffnet die Eingabe für eine abweichende Zeit an diesem Wochentag, zum Beispiel Samstag mit anderer Endzeit." : "Opens the entry for a different time on this weekday, for example a different end time on Saturday."} /></>
                           )}
                         </div>
                       );
@@ -1937,25 +1938,25 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                       className="rounded-xl border border-sky-400/30 bg-slate-900 px-3 py-2 text-xs text-slate-100"
                     >
                       {normalizeShiftModes(definition).map((mode) => <option key={mode.id} value={mode.id}>Aktiv: {mode.label}</option>)}
-                    </select>
+                    </select><FieldHelp text={isGerman ? "Wählt den Schichtmodus, der für neue Pläne verwendet wird. Ein Modus hat eigene Zeiten, Stunden und freie Tage." : "Chooses the shift mode used for new plans. A mode has its own times, hours and days off."} />
                   </div>
                   <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
                     {normalizeShiftModes(definition).map((mode, modeIndex) => (
                       <div key={`${definition.id}-mode-${mode.id}`} className="rounded-xl border border-white/10 bg-slate-900/70 p-3">
                         <div className="mb-2 flex items-center justify-between gap-2">
                           <input value={mode.label} onChange={(event) => updateDef(definition.id, 'modes', normalizeShiftModes(definition).map((item, index) => index === modeIndex ? { ...item, label: event.target.value } : item))} className="min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-950 px-2 py-1 text-xs text-slate-100" />
-                          {normalizeShiftModes(definition).length > 1 ? <button type="button" onClick={() => updateDef(definition.id, 'modes', normalizeShiftModes(definition).filter((_, index) => index !== modeIndex))} className="text-xs text-red-300 hover:text-red-200">Entfernen</button> : null}
+                          <FieldHelp text={isGerman ? "Der Name dieses Schichtmodus, damit du ihn im Auswahlfeld wiederfindest. Mit „Entfernen“ daneben löschst du ihn." : "The name of this shift mode, so you can find it in the selection. Use 'Remove' next to it to delete it."} /> {normalizeShiftModes(definition).length > 1 ? <><button type="button" onClick={() => updateDef(definition.id, 'modes', normalizeShiftModes(definition).filter((_, index) => index !== modeIndex))} className="text-xs text-red-300 hover:text-red-200">Entfernen</button><FieldHelp text={isGerman ? "Entfernt diesen Schichtmodus. Die Schicht selbst bleibt erhalten." : "Removes this shift mode. The shift itself is kept."} /></> : null}
                         </div>
                         <div className="grid grid-cols-2 gap-2">
-                          <label className="text-[10px] text-slate-400">Von<input type="time" value={mode.start_time} onChange={(event) => updateDef(definition.id, 'modes', normalizeShiftModes(definition).map((item, index) => index === modeIndex ? { ...item, start_time: event.target.value } : item))} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-2 py-1 text-xs text-slate-100" /></label>
-                          <label className="text-[10px] text-slate-400">Bis<input type="time" value={mode.end_time} onChange={(event) => updateDef(definition.id, 'modes', normalizeShiftModes(definition).map((item, index) => index === modeIndex ? { ...item, end_time: event.target.value } : item))} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-2 py-1 text-xs text-slate-100" /></label>
-                          <label className="text-[10px] text-slate-400">Stunden<input type="number" min="0" step="0.5" value={mode.duration_hours} onChange={(event) => updateDef(definition.id, 'modes', normalizeShiftModes(definition).map((item, index) => index === modeIndex ? { ...item, duration_hours: Number.parseFloat(event.target.value) || 0 } : item))} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-2 py-1 text-xs text-slate-100" /></label>
-                          <label className="text-[10px] text-slate-400">Freie Tage danach<input type="number" min="0" max="14" value={mode.free_days_after} onChange={(event) => updateDef(definition.id, 'modes', normalizeShiftModes(definition).map((item, index) => index === modeIndex ? { ...item, free_days_after: Number.parseInt(event.target.value, 10) || 0 } : item))} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-2 py-1 text-xs text-slate-100" /></label>
+                          <label className="text-[10px] text-slate-400">Von<FieldHelp text={isGerman ? "Die Beginnzeit dieses Schichtmodus." : "The start time of this shift mode."} /><input type="time" value={mode.start_time} onChange={(event) => updateDef(definition.id, 'modes', normalizeShiftModes(definition).map((item, index) => index === modeIndex ? { ...item, start_time: event.target.value } : item))} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-2 py-1 text-xs text-slate-100" /></label>
+                          <label className="text-[10px] text-slate-400">Bis<FieldHelp text={isGerman ? "Die Endzeit dieses Schichtmodus." : "The end time of this shift mode."} /><input type="time" value={mode.end_time} onChange={(event) => updateDef(definition.id, 'modes', normalizeShiftModes(definition).map((item, index) => index === modeIndex ? { ...item, end_time: event.target.value } : item))} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-2 py-1 text-xs text-slate-100" /></label>
+                          <label className="text-[10px] text-slate-400">Stunden<FieldHelp text={isGerman ? "Die bezahlten Stunden dieses Modus, zum Beispiel 8." : "The paid hours of this mode, for example 8."} /><input type="number" min="0" step="0.5" value={mode.duration_hours} onChange={(event) => updateDef(definition.id, 'modes', normalizeShiftModes(definition).map((item, index) => index === modeIndex ? { ...item, duration_hours: Number.parseFloat(event.target.value) || 0 } : item))} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-2 py-1 text-xs text-slate-100" /></label>
+                          <label className="text-[10px] text-slate-400">Freie Tage danach<FieldHelp text={isGerman ? "Wie viele freie Tage nach diesem Modus folgen. 0 = keine zusätzlichen freien Tage." : "How many days off follow this mode. 0 = no extra days off."} /><input type="number" min="0" max="14" value={mode.free_days_after} onChange={(event) => updateDef(definition.id, 'modes', normalizeShiftModes(definition).map((item, index) => index === modeIndex ? { ...item, free_days_after: Number.parseInt(event.target.value, 10) || 0 } : item))} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-2 py-1 text-xs text-slate-100" /></label>
                         </div>
                       </div>
                     ))}
                   </div>
-                  {normalizeShiftModes(definition).length < 5 ? <button type="button" onClick={() => { const modes = normalizeShiftModes(definition); updateDef(definition.id, 'modes', [...modes, { id: Math.max(...modes.map((item) => item.id), 0) + 1, label: `Modus ${modes.length + 1}`, start_time: definition.start_time || '00:00', end_time: definition.end_time || '00:00', duration_hours: definition.duration_hours || 0, free_days_after: 0 }]); }} className="mt-2 rounded-lg border border-sky-400/30 px-3 py-1.5 text-xs text-sky-300 hover:bg-sky-400/10">+ Modus hinzufügen</button> : null}
+                  {normalizeShiftModes(definition).length < 5 ? <><button type="button" onClick={() => { const modes = normalizeShiftModes(definition); updateDef(definition.id, 'modes', [...modes, { id: Math.max(...modes.map((item) => item.id), 0) + 1, label: `Modus ${modes.length + 1}`, start_time: definition.start_time || '00:00', end_time: definition.end_time || '00:00', duration_hours: definition.duration_hours || 0, free_days_after: 0 }]); }} className="mt-2 rounded-lg border border-sky-400/30 px-3 py-1.5 text-xs text-sky-300 hover:bg-sky-400/10">+ Modus hinzufügen</button><FieldHelp text={isGerman ? "Legt einen weiteren Schichtmodus für diese Schicht an, zum Beispiel eine kürzere Variante. Es sind höchstens fünf Modi möglich." : "Adds another shift mode for this shift, for example a shorter variant. Up to five modes are possible."} /></> : null}
                 </div>
 
                 <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
@@ -1986,17 +1987,17 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                     {shiftDefaults[String(definition.code || '').trim().toUpperCase()] ? (() => {
                       const defaults = shiftDefaults[String(definition.code || '').trim().toUpperCase()];
                       return (
-                        <button type="button" onClick={() => void resetToDefaults('definitions', definition.code)} disabled={saving.startsWith('reset-')} title={`${isGerman ? 'Standard' : 'Default'}: ${defaults.start_time}–${defaults.end_time}, ${defaults.duration_hours}h`} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-white/15 px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/5 disabled:opacity-50">
+                        <><button type="button" onClick={() => void resetToDefaults('definitions', definition.code)} disabled={saving.startsWith('reset-')} title={`${isGerman ? 'Standard' : 'Default'}: ${defaults.start_time}–${defaults.end_time}, ${defaults.duration_hours}h`} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-white/15 px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/5 disabled:opacity-50">
                           <RotateCcw className="h-4 w-4" />
                           {isGerman ? `Standard (${defaults.start_time}–${defaults.end_time})` : `Default (${defaults.start_time}–${defaults.end_time})`}
-                        </button>
+                        </button><FieldHelp text={isGerman ? "Setzt diese Schicht auf ihre Standardzeiten und Standardbesetzung zurück. Eigene Änderungen an dieser Schicht gehen dabei verloren." : "Resets this shift to its default times and staffing. Your own changes to this shift are lost."} /></>
                       );
                     })() : null}
                     {!BUILT_IN_SHIFT_CODES.has(String(definition.code || '').trim().toUpperCase()) ? (
-                      <button type="button" onClick={() => void deleteDefinition(definition)} disabled={saving === `delete-def-${definition.id}`} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-red-400/30 bg-red-500/10 px-4 py-2 text-sm font-medium text-red-200 transition hover:bg-red-500/20 disabled:opacity-50">
+                      <><button type="button" onClick={() => void deleteDefinition(definition)} disabled={saving === `delete-def-${definition.id}`} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-red-400/30 bg-red-500/10 px-4 py-2 text-sm font-medium text-red-200 transition hover:bg-red-500/20 disabled:opacity-50">
                         <Trash2 className="h-4 w-4" />
                         {saving === `delete-def-${definition.id}` ? (isGerman ? 'Löscht…' : 'Deleting…') : (isGerman ? 'Löschen' : 'Delete')}
-                      </button>
+                      </button><FieldHelp text={isGerman ? "Löscht diese Schicht endgültig. Bereits gespeicherte Pläne bleiben unverändert. Vorher wird nachgefragt." : "Permanently deletes this shift. Plans already saved stay unchanged. You are asked to confirm first."} /></>
                     ) : null}
                   </div>
                 </div>
@@ -2008,10 +2009,10 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
         <div className="mt-4 rounded-2xl border border-slate-600/60 bg-slate-900/70 p-4">
           <div className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-300">{isGerman ? 'Zusätzliche Schicht anlegen' : 'Add custom shift'}</div>
           <div className="grid gap-2 md:grid-cols-4">
-            <input placeholder="Code (z. B. S1)" value={newDefinition.code} onChange={(e) => setNewDefinition({ ...newDefinition, code: e.target.value })} className="rounded-xl border border-slate-600 bg-slate-950/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500" />
-            <input placeholder={isGerman ? 'Bezeichnung' : 'Name'} value={newDefinition.name} onChange={(e) => setNewDefinition({ ...newDefinition, name: e.target.value })} className="rounded-xl border border-slate-600 bg-slate-950/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500" />
-            <select value={newDefinition.shift_type} onChange={(e) => setNewDefinition({ ...newDefinition, shift_type: e.target.value })} className="rounded-xl border border-slate-600 bg-slate-950/80 px-3 py-2 text-sm text-slate-100"><option value="early">{isGerman ? 'Frühschicht' : 'Early shift'}</option><option value="late">{isGerman ? 'Spätschicht' : 'Late shift'}</option><option value="night">{isGerman ? 'Nachtschicht' : 'Night shift'}</option></select>
-            <button type="button" onClick={() => void createDefinition()} disabled={saving === 'new-definition'} className="rounded-xl bg-slate-200 px-3 py-2 text-sm font-semibold text-slate-900 transition hover:bg-white disabled:opacity-50">{saving === 'new-definition' ? (isGerman ? 'Speichert…' : 'Saving…') : (isGerman ? 'Schicht anlegen' : 'Create shift')}</button>
+            <div className="flex min-w-0 items-center gap-1"><input placeholder="Code (z. B. S1)" value={newDefinition.code} onChange={(e) => setNewDefinition({ ...newDefinition, code: e.target.value })} className="flex-1 min-w-0 rounded-xl border border-slate-600 bg-slate-950/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500" /><FieldHelp text={isGerman ? "Der Kurzcode der neuen Schicht, zum Beispiel S1. Er muss eindeutig sein und darf noch nicht vergeben sein." : "The short code of the new shift, for example S1. It must be unique."} /></div>
+            <div className="flex min-w-0 items-center gap-1"><input placeholder={isGerman ? 'Bezeichnung' : 'Name'} value={newDefinition.name} onChange={(e) => setNewDefinition({ ...newDefinition, name: e.target.value })} className="flex-1 min-w-0 rounded-xl border border-slate-600 bg-slate-950/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500" /><FieldHelp text={isGerman ? "Die Bezeichnung der neuen Schicht, wie sie in Listen angezeigt wird." : "The name of the new shift as shown in lists."} /></div>
+            <div className="flex min-w-0 items-center gap-1"><select value={newDefinition.shift_type} onChange={(e) => setNewDefinition({ ...newDefinition, shift_type: e.target.value })} className="flex-1 min-w-0 rounded-xl border border-slate-600 bg-slate-950/80 px-3 py-2 text-sm text-slate-100"><option value="early">{isGerman ? 'Frühschicht' : 'Early shift'}</option><option value="late">{isGerman ? 'Spätschicht' : 'Late shift'}</option><option value="night">{isGerman ? 'Nachtschicht' : 'Night shift'}</option></select><FieldHelp text={isGerman ? "Die Art der neuen Schicht: Früh-, Spät- oder Nachtschicht." : "The type of the new shift: early, late or night."} /></div>
+            <div className="flex min-w-0 items-center gap-1"><button type="button" onClick={() => void createDefinition()} disabled={saving === 'new-definition'} className="rounded-xl bg-slate-200 px-3 py-2 text-sm font-semibold text-slate-900 transition hover:bg-white disabled:opacity-50">{saving === 'new-definition' ? (isGerman ? 'Speichert…' : 'Saving…') : (isGerman ? 'Schicht anlegen' : 'Create shift')}</button><FieldHelp text={isGerman ? "Legt die neue Schicht an. Danach kannst du oben Zeiten, Tage und Besetzung vollständig einstellen." : "Creates the new shift. Afterwards you can set its times, days and staffing above."} /></div>
           </div>
           <div className="mt-2 text-xs text-slate-400">{isGerman ? 'Nach dem Anlegen kann die Variante oben vollständig konfiguriert, aktiviert oder wieder gelöscht werden. Aktive Schichten fließen automatisch in User-Wünsche und den Generator ein.' : 'After creation, configure, activate, or delete the variant above. Active shifts are automatically available in employee preferences and the generator.'}</div>
         </div>
@@ -2065,14 +2066,14 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                 <input type="number" min="0" max="7" value={rotation.free_days_after_weekend} onChange={(event) => setRotation({ ...rotation, free_days_after_weekend: Number.parseInt(event.target.value, 10) || 0 })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
               </div>
               <div>
-                <label className="text-xs text-slate-400">{isGerman ? 'Erster Arbeitstag nach Nacht' : 'First workday after nights'}</label>
+                <label className="text-xs text-slate-400">{isGerman ? 'Erster Arbeitstag nach Nacht' : 'First workday after nights'}<FieldHelp text={isGerman ? "Der erste Tag, an dem nach einem Nachtblock wieder gearbeitet werden darf. Davor bleiben die Tage frei." : "The first day on which work may resume after a night block. The days before stay free."} /></label>
                 <select value={rotation.night_next_workday ?? 4} onChange={(event) => setRotation({ ...rotation, night_next_workday: Number.parseInt(event.target.value, 10) })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100">
                   {weekdayOptions.map((option) => <option key={`night-next-${option.value}`} value={option.value}>{option.label}</option>)}
                 </select>
                 <p className="mt-1 text-xs text-slate-500">{isGerman ? 'Standard Donnerstag: Montag bis Mittwoch bleiben frei.' : 'Default Thursday: Monday through Wednesday remain free.'}</p>
               </div>
               <div>
-                <label className="text-xs text-slate-400">{isGerman ? 'Feste Schicht nach Nacht' : 'Fixed shift after nights'}</label>
+                <label className="text-xs text-slate-400">{isGerman ? 'Feste Schicht nach Nacht' : 'Fixed shift after nights'}<FieldHelp text={isGerman ? "Eine Schicht, die nach einem Nachtblock immer als Folgeschicht eingeplant wird. Leer = keine feste Folgeschicht." : "A shift that is always planned as the follow-up after a night block. Empty = no fixed follow-up shift."} /></label>
                 <select value={rotation.night_next_shift_code || ''} onChange={(event) => setRotation({ ...rotation, night_next_shift_code: event.target.value || null })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100">
                   <option value="">{isGerman ? 'Keine feste Folgeschicht' : 'No fixed follow-up shift'}</option>
                   {shiftCodeOptions.filter((option) => option.value !== 'N').map((option) => <option key={`night-shift-${option.value}`} value={option.value}>{option.label}</option>)}
@@ -2092,7 +2093,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
               </label>
               <div className="rounded-2xl border border-violet-300/25 bg-violet-500/10 px-4 py-3 text-sm text-slate-100">
                 <label className="block">
-                  <span className="block font-medium">{isGerman ? 'Nachtplanungsmodell' : 'Night planning model'}</span>
+                  <span className="block font-medium">{isGerman ? 'Nachtplanungsmodell' : 'Night planning model'}<FieldHelp text={isGerman ? "Legt fest, wie Nachtschichten geplant werden: nur 7-Tage-Blöcke, nur kurze Blöcke oder beide Modelle zusammen." : "Sets how night shifts are planned: only seven-night blocks, only short blocks, or both models together."} /></span>
                   <select value={shortNightOptions.mode} disabled={saving === 'short-night'} onChange={(event) => { const mode = event.target.value as ShortNightOptions['mode']; setShortNightOptions({ ...shortNightOptions, mode, enabled: mode !== 'SEVEN_DAY_ONLY' }); void saveShortNightOptions({ mode, enabled: mode !== 'SEVEN_DAY_ONLY' }); }} className="mt-2 w-full rounded-lg border border-violet-300/25 bg-slate-950/80 px-3 py-2 text-xs text-slate-100">
                     <option value="SEVEN_DAY_ONLY">{isGerman ? 'Nur 7-Tage-Nachtblöcke' : 'Seven-night blocks only'}</option>
                     <option value="SHORT_ONLY">{isGerman ? 'Nur kurze Nachtblöcke' : 'Short night blocks only'}</option>
@@ -2103,10 +2104,10 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                     : `In parallel mode, employees preferring seven nights receive a full block. Employees preferring short blocks are additionally planned in blocks of up to ${shortNightOptions.series_days ?? 3} nights until the maximum night staffing is reached.`}</span>
                 </label>
                 <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <label className="text-[10px] text-slate-400">{isGerman ? 'Start' : 'Start'}<input type="time" value={shortNightOptions.start_time} onChange={(event) => setShortNightOptions({ ...shortNightOptions, start_time: event.target.value })} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-xs text-slate-100" /></label>
-                  <label className="text-[10px] text-slate-400">{isGerman ? 'Ende' : 'End'}<input type="time" value={shortNightOptions.end_time} onChange={(event) => setShortNightOptions({ ...shortNightOptions, end_time: event.target.value })} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-xs text-slate-100" /></label>
-                  <label className="text-[10px] text-slate-400">{isGerman ? 'Frei danach' : 'Days off'}<input type="number" min="0" max="14" value={shortNightOptions.free_days_after} onChange={(event) => setShortNightOptions({ ...shortNightOptions, free_days_after: Math.max(0, Number.parseInt(event.target.value, 10) || 0) })} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-xs text-slate-100" /></label>
-                  <label className="text-[10px] text-slate-400">{isGerman ? 'Länge kurzer Nachtblöcke (Tage)' : 'Length of short night blocks (days)'}<input type="number" min="1" max="7" value={shortNightOptions.series_days ?? 3} onChange={(event) => setShortNightOptions({ ...shortNightOptions, series_days: Math.max(1, Math.min(7, Number.parseInt(event.target.value, 10) || 3)) })} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-xs text-slate-100" /></label>
+                  <label className="text-[10px] text-slate-400">{isGerman ? 'Start' : 'Start'}<FieldHelp text={isGerman ? "Die Beginnzeit der kurzen Nachtblöcke." : "The start time of the short night blocks."} /><input type="time" value={shortNightOptions.start_time} onChange={(event) => setShortNightOptions({ ...shortNightOptions, start_time: event.target.value })} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-xs text-slate-100" /></label>
+                  <label className="text-[10px] text-slate-400">{isGerman ? 'Ende' : 'End'}<FieldHelp text={isGerman ? "Die Endzeit der kurzen Nachtblöcke." : "The end time of the short night blocks."} /><input type="time" value={shortNightOptions.end_time} onChange={(event) => setShortNightOptions({ ...shortNightOptions, end_time: event.target.value })} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-xs text-slate-100" /></label>
+                  <label className="text-[10px] text-slate-400">{isGerman ? 'Frei danach' : 'Days off'}<FieldHelp text={isGerman ? "Freie Tage nach einem kurzen Nachtblock. 0 = keine zusätzlichen freien Tage." : "Days off after a short night block. 0 = no extra days off."} /><input type="number" min="0" max="14" value={shortNightOptions.free_days_after} onChange={(event) => setShortNightOptions({ ...shortNightOptions, free_days_after: Math.max(0, Number.parseInt(event.target.value, 10) || 0) })} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-xs text-slate-100" /></label>
+                  <label className="text-[10px] text-slate-400">{isGerman ? 'Länge kurzer Nachtblöcke (Tage)' : 'Length of short night blocks (days)'}<FieldHelp text={isGerman ? "Wie viele Nächte ein kurzer Nachtblock am Stück umfasst, von 1 bis 7." : "How many nights a short night block contains in a row, from 1 to 7."} /><input type="number" min="1" max="7" value={shortNightOptions.series_days ?? 3} onChange={(event) => setShortNightOptions({ ...shortNightOptions, series_days: Math.max(1, Math.min(7, Number.parseInt(event.target.value, 10) || 3)) })} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-xs text-slate-100" /></label>
                 </div>
                 <p className="mt-2 text-[10px] leading-4 text-violet-100/75">{isGerman ? `N und NK teilen sich dieselbe Obergrenze: maximal ${normalNightStaffCap || '—'} Personen pro Nacht. Die Grenze änderst du bei der normalen Nachtschicht N.` : `N and NK share one cap: at most ${normalNightStaffCap || '—'} people per night. Change the cap on the regular N shift.`}</p>
               </div>
@@ -2116,12 +2117,12 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
             <div className="grid gap-3 lg:grid-cols-3">
               <label className="flex items-center gap-2 rounded-2xl border border-white/10 bg-slate-900/55 px-4 py-3 text-sm text-slate-200">
                 <input type="checkbox" checked={rotation.late_before_night_required ?? false} onChange={(event) => setRotation({ ...rotation, late_before_night_required: event.target.checked })} className="rounded border-white/20 bg-slate-950" />
-                <span>{isGerman ? 'Spaetschicht vor Nachtschicht erzwingen' : 'Require late shift before night shift'}</span>
+                <span>{isGerman ? 'Spätschicht vor Nachtschicht erzwingen' : 'Require late shift before night shift'}<FieldHelp text={isGerman ? "Wenn aktiv, beginnt ein Nachtblock nur bei Personen, die am Vortag eine Spätschicht hatten. Das macht den Übergang in die Nacht planbarer." : "When on, a night block starts only for people who worked a late shift the day before. This makes the switch into nights more predictable."} /></span>
               </label>
             </div>
             <p className="text-xs text-slate-500">
               {isGerman
-                ? 'Wenn aktiv, startet die Engine einen Nachtblock nur bei Mitarbeitern, die am Vortag eine Spaetschicht hatten. Das macht den Wechsel in die Nacht planbarer.'
+                ? 'Wenn aktiv, startet die Engine einen Nachtblock nur bei Mitarbeitern, die am Vortag eine Spätschicht hatten. Das macht den Wechsel in die Nacht planbarer.'
                 : 'When enabled, the engine starts a night block only for employees who worked a late shift on the previous day. This makes the transition into nights more predictable.'}
             </p>
 
@@ -2136,17 +2137,17 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
               </p>
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                 <div>
-                  <label className="text-xs font-medium text-slate-300">{isGerman ? 'Max. Schichtartwechsel / Monat' : 'Max shift-type changes / month'}</label>
+                  <label className="text-xs font-medium text-slate-300">{isGerman ? 'Max. Schichtartwechsel / Monat' : 'Max shift-type changes / month'}<FieldHelp text={isGerman ? "Wie oft pro Monat jemand die Schichtart wechseln darf, zum Beispiel von Früh auf Nacht. 0 = keine Grenze." : "How often per month someone may change shift type, for example from early to night. 0 = no limit."} /></label>
                   <input type="number" min="0" max="12" value={rotation.max_shift_type_changes_per_month ?? 4} onChange={(event) => setRotation({ ...rotation, max_shift_type_changes_per_month: Math.max(0, Number.parseInt(event.target.value, 10) || 0) })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   <div className="mt-1 text-xs text-slate-500">{isGerman ? '0 = unbegrenzt. Vermeidet häufiges Wechseln zwischen Früh, Spät und Nacht.' : '0 = unlimited. Avoids frequent switching between early, late and night.'}</div>
                 </div>
                 <div>
-                  <label className="text-xs font-medium text-slate-300">{isGerman ? 'Mindestens freie Wochenenden' : 'Minimum free weekends'}</label>
+                  <label className="text-xs font-medium text-slate-300">{isGerman ? 'Mindestens freie Wochenenden' : 'Minimum free weekends'}<FieldHelp text={isGerman ? "Wie viele komplett freie Wochenenden pro Monat mindestens eingeplant werden. Frei heißt: ohne Samstag- oder Sonntagsdienst." : "How many fully free weekends per month are planned at minimum. Free means no Saturday or Sunday duty."} /></label>
                   <input type="number" min="0" max="5" value={rotation.min_free_weekends_per_month ?? 2} onChange={(event) => setRotation({ ...rotation, min_free_weekends_per_month: Math.max(0, Number.parseInt(event.target.value, 10) || 0) })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   <div className="mt-1 text-xs text-slate-500">{isGerman ? 'Schützt vollständige Wochenenden ohne Samstag- oder Sonntagsdienst.' : 'Protects complete weekends without Saturday or Sunday duty.'}</div>
                 </div>
                 <div>
-                  <label className="text-xs font-medium text-slate-300">{isGerman ? 'Freie Tage vor Schichtwechsel' : 'Days off before shift change'}</label>
+                  <label className="text-xs font-medium text-slate-300">{isGerman ? 'Freie Tage vor Schichtwechsel' : 'Days off before shift change'}<FieldHelp text={isGerman ? "Wie viele freie Tage möglichst zwischen zwei unterschiedlichen Schichtarten eingeplant werden." : "How many days off are preferably planned between two different shift types."} /></label>
                   <input type="number" min="0" max="3" value={rotation.min_recovery_days_after_shift_change ?? 1} onChange={(event) => setRotation({ ...rotation, min_recovery_days_after_shift_change: Math.max(0, Number.parseInt(event.target.value, 10) || 0) })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   <div className="mt-1 text-xs text-slate-500">{isGerman ? 'Bevorzugte Erholung zwischen unterschiedlichen Schichtarten.' : 'Preferred recovery between different shift types.'}</div>
                 </div>
@@ -2161,7 +2162,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
               <label className="mb-3 flex cursor-pointer items-start gap-3 rounded-2xl border border-amber-400/20 bg-slate-950/40 p-3 text-sm text-slate-200">
                 <input type="checkbox" className="mt-1 h-4 w-4" checked={overtimeConfig.unlimited} onChange={(event) => setOvertimeConfig({ ...overtimeConfig, unlimited: event.target.checked })} />
                 <span>
-                  <span className="font-semibold">{isGerman ? 'Überstunden unbegrenzt' : 'Unlimited overtime'}</span>
+                  <span className="font-semibold">{isGerman ? 'Überstunden unbegrenzt' : 'Unlimited overtime'}<FieldHelp text={isGerman ? "Wenn aktiv, darf der Generator auch über die Sollstunden hinaus Tage planen, um Lücken zu schließen. Wenn nicht, gilt die Obergrenze unten." : "When on, the generator may plan days beyond the target hours to close gaps. When off, the maximum below applies."} /></span>
                   <span className="mt-1 block text-xs text-slate-400">{isGerman
                     ? 'Der Generator darf Tage auch nach Erreichen der Sollstunden planen (z. B. den Freitag nach einem Wochenend- oder Nachtblock), um Lücken zu schließen. Ohne Haken gilt das Maximum unten (0 = nur bis zum Soll). Jederzeit änderbar.'
                     : 'The generator may plan days after the target hours are reached (e.g. the Friday after a weekend or night block) to close gaps. Without the tick the maximum below applies (0 = only up to target). Can be changed at any time.'}</span>
@@ -2198,12 +2199,12 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
               </div>
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                 <div>
-                  <label className="text-xs text-slate-400">{isGerman ? "Max. Stunden / Tag" : "Max hours / day"}</label>
+                  <label className="text-xs text-slate-400">{isGerman ? "Max. Stunden / Tag" : "Max hours / day"}<FieldHelp text={isGerman ? "Die höchste Arbeitszeit, die an einem Tag erlaubt ist. 0 = kein Limit." : "The longest working time allowed on one day. 0 = no limit."} /></label>
                   <input type="number" min="0" max="24" step="0.5" value={overtimeConfig.maxDailyHours} onChange={(e) => setOvertimeConfig({ ...overtimeConfig, maxDailyHours: Math.max(0, Math.min(24, parseFloat(e.target.value) || 0)) })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   <div className="mt-1 text-xs text-slate-500">{isGerman ? "0 = kein Limit" : "0 = no limit"}</div>
                 </div>
                 <div>
-                  <label className="text-xs text-slate-400">{isGerman ? "Modus (Tag)" : "Mode (daily)"}</label>
+                  <label className="text-xs text-slate-400">{isGerman ? "Modus (Tag)" : "Mode (daily)"}<FieldHelp text={isGerman ? "Was passiert, wenn die Tagesgrenze überschritten wird: Aus (keine Prüfung), Warnung oder Sperre (es wird nicht geplant)." : "What happens when the daily limit is exceeded: off (no check), warning, or block (not planned)."} /></label>
                   <select value={overtimeConfig.dailyMode} onChange={(e) => setOvertimeConfig({ ...overtimeConfig, dailyMode: e.target.value as OvertimeConfig['dailyMode'] })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100">
                     <option value="off">{isGerman ? "Aus" : "Off"}</option>
                     <option value="warn">{isGerman ? "Warnung" : "Warning"}</option>
@@ -2211,12 +2212,12 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs text-slate-400">{isGerman ? "Max. Stunden / Woche" : "Max hours / week"}</label>
+                  <label className="text-xs text-slate-400">{isGerman ? "Max. Stunden / Woche" : "Max hours / week"}<FieldHelp text={isGerman ? "Die höchste Arbeitszeit pro Woche. 0 = kein Limit." : "The longest working time per week. 0 = no limit."} /></label>
                   <input type="number" min="0" max="168" step="0.5" value={overtimeConfig.maxWeeklyHours} onChange={(e) => setOvertimeConfig({ ...overtimeConfig, maxWeeklyHours: Math.max(0, Math.min(168, parseFloat(e.target.value) || 0)) })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   <div className="mt-1 text-xs text-slate-500">{isGerman ? "0 = kein Limit" : "0 = no limit"}</div>
                 </div>
                 <div>
-                  <label className="text-xs text-slate-400">{isGerman ? "Modus (Woche)" : "Mode (weekly)"}</label>
+                  <label className="text-xs text-slate-400">{isGerman ? "Modus (Woche)" : "Mode (weekly)"}<FieldHelp text={isGerman ? "Was passiert, wenn die Wochengrenze überschritten wird: Aus, Warnung oder Sperre." : "What happens when the weekly limit is exceeded: off, warning or block."} /></label>
                   <select value={overtimeConfig.weeklyMode} onChange={(e) => setOvertimeConfig({ ...overtimeConfig, weeklyMode: e.target.value as OvertimeConfig['weeklyMode'] })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100">
                     <option value="off">{isGerman ? "Aus" : "Off"}</option>
                     <option value="warn">{isGerman ? "Warnung" : "Warning"}</option>
@@ -2246,10 +2247,11 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
             <label className="flex items-start gap-3 rounded-2xl border border-white/10 bg-slate-900/55 px-4 py-3 text-sm text-slate-200">
               <input type="checkbox" checked={planConfig.respect_employee_wishes} onChange={(event) => setPlanConfig({ ...planConfig, respect_employee_wishes: event.target.checked })} className="mt-1 rounded border-white/20 bg-slate-950" />
               <span>
-                <span className="block font-medium">{isGerman ? 'Mitarbeiterwünsche beim Planen berücksichtigen' : 'Consider employee wishes when planning'}</span>
+                <span className="block font-medium">{isGerman ? 'Mitarbeiterwünsche beim Planen berücksichtigen' : 'Consider employee wishes when planning'}<FieldHelp text={isGerman ? "Hauptschalter für alle Mitarbeiterwünsche. Ist er aus, haben die Regler darunter keine Wirkung." : "Main switch for all employee wishes. While it is off, the sliders below have no effect."} /></span>
                 <span className="mt-1 block text-xs text-slate-400">{isGerman ? 'Hauptschalter für alle Wünsche. Ist er aus, gelten die Regler darunter nicht.' : 'Main switch for all wishes. While it is off the sliders below have no effect.'}</span>
               </span>
             </label>
+            <div className="flex justify-end"><FieldHelp text={isGerman ? "Wie verbindlich die einzelnen Wunscharten sind: 100 % = verbindlich, 0 % = aus." : "How binding each type of wish is: 100 % = binding, 0 % = off."} /></div>
             <PreferenceWeightSettings value={wishStrengths} onChange={setWishStrengths} disabled={!planConfig.respect_employee_wishes} />
           </div>
         ) : null}
@@ -2259,7 +2261,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
         {planConfig && fairness ? (
           <div className="space-y-5">
             <div>
-              <label className="text-sm font-medium text-slate-200">{isGerman ? 'Schichtart von Woche zu Woche' : 'Shift type from week to week'}</label>
+              <label className="text-sm font-medium text-slate-200">{isGerman ? 'Schichtart von Woche zu Woche' : 'Shift type from week to week'}<FieldHelp text={isGerman ? "Regler für Abwechslung: niedrig = Mitarbeitende bleiben bei ihrer Schichtart, hoch = der Plan wechselt Früh, Spät und Nacht stärker." : "Variety slider: low = employees stay with their shift type, high = the plan rotates early, late and night more."} /></label>
               <input type="range" min="0" max="100" value={advancedSettings.varietyPriority} onChange={(event) => setAdvancedSettings({ ...advancedSettings, varietyPriority: Number.parseInt(event.target.value, 10) || 0 })} className="mt-3 w-full" />
               <div className="mt-1 flex justify-between text-xs text-slate-500">
                 <span>{isGerman ? 'immer dieselbe Schichtart' : 'always the same shift type'}</span>
@@ -2272,11 +2274,12 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
             <label className="flex items-start gap-3 rounded-2xl border border-white/10 bg-slate-900/55 px-4 py-3 text-sm text-slate-200">
               <input type="checkbox" checked={advancedSettings.lateOverflowThuFri} onChange={(event) => setAdvancedSettings({ ...advancedSettings, lateOverflowThuFri: event.target.checked })} className="mt-1 rounded border-white/20 bg-slate-950" />
               <span>
-                <span className="block font-medium">{isGerman ? 'Spätschicht Do/Fr über der Obergrenze erlauben' : 'Allow Thursday/Friday late shifts above the maximum'}</span>
+                <span className="block font-medium">{isGerman ? 'Spätschicht Do/Fr über der Obergrenze erlauben' : 'Allow Thursday/Friday late shifts above the maximum'}<FieldHelp text={isGerman ? "Erlaubt Personen mit Nacht- und Spätwunsch, donnerstags und freitags auch über die maximale Besetzung hinaus in die Spätschicht zu gehen." : "Allows people who wished for night and late shifts to work Thursday and Friday late shifts even above the maximum staffing."} /></span>
                 <span className="mt-1 block text-xs text-slate-400">{isGerman ? 'Wer Nachtschicht und Spätschicht als Wunsch angegeben hat, darf donnerstags und freitags auch dann in die Spätschicht, wenn die maximale Besetzung dort schon erreicht ist. Diese Einsätze werden im Draft als „Überbesetzung" markiert.' : 'Employees who wished for both night and late shifts may work Thursday and Friday late shifts even when the maximum staffing is already reached. These shifts are marked as overstaffing in the draft.'}</span>
               </span>
             </label>
 
+            <div className="flex justify-end"><FieldHelp text={isGerman ? "Legt fest, ob Admins über neue Pläne benachrichtigt werden und welche Admins das sind." : "Sets whether admins are notified about new plans and which admins receive the notice."} /></div>
             <PlanNotificationSettings
               enabled={advancedSettings.planNotifyEnabled}
               adminIds={advancedSettings.planNotifyAdminIds}
@@ -2285,7 +2288,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
             />
 
             <div className="rounded-2xl border border-white/10 bg-slate-900/55 px-4 py-3 text-sm text-slate-200">
-              <div className="font-medium">{isGerman ? 'Mitarbeitende mit wenig Erfahrung' : 'Employees with little experience'}</div>
+              <div className="font-medium">{isGerman ? 'Mitarbeitende mit wenig Erfahrung' : 'Employees with little experience'}<FieldHelp text={isGerman ? "Personen mit wenig Erfahrung werden nicht gemeinsam in Spät- oder Nachtschichten geplant. Ein Klick auf einen Namen entfernt ihn wieder." : "People with little experience are not planned together in late or night shifts. Click a name to remove it again."} /></div>
               <div className="mt-1 text-xs text-slate-400">{isGerman ? 'Diese Personen werden nie zusammen in dieselbe Spät- oder Nachtschicht geplant, sondern immer mit erfahrenen Kollegen. In der Frühschicht (viel Personal) wird es nur bevorzugt.' : 'These people are never planned together in the same late or night shift, always with experienced colleagues. In the large early shift this is only a preference.'}</div>
               <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 {advancedSettings.inexperiencedEmployees.length === 0 ? <span className="text-xs text-slate-500">{isGerman ? 'Noch niemand eingetragen' : 'Nobody entered yet'}</span> : advancedSettings.inexperiencedEmployees.map((name) => (
@@ -2315,14 +2318,14 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                 {employees.filter((name) => !advancedSettings.inexperiencedEmployees.includes(name)).map((name) => (
                   <option key={name} value={name}>{name}</option>
                 ))}
-              </select>
+              </select><FieldHelp text={isGerman ? "Wählt eine Person aus der Mitarbeiterliste, die als unerfahren gelten soll." : "Selects a person from the employee list to mark as inexperienced."} />
             </div>
 
             <div className="rounded-2xl border border-white/10 bg-slate-900/55 px-4 py-3 text-sm text-slate-200">
               <div className="font-medium">{isGerman ? 'Abstand zwischen zwei Wochenenden' : 'Distance between two weekends'}</div>
               <div className="mt-1 text-xs text-slate-400">{isGerman ? 'Wer ein Wochenende gearbeitet hat (auch nur den Samstag), bekommt die folgenden Wochenenden frei. 3 = zwei freie Wochenenden dazwischen, 2 = nie zwei Wochenenden direkt hintereinander, 1 = aus.' : 'Whoever worked a weekend (even only the Saturday) gets the following weekends off. 3 = two free weekends in between, 2 = never two weekends in a row, 1 = off.'}</div>
               <label className="mt-3 flex items-center gap-2 text-xs text-slate-300">
-                {isGerman ? 'Mindestabstand in Wochen' : 'Minimum distance in weeks'}
+                {isGerman ? 'Mindestabstand in Wochen' : 'Minimum distance in weeks'}<FieldHelp text={isGerman ? "Mindestabstand zwischen zwei gearbeiteten Wochenenden in Wochen. 3 = zwei freie Wochenenden dazwischen, 1 = aus." : "Minimum gap between two worked weekends in weeks. 3 = two free weekends in between, 1 = off."} />
                 <input type="number" min={1} max={6} value={advancedSettings.minWeekendGapWeeks} onChange={(event) => setAdvancedSettings({ ...advancedSettings, minWeekendGapWeeks: Math.min(6, Math.max(1, Number.parseInt(event.target.value, 10) || 1)) })} className="w-16 rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-sm text-slate-100" />
               </label>
             </div>
@@ -2331,17 +2334,17 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
               <label className="flex items-start gap-3">
                 <input type="checkbox" checked={advancedSettings.ramadanLateEnabled} onChange={(event) => setAdvancedSettings({ ...advancedSettings, ramadanLateEnabled: event.target.checked })} className="mt-1 rounded border-white/20 bg-slate-950" />
                 <span>
-                  <span className="block font-medium">{isGerman ? 'Spätschicht im Ramadan über der Obergrenze erlauben' : 'Allow more late shifts during Ramadan'}</span>
+                  <span className="block font-medium">{isGerman ? 'Spätschicht im Ramadan über der Obergrenze erlauben' : 'Allow more late shifts during Ramadan'}<FieldHelp text={isGerman ? "Erlaubt im Ramadan mehr Personen in der Spätschicht als sonst. Außerhalb des Zeitraums gilt wieder die normale Obergrenze." : "Allows more people in the late shift during Ramadan than usual. Outside the period the normal maximum applies again."} /></span>
                   <span className="mt-1 block text-xs text-slate-400">{isGerman ? 'Im Ramadan-Zeitraum darf die maximale Besetzung der Spätschicht um die unten eingestellte Anzahl Personen überschritten werden. Außerhalb des Zeitraums gilt wieder die normale Obergrenze.' : 'During Ramadan the maximum late staffing may be exceeded by the number of people set below. Outside the period the normal maximum applies again.'}</span>
                 </span>
               </label>
               <div className="mt-3 flex flex-wrap items-center gap-3 pl-7">
                 <label className="flex items-center gap-2 text-xs text-slate-300">
-                  {isGerman ? 'Zusätzliche Personen in der Spätschicht' : 'Additional people in the late shift'}
+                  {isGerman ? 'Zusätzliche Personen in der Spätschicht' : 'Additional people in the late shift'}<FieldHelp text={isGerman ? "Wie viele Personen während des Ramadan zusätzlich in der Spätschicht erlaubt sind (0 bis 10). Das Feld ist nur aktiv, wenn die Ramadan-Regel eingeschaltet ist." : "How many extra people are allowed in the late shift during Ramadan (0 to 10). Only active when the Ramadan rule is on."} />
                   <input type="number" min={0} max={10} value={advancedSettings.ramadanLateExtra} disabled={!advancedSettings.ramadanLateEnabled} onChange={(event) => setAdvancedSettings({ ...advancedSettings, ramadanLateExtra: Math.min(10, Math.max(0, Number.parseInt(event.target.value, 10) || 0)) })} className="w-16 rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-sm text-slate-100 disabled:opacity-50" />
                 </label>
                 <label className="flex items-center gap-2 text-xs text-slate-300">
-                  {isGerman ? 'Ramadan-Zeiträume' : 'Ramadan periods'}
+                  {isGerman ? 'Ramadan-Zeiträume' : 'Ramadan periods'}<FieldHelp text={isGerman ? "Zeigt die Ramadan-Zeiträume bis 2030 zur Ansicht an. Die Auswahl ändert keine Einstellung." : "Shows the Ramadan periods up to 2030 for reference. Choosing one does not change any setting."} />
                   <select aria-label={isGerman ? 'Ramadan-Zeiträume bis 2030' : 'Ramadan periods until 2030'} defaultValue="" className="rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-sm text-slate-100">
                     <option value="" disabled>{isGerman ? 'Zeitraum ansehen …' : 'View period …'}</option>
                     {getRamadanPeriods().map((period) => (
@@ -2353,7 +2356,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
             </div>
 
             <div>
-              <label className="text-sm font-medium text-slate-200">{isGerman ? 'Stunden gleichmäßig verteilen' : 'Level hours between employees'}</label>
+              <label className="text-sm font-medium text-slate-200">{isGerman ? 'Stunden gleichmäßig verteilen' : 'Level hours between employees'}<FieldHelp text={isGerman ? "Wie stark Personen mit weniger Stunden bevorzugt werden, damit niemand deutlich mehr oder weniger arbeitet als das Team. 0 = aus." : "How strongly people with fewer hours are preferred so nobody works much more or less than the team. 0 = off."} /></label>
               <input type="range" min="0" max="100" value={planConfig.fairness_priority} onChange={(event) => setPlanConfig({ ...planConfig, fairness_priority: Number.parseInt(event.target.value, 10) || 0 })} className="mt-3 w-full" />
               <div className="mt-1 text-xs text-slate-500">{planConfig.fairness_priority}% · {isGerman ? '0 = aus, 80 = Standard' : '0 = off, 80 = default'}</div>
               <p className="mt-2 text-xs leading-5 text-slate-400">{isGerman ? 'Wie stark Personen mit weniger Stunden bevorzugt werden, damit niemand deutlich mehr oder weniger arbeitet als das Team.' : 'How strongly people with fewer hours are preferred so nobody works much more or less than the team.'}</p>
@@ -2382,7 +2385,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                 <input type="number" min="0" step="0.5" value={planConfig.monthly_target_hours} onChange={(event) => setPlanConfig({ ...planConfig, monthly_target_hours: Number.parseFloat(event.target.value) || 0 })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
               </div>
               <div>
-                <label className="flex items-center text-xs text-slate-400">{isGerman ? 'Jährliche Sollzeit (Std.)' : 'Annual target hours'}</label>
+                <label className="flex items-center text-xs text-slate-400">{isGerman ? 'Jährliche Sollzeit (Std.)' : 'Annual target hours'}<FieldHelp text={isGerman ? "Die Jahressollzeit in Stunden. Sie dient als Richtwert für die Auswertung über das ganze Jahr." : "The annual target hours. They serve as a guide for the review over the whole year."} /></label>
                 <input type="number" min="0" step="0.5" value={planConfig.annual_target_hours} onChange={(event) => setPlanConfig({ ...planConfig, annual_target_hours: Number.parseFloat(event.target.value) || 0 })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
               </div>
             </div>
@@ -2446,7 +2449,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
           <label className="flex items-start gap-3 rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-slate-200">
             <input type="checkbox" checked={dbsConfig.doubleWeeks} onChange={(event) => setDbsConfig({ ...dbsConfig, doubleWeeks: event.target.checked })} className="mt-1 rounded border-white/20 bg-slate-950" />
             <span>
-              <span className="block font-medium">{isGerman ? 'Zwei Wochen am Stück planen (Montag und Dienstag frei)' : 'Plan two weeks in a row (Monday and Tuesday off)'}</span>
+              <span className="block font-medium">{isGerman ? 'Zwei Wochen am Stück planen (Montag und Dienstag frei)' : 'Plan two weeks in a row (Monday and Tuesday off)'}<FieldHelp text={isGerman ? "Wenn aktiv, hat jede DBS-Person den DBS zwei Wochen hintereinander, und Montag und Dienstag sind in diesen Wochen frei. Standard: aus." : "When on, every DBS person holds DBS for two weeks in a row, with Monday and Tuesday free. Default: off."} /></span>
               <span className="mt-1 block text-xs text-slate-400">
                 {isGerman
                   ? 'Jeder DBS-Mitarbeiter hat den DBS zwei Wochen hintereinander. Montag und Dienstag jeder dieser Wochen sind für ihn frei; an diesen zwei Tagen übernimmt ein anderer Mitarbeiter aus dem DBS-Pool, bis der Inhaber am Mittwoch wieder zur Verfügung steht. Standard: aus. Empfohlen ab drei Pool-Mitgliedern.'
@@ -2458,7 +2461,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
           <label className="flex items-start gap-3 rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-slate-200">
             <input type="checkbox" checked={dbsConfig.fillGaps} onChange={(event) => setDbsConfig({ ...dbsConfig, fillGaps: event.target.checked })} className="mt-1 rounded border-white/20 bg-slate-950" />
             <span>
-              <span className="block font-medium">{isGerman ? 'Lückentage durch anderen DBS-Mitarbeiter auffüllen' : 'Fill gap days with another DBS employee'}</span>
+              <span className="block font-medium">{isGerman ? 'Lückentage durch anderen DBS-Mitarbeiter auffüllen' : 'Fill gap days with another DBS employee'}<FieldHelp text={isGerman ? "Wenn aktiv, springt ein anderer DBS-Pool-Mitarbeiter ein, wenn der Inhaber eines Tages nicht arbeiten kann. Standard: aus." : "When on, another DBS pool member covers a day when the holder cannot work. Default: off."} /></span>
               <span className="mt-1 block text-xs text-slate-400">
                 {isGerman
                   ? 'Standard: aus. Kann der Mitarbeiter der DBS-Woche einen Tag nicht übernehmen (z. B. Abwesenheit oder gesperrter Tag), bleibt der Tag ohne DBS und der nächste Mitarbeiter startet seinen vollständigen Block zur nächsten Rotation (nächster Montag). Eingeschaltet springt ein anderer Pool-Mitarbeiter für die Lücke ein.'
@@ -2482,11 +2485,11 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
             searchPlaceholder={isGerman ? 'Mitarbeiter suchen…' : 'Search employees…'}
             noResultsLabel={isGerman ? 'Keine Treffer' : 'No matches'}
             options={employees.filter((employee) => !dbsPool.some((entry) => entry.employee_name === employee)).map((employee) => ({ value: employee, label: employee }))}
-          />
+          /><FieldHelp text={isGerman ? "Wählt eine Person aus, die in den DBS-Pool aufgenommen werden soll." : "Selects a person to add to the DBS pool."} />
           <button onClick={addDbsEmployee} disabled={!newDbsEmployee} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-fuchsia-300/30 bg-fuchsia-400/15 px-4 py-2 text-sm font-medium text-fuchsia-100 transition hover:bg-fuchsia-400/25 disabled:opacity-50">
             <Plus className="h-4 w-4" />
             {t("shiftAdmin.dbsAddEmployee")}
-          </button>
+          </button><FieldHelp text={isGerman ? "Nimmt die ausgewählte Person in den DBS-Pool auf. Danach stellst du ihre Tage, Zeiten und freien Tage ein." : "Adds the selected person to the DBS pool. Afterwards you set their days, times and days off."} />
         </div>
 
         <div className="space-y-3">
@@ -2502,12 +2505,12 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
               <div key={entry.employee_name} className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-slate-900/55 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div className="rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm font-medium text-slate-100">{entry.employee_name}</div>
-                  <button onClick={() => removeDbsEmployee(entry.employee_name)} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-red-400/25 bg-red-500/10 px-4 py-2 text-sm font-medium text-red-200 transition hover:bg-red-500/20"><Trash2 className="h-4 w-4" />{t("shiftAdmin.dbsRemove")}</button>
+                  <button onClick={() => removeDbsEmployee(entry.employee_name)} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-red-400/25 bg-red-500/10 px-4 py-2 text-sm font-medium text-red-200 transition hover:bg-red-500/20"><Trash2 className="h-4 w-4" />{t("shiftAdmin.dbsRemove")}</button><FieldHelp text={isGerman ? "Entfernt diese Person aus dem DBS-Pool. Ihre DBS-Einstellungen gehen dabei verloren." : "Removes this person from the DBS pool. Their DBS settings are lost."} />
                 </div>
 
                 <div>
                   <div className="mb-2 flex items-center justify-between gap-3">
-                    <label className="text-xs text-slate-400">{isGerman ? 'Arbeitstage im DBS-Block' : 'Working days within the DBS block'}</label>
+                    <label className="text-xs text-slate-400">{isGerman ? 'Arbeitstage im DBS-Block' : 'Working days within the DBS block'}<FieldHelp text={isGerman ? "Welche Wochentage diese Person im DBS-Block arbeitet. Ein Klick auf einen Tag schaltet ihn an oder aus." : "Which weekdays this person works within the DBS block. Click a day to switch it on or off."} /></label>
                     <span className="text-xs text-fuchsia-200">{activeDays.length} {isGerman ? 'Tage pro Woche' : 'days per week'}</span>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -2520,11 +2523,11 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
 
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                   <div>
-                    <label className="text-xs text-slate-400">{isGerman ? 'Beginn' : 'Start'}</label>
+                    <label className="text-xs text-slate-400">{isGerman ? 'Beginn' : 'Start'}</label><FieldHelp text={isGerman ? "Die eigene Beginnzeit dieser Person für DBS. Leer lassen, dann gelten die Zeiten der DBS-Schicht." : "This person's own start time for DBS. Leave empty to use the DBS shift times."} />
                     <input type="time" value={entry.start_time || ''} onChange={(event) => updateEntry({ start_time: event.target.value || null })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   </div>
                   <div>
-                    <label className="text-xs text-slate-400">{isGerman ? 'Ende' : 'End'}</label>
+                    <label className="text-xs text-slate-400">{isGerman ? 'Ende' : 'End'}</label><FieldHelp text={isGerman ? "Die eigene Endzeit dieser Person für DBS. Leer lassen, dann gelten die Zeiten der DBS-Schicht." : "This person's own end time for DBS. Leave empty to use the DBS shift times."} />
                     <input type="time" value={entry.end_time || ''} onChange={(event) => updateEntry({ end_time: event.target.value || null })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   </div>
                   <div>
@@ -2534,7 +2537,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                     </div>
                   </div>
                   <div>
-                    <label className="text-xs text-slate-400">{isGerman ? 'Freie Tage danach' : 'Days off afterwards'}</label>
+                    <label className="text-xs text-slate-400">{isGerman ? 'Freie Tage danach' : 'Days off afterwards'}<FieldHelp text={isGerman ? "Wie viele freie Tage diese Person nach ihrem DBS-Block bekommt. Der Wert gilt nur für sie." : "How many days off this person gets after their DBS block. The value applies only to them."} /></label>
                     <input type="number" min="0" max="14" value={entry.free_days_after_block ?? dbsConfig.freeDaysAfterBlock} onChange={(event) => updateEntry({ free_days_after_block: Math.max(0, Math.min(14, Number.parseInt(event.target.value, 10) || 0)) })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   </div>
                 </div>
@@ -2543,10 +2546,10 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                     ? (isGerman ? 'Eigene Zeiten dieses Mitarbeiters. Die Pause (1 h ab 6 h Anwesenheit) ist bereits abgezogen.' : 'Own times of this employee. The break (1 h from 6 h presence) is already deducted.')
                     : (isGerman ? `Keine eigenen Zeiten: es gelten die Zeiten der DBS-Schicht${defaultTimes}. Beginn und Ende ausfüllen, um sie für diesen Mitarbeiter zu überschreiben.` : `No own times: the DBS shift times apply${defaultTimes}. Fill in start and end to override them for this employee.`)}
                   {(entry.start_time || entry.end_time) ? (
-                    <button type="button" onClick={() => updateEntry({ start_time: null, end_time: null })} className="ml-2 underline decoration-dotted hover:text-slate-300">{isGerman ? 'Zurücksetzen' : 'Reset'}</button>
+                    <><button type="button" onClick={() => updateEntry({ start_time: null, end_time: null })} className="ml-2 underline decoration-dotted hover:text-slate-300">{isGerman ? 'Zurücksetzen' : 'Reset'}</button><FieldHelp text={isGerman ? "Löscht die eigenen Zeiten dieser Person, danach gelten wieder die Zeiten der DBS-Schicht." : "Deletes this person's own times, so the DBS shift times apply again."} /></>
                   ) : null}
                 <div className="rounded-xl border border-white/10 bg-slate-950/40 p-3">
-                  <div className="text-xs font-medium text-slate-300">{isGerman ? 'Planung außerhalb von DBS' : 'Planning outside DBS'}</div>
+                  <div className="text-xs font-medium text-slate-300">{isGerman ? 'Planung außerhalb von DBS' : 'Planning outside DBS'}<FieldHelp text={isGerman ? "Hier legst du fest, in welchen Schichten diese Person außerhalb ihrer DBS-Zeit arbeiten darf. Nichts ausgewählt bedeutet: wie alle anderen." : "Here you set which shifts this person may work outside their DBS time. Nothing selected means: like everybody else."} /></div>
                   <p className="mt-1 text-[11px] text-slate-500">
                     {isGerman
                       ? 'Welche Schichten dieser Mitarbeiter in den Zeiten ohne DBS arbeitet und an wie vielen Tagen pro Monat. Nichts ausgewählt = wie alle anderen Mitarbeiter.'
@@ -2561,7 +2564,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                     })}
                   </div>
                   <div className="mt-3 w-full sm:max-w-xs">
-                    <label className="text-xs text-slate-400">{isGerman ? 'Tage pro Monat außerhalb von DBS (max.)' : 'Days per month outside DBS (max.)'}</label>
+                    <label className="text-xs text-slate-400">{isGerman ? 'Tage pro Monat außerhalb von DBS (max.)' : 'Days per month outside DBS (max.)'}<FieldHelp text={isGerman ? "Wie viele Tage pro Monat diese Person außerhalb von DBS höchstens eingeplant wird. Leer = unbegrenzt." : "The maximum number of days per month this person is planned outside DBS. Empty = unlimited."} /></label>
                     <input type="number" min="0" max="31" value={entry.other_days_per_month ?? ''} placeholder={isGerman ? 'unbegrenzt' : 'unlimited'}
                       onChange={(event) => updateEntry({ other_days_per_month: event.target.value === '' ? null : Math.max(0, Math.min(31, Number.parseInt(event.target.value, 10) || 0)) })}
                       className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500" />
@@ -2590,7 +2593,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
 
           <label className="flex items-center justify-between gap-4 rounded-2xl border border-white/10 bg-slate-900/55 px-4 py-3">
             <span>
-              <span className="block text-sm font-medium text-slate-100">{isGerman ? 'Colo-Planung aktivieren' : 'Enable Colo planning'}</span>
+              <span className="block text-sm font-medium text-slate-100">{isGerman ? 'Colo-Planung aktivieren' : 'Enable Colo planning'}<FieldHelp text={isGerman ? "Schaltet die Colo-Planung ein oder aus. Ist sie aus, werden keine Colo-Einsätze geplant." : "Turns Colo planning on or off. When off, no Colo duties are planned."} /></span>
               <span className="mt-1 block text-xs text-slate-400">{isGerman ? 'Die Rollen werden beim Aktivieren eines generierten Drafts in den Wochenplan übernommen.' : 'Roles are transferred to the weekly plan when a generated draft is activated.'}</span>
             </span>
             <input type="checkbox" checked={coloConfig.enabled} onChange={(event) => setColoConfig({ ...coloConfig, enabled: event.target.checked })} className="h-5 w-5 rounded border-white/20 bg-slate-950 text-cyan-500" />
@@ -2609,7 +2612,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
               <button type="button" onClick={addColoRequirement} className="inline-flex items-center gap-2 rounded-2xl border border-cyan-300/30 bg-cyan-400/15 px-4 py-2 text-sm font-medium text-cyan-100 transition hover:bg-cyan-400/25">
                 <Plus className="h-4 w-4" />
                 {isGerman ? 'Neuer Eintrag' : 'New entry'}
-              </button>
+              </button><FieldHelp text={isGerman ? "Legt einen neuen Colo-Bedarf an. Danach wählst du Tage, Schicht und Anzahl Personen." : "Creates a new Colo demand. Afterwards you choose days, shift and number of people."} />
             </div>
 
             <div className="mt-4 space-y-3">
@@ -2620,7 +2623,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
               ) : coloConfig.requirements.map((entry) => (
                 <div key={entry.id} className="grid gap-3 rounded-2xl border border-white/10 bg-slate-950/50 p-3 xl:grid-cols-[minmax(0,1fr)_auto_auto_auto] xl:items-center">
                   <div>
-                    <div className="mb-1 text-[10px] uppercase tracking-[0.18em] text-slate-400">{isGerman ? 'Tage' : 'Days'}</div>
+                    <div className="mb-1 text-[10px] uppercase tracking-[0.18em] text-slate-400">{isGerman ? 'Tage' : 'Days'}<FieldHelp text={isGerman ? "Die Wochentage, an denen dieser Colo-Bedarf gilt. Ein Klick auf einen Tag schaltet ihn an oder aus." : "The weekdays on which this Colo demand applies. Click a day to switch it on or off."} /></div>
                     <div className="flex flex-wrap gap-1.5">
                       {weekdayOptions.map((option) => {
                         const active = entry.weekdays.includes(option.value);
@@ -2637,7 +2640,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                       })}
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] uppercase tracking-[0.18em] text-slate-500">{isGerman ? 'Schnellwahl' : 'Presets'}</span>
+                      <span className="text-[10px] uppercase tracking-[0.18em] text-slate-500">{isGerman ? 'Schnellwahl' : 'Presets'}</span><FieldHelp text={isGerman ? "Schnellauswahl häufiger Tagesgruppen wie Mo–Fr oder Wochenende. Ein Klick ersetzt die bisherigen Tage." : "Quick selection of common day groups such as Mon–Fri or the weekend. One click replaces the current days."} />
                       {[
                         { labelDe: 'Mo–Fr', labelEn: 'Mon–Fri', days: [1, 2, 3, 4, 5] },
                         { labelDe: 'Sa + So', labelEn: 'Sat + Sun', days: [6, 0] },
@@ -2656,12 +2659,13 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                       placeholder={isGerman ? 'Bezeichnung (optional), z. B. Colo Wochenende Früh' : 'Label (optional), e.g. Colo weekend early'}
                       className="mt-1.5 w-full rounded-xl border border-white/10 bg-slate-950/60 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
                     />
+                    <FieldHelp text={isGerman ? "Ein optionaler Name für diesen Eintrag, damit er in der Übersicht leichter zu erkennen ist." : "An optional name for this entry, so it is easier to recognise in the overview."} />
                     {entry.weekdays.length === 0 ? (
                       <div className="mt-1 text-[11px] text-amber-300">{isGerman ? 'Mindestens einen Tag wählen, sonst wird der Eintrag nicht gespeichert.' : 'Pick at least one day, otherwise the entry is not saved.'}</div>
                     ) : null}
                   </div>
                   <div>
-                    <div className="mb-1 text-[10px] uppercase tracking-[0.18em] text-slate-400">{isGerman ? 'Schicht' : 'Shift'}</div>
+                    <div className="mb-1 text-[10px] uppercase tracking-[0.18em] text-slate-400">{isGerman ? 'Schicht' : 'Shift'}<FieldHelp text={isGerman ? "Die Schicht, in der die Colo-Person gebraucht wird: Früh, Spät oder Nacht." : "The shift in which the Colo person is needed: early, late or night."} /></div>
                     <div className="flex gap-1.5">
                       {COLO_SHIFT_TYPE_OPTIONS.map((option) => (
                         <button
@@ -2676,13 +2680,13 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                     </div>
                   </div>
                   <div>
-                    <div className="mb-1 text-[10px] uppercase tracking-[0.18em] text-slate-400">{isGerman ? 'Mitarbeitende' : 'Employees'}</div>
+                    <div className="mb-1 text-[10px] uppercase tracking-[0.18em] text-slate-400">{isGerman ? 'Mitarbeitende' : 'Employees'}<FieldHelp text={isGerman ? "Wie viele Personen in dieser Schicht und an diesen Tagen gleichzeitig für Colo gebraucht werden. Mindestens 1." : "How many people are needed for Colo at the same time in this shift and on these days. At least 1."} /></div>
                     <input type="number" min="1" max="20" value={entry.staff} onChange={(event) => updateColoRequirement(entry.id, { staff: Math.max(1, Math.min(20, Number.parseInt(event.target.value, 10) || 1)) })} className="w-24 rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" />
                   </div>
                   <button type="button" onClick={() => removeColoRequirement(entry.id)} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-red-400/25 bg-red-500/10 px-3 py-2 text-sm font-medium text-red-200 transition hover:bg-red-500/20">
                     <Trash2 className="h-4 w-4" />
                     {isGerman ? 'Löschen' : 'Delete'}
-                  </button>
+                  </button><FieldHelp text={isGerman ? "Entfernt diesen Colo-Bedarf aus der Liste. Der Eintrag wird beim Speichern nicht mehr berücksichtigt." : "Removes this Colo demand from the list. It is no longer considered when saving."} />
                 </div>
               ))}
             </div>
@@ -2717,13 +2721,13 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
 
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-            <input value={coloSearch} onChange={(event) => setColoSearch(event.target.value)} placeholder={isGerman ? 'Mitarbeiter suchen…' : 'Search employees…'} className="w-full rounded-2xl border border-white/10 bg-slate-950/70 py-2 pl-10 pr-3 text-sm text-slate-100" />
+            <input value={coloSearch} onChange={(event) => setColoSearch(event.target.value)} placeholder={isGerman ? 'Mitarbeiter suchen…' : 'Search employees…'} className="w-full rounded-2xl border border-white/10 bg-slate-950/70 py-2 pl-10 pr-3 text-sm text-slate-100" /><FieldHelp text={isGerman ? "Sucht nach Mitarbeitenden in den Listen darunter." : "Searches for employees in the lists below."} />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="overflow-hidden rounded-2xl border border-white/10 bg-slate-950/45">
               <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-                <span className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-300">{isGerman ? 'Alle Mitarbeitenden' : 'All employees'}</span>
+                <span className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-300">{isGerman ? 'Alle Mitarbeitenden' : 'All employees'}<FieldHelp text={isGerman ? "Die Liste aller Mitarbeitenden. Ein Klick auf einen Namen nimmt diese Person in die Colo-Kompetenz auf." : "The list of all employees. Click a name to add that person to Colo competency."} /></span>
                 <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-300">{availableColoEmployees.length}</span>
               </div>
               <div className="max-h-80 space-y-1 overflow-y-auto p-2">
@@ -2738,7 +2742,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
 
             <div className="overflow-hidden rounded-2xl border border-cyan-400/25 bg-cyan-500/5">
               <div className="flex items-center justify-between border-b border-cyan-400/15 px-4 py-3">
-                <span className="text-xs font-semibold uppercase tracking-[0.16em] text-cyan-100">{isGerman ? 'Colo-Kompetenz vorhanden' : 'Colo competency selected'}</span>
+                <span className="text-xs font-semibold uppercase tracking-[0.16em] text-cyan-100">{isGerman ? 'Colo-Kompetenz vorhanden' : 'Colo competency selected'}<FieldHelp text={isGerman ? "Die Personen mit Colo-Kompetenz. Hier legst du für jede Person fest, wann sie für Colo eingeplant werden darf." : "The people with Colo competency. Here you set for each person when they may be planned for Colo."} /></span>
                 <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 text-xs text-cyan-200">{coloConfig.employeePool.length}</span>
               </div>
               <div className="max-h-80 space-y-1 overflow-y-auto p-2">
@@ -2753,7 +2757,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                         <span className="truncate font-medium">{employee}</span>
                         <button type="button" onClick={() => removeColoEmployee(employee)} className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs text-slate-400 transition hover:bg-red-500/10 hover:text-red-200">
                           <ArrowLeft className="h-3.5 w-3.5" /> {isGerman ? 'Entfernen' : 'Remove'}
-                        </button>
+                        </button><FieldHelp text={isGerman ? "Entfernt diese Person aus der Colo-Kompetenz. Ihre Einschränkungen gehen dabei verloren." : "Removes this person from Colo competency. Their limits are lost."} />
                       </div>
                       {([
                         { key: 'allowed' as const, titleDe: 'Colo möglich in (je Schicht und Tag)', titleEn: 'Colo possible in (per shift and day)', presets: true },
@@ -2763,14 +2767,14 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                         return (
                           <div key={section.key} className="mt-2 rounded-lg border border-white/10 bg-slate-950/40 p-2">
                             <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-[10px] uppercase tracking-[0.16em] text-slate-400">{isGerman ? section.titleDe : section.titleEn}</span>
+                              <span className="text-[10px] uppercase tracking-[0.16em] text-slate-400">{isGerman ? section.titleDe : section.titleEn}<FieldHelp text={isGerman ? "Legt fest, in welchen Schichten und an welchen Tagen diese Person für Colo eingeplant werden darf. Die Kästchen sind die einzelnen Kombinationen." : "Sets in which shifts and on which days this person may be planned for Colo. The boxes are the individual combinations."} /></span>
                               <span className="flex flex-wrap gap-1">
                                 {section.key === 'allowed' ? (
-                                  <button type="button" onClick={() => setColoMatrix(employee, 'allowed', fullColoMatrix())} className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-slate-300 ring-1 ring-white/10 hover:bg-white/10">{isGerman ? 'Alles erlaubt' : 'Allow all'}</button>
+                                  <><button type="button" onClick={() => setColoMatrix(employee, 'allowed', fullColoMatrix())} className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-slate-300 ring-1 ring-white/10 hover:bg-white/10">{isGerman ? 'Alles erlaubt' : 'Allow all'}</button><FieldHelp text={isGerman ? "Erlaubt Colo in allen Schichten und an allen Tagen. Die Person hat dann keine Einschränkung." : "Allows Colo in all shifts and on all days. The person then has no limit."} /></>
                                 ) : null}
-                                <button type="button" onClick={() => setColoMatrix(employee, section.key, emptyColoMatrix())} className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-slate-300 ring-1 ring-white/10 hover:bg-white/10">{isGerman ? 'Nichts' : 'None'}</button>
+                                <button type="button" onClick={() => setColoMatrix(employee, section.key, emptyColoMatrix())} className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-slate-300 ring-1 ring-white/10 hover:bg-white/10">{isGerman ? 'Nichts' : 'None'}</button><FieldHelp text={isGerman ? "Entfernt alle Häkchen in dieser Tabelle. Die Person wird dann hier nicht für Colo eingeplant." : "Clears all ticks in this table, so the person is not planned for Colo here."} />
                                 {section.key === 'dbs_cover' ? (
-                                  <button type="button" onClick={() => setColoMatrix(employee, 'dbs_cover', { early: [...COLO_WORKWEEK, 0], late: [], night: [] })} className="rounded-full bg-cyan-400/15 px-2 py-0.5 text-[10px] text-cyan-100 ring-1 ring-cyan-300/30 hover:bg-cyan-400/25">{isGerman ? 'Früh Mo–Fr + So' : 'Early Mon–Fri + Sun'}</button>
+                                  <><button type="button" onClick={() => setColoMatrix(employee, 'dbs_cover', { early: [...COLO_WORKWEEK, 0], late: [], night: [] })} className="rounded-full bg-cyan-400/15 px-2 py-0.5 text-[10px] text-cyan-100 ring-1 ring-cyan-300/30 hover:bg-cyan-400/25">{isGerman ? 'Früh Mo–Fr + So' : 'Early Mon–Fri + Sun'}</button><FieldHelp text={isGerman ? "Setzt eine Vorlage: Früh an Montag bis Freitag und Sonntag, Spät und Nacht bleiben leer." : "Sets a template: early shift Monday to Friday and Sunday; late and night stay empty."} /></>
                                 ) : null}
                               </span>
                             </div>
@@ -2796,9 +2800,9 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                                         );
                                       })}
                                       <td className="whitespace-nowrap px-1 py-0.5 text-left">
-                                        <button type="button" onClick={() => setColoRow(employee, section.key, type.value, COLO_WORKWEEK)} className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-white/10">Mo–Fr</button>{' '}
-                                        <button type="button" onClick={() => setColoRow(employee, section.key, type.value, COLO_WEEKEND)} className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-white/10">Sa+So</button>{' '}
-                                        <button type="button" onClick={() => setColoRow(employee, section.key, type.value, COLO_ALL_DAYS)} className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-white/10">{isGerman ? 'Alle' : 'All'}</button>
+                                        <button type="button" onClick={() => setColoRow(employee, section.key, type.value, COLO_WORKWEEK)} className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-white/10">Mo–Fr</button><FieldHelp text={isGerman ? "Wählt für diese Schicht alle Werktage Montag bis Freitag." : "Selects all weekdays Monday to Friday for this shift."} />{' '}
+                                        <button type="button" onClick={() => setColoRow(employee, section.key, type.value, COLO_WEEKEND)} className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-white/10">Sa+So</button><FieldHelp text={isGerman ? "Wählt für diese Schicht Samstag und Sonntag." : "Selects Saturday and Sunday for this shift."} />{' '}
+                                        <button type="button" onClick={() => setColoRow(employee, section.key, type.value, COLO_ALL_DAYS)} className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-white/10">{isGerman ? 'Alle' : 'All'}</button><FieldHelp text={isGerman ? "Wählt für diese Schicht alle sieben Tage der Woche." : "Selects all seven days of the week for this shift."} />
                                       </td>
                                     </tr>
                                   ))}
@@ -2849,7 +2853,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
           {isGerman ? 'Schicht wählen (Früh, Spät oder Nacht) und die Tage Mo–So markieren: Der Mitarbeiter wird nur an diesen Tagen und nur in dieser Schicht eingeplant. Ohne Schicht wird er an den markierten Tagen gar nicht eingeplant.' : 'Leave empty to exclude the employee on the selected weekdays. Early, late, or night plans the employee only on the selected weekdays and only with that shift type.'}
         </div>
         <div className="mb-4 grid gap-3 xl:grid-cols-[minmax(0,1fr)_220px_auto]">
-          <SearchableSelect
+          <div className="flex min-w-0 items-center gap-1"><SearchableSelect
             className="flex-1"
             value={newExclusionName}
             onChange={setNewExclusionName}
@@ -2857,26 +2861,26 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
             searchPlaceholder={isGerman ? 'Mitarbeiter suchen…' : 'Search employees…'}
             noResultsLabel={isGerman ? 'Keine Treffer' : 'No matches'}
             options={employees.filter((employee) => !exclusions.some((exclusion) => exclusion.employee_name === employee)).map((employee) => ({ value: employee, label: employee }))}
-          />
-          <select value={newExclusionFixedShiftType} onChange={(event) => setNewExclusionFixedShiftType(event.target.value as FixedShiftTypeValue)} className="rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100">
+          /><FieldHelp text={isGerman ? "Wählt die Person aus, für die eine Ausnahme oder eine feste Schichtregel gelten soll." : "Selects the person for whom an exception or a fixed shift rule should apply."} /></div>
+          <div className="flex min-w-0 items-center gap-1"><select value={newExclusionFixedShiftType} onChange={(event) => setNewExclusionFixedShiftType(event.target.value as FixedShiftTypeValue)} className="rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100">
             {FIXED_SHIFT_TYPE_OPTIONS.map((option) => (
               <option key={option.value || 'exclude'} value={option.value}>{isGerman ? option.labelDe : option.labelEn}</option>
             ))}
-          </select>
+          </select><FieldHelp text={isGerman ? "Legt fest, was mit der Person passiert: komplett ausschließen oder nur in einer bestimmten Schicht einplanen." : "Decides what happens to the person: exclude completely, or plan only in one particular shift."} /></div>
           {!newExclusionFixedShiftType && (
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-100">
               <input type="checkbox" checked={newExclusionPlanOnHolidays} onChange={(event) => setNewExclusionPlanOnHolidays(event.target.checked)} className="h-4 w-4 rounded border-white/20 bg-slate-950" />
-              {isGerman ? 'An Feiertagen planen' : 'Plan on holidays'}
+              {isGerman ? 'An Feiertagen planen' : 'Plan on holidays'}<FieldHelp text={isGerman ? "Wenn aktiv, wird die Person an Feiertagen eingeplant, obwohl sie sonst nicht regulär geplant wird." : "When on, the person is planned on public holidays even though they are not planned regularly."} />
             </label>
           )}
-          <button onClick={() => void addExclusion()} disabled={!newExclusionName.trim() || saving === 'excl-new'} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-red-400/25 bg-red-500/10 px-4 py-2 text-sm font-medium text-red-200 transition hover:bg-red-500/20 disabled:opacity-50">
+          <div className="flex min-w-0 items-center gap-1"><button onClick={() => void addExclusion()} disabled={!newExclusionName.trim() || saving === 'excl-new'} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-red-400/25 bg-red-500/10 px-4 py-2 text-sm font-medium text-red-200 transition hover:bg-red-500/20 disabled:opacity-50">
             <UserX className="h-4 w-4" />
             {saving === 'excl-new'
               ? (isGerman ? 'Speichert...' : 'Saving...')
               : (newExclusionFixedShiftType ? (isGerman ? 'Regel anlegen' : 'Add rule') : t("shiftAdmin.exclExclude"))}
-          </button>
+          </button><FieldHelp text={isGerman ? "Speichert die neue Regel für die ausgewählte Person mit den markierten Tagen. Ohne feste Schicht wird die Person an diesen Tagen ausgeschlossen." : "Saves the new rule for the selected person with the marked days. Without a fixed shift, the person is excluded on these days."} /></div>
           <div className="flex flex-wrap items-center gap-2 xl:col-span-3">
-            <span className="text-xs text-slate-400">{newExclusionFixedShiftType ? (isGerman ? 'Einplanen an:' : 'Plan on:') : (isGerman ? 'Nicht einplanen an:' : 'Do not plan on:')}</span>
+            <span className="text-xs text-slate-400">{newExclusionFixedShiftType ? (isGerman ? 'Einplanen an:' : 'Plan on:') : (isGerman ? 'Nicht einplanen an:' : 'Do not plan on:')}</span><FieldHelp text={isGerman ? "Die Tage, für die die neue Regel gilt. Ein Klick auf einen Tag schaltet ihn an oder aus." : "The days the new rule applies to. Click a day to switch it on or off."} />
             {weekdayOptions.map((option) => {
               const active = newExclusionWeekdays.includes(option.value);
               return (
@@ -2907,7 +2911,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="text-[11px] text-slate-400">{isFixedShiftRule ? (isGerman ? 'Einplanen an:' : 'Plan on:') : (isGerman ? 'Nicht einplanen an:' : 'Do not plan on:')}</span>
+                    <span className="text-[11px] text-slate-400">{isFixedShiftRule ? (isGerman ? 'Einplanen an:' : 'Plan on:') : (isGerman ? 'Nicht einplanen an:' : 'Do not plan on:')}</span><FieldHelp text={isGerman ? "Die Tage, an denen diese Regel gilt. Ein Klick auf einen Tag ändert die Regel sofort." : "The days this rule applies to. Clicking a day changes the rule immediately."} />
                     {weekdayOptions.map((option) => {
                       const ruleWeekdays = normalizeExclusionWeekdays(exclusion.weekdays);
                       const active = ruleWeekdays.includes(option.value);
@@ -2936,7 +2940,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                     className={`inline-flex items-center justify-center gap-2 rounded-2xl border px-4 py-2 text-sm font-semibold transition disabled:opacity-50 ${exclusion.do_not_plan === true ? 'border-red-400/60 bg-red-500/30 text-red-50' : 'border-white/15 bg-white/5 text-slate-200 hover:bg-red-500/15'}`}
                   >
                     {exclusion.do_not_plan === true ? (isGerman ? 'Nicht planen: aktiv' : 'Do not plan: on') : (isGerman ? 'Nicht planen' : 'Do not plan')}
-                  </button>
+                  </button><FieldHelp text={isGerman ? "Nimmt die Person komplett aus dem Dienstplan heraus, auch aus Generator, Entwurf und Excel. Ein erneuter Klick hebt das wieder auf." : "Removes the person completely from the shift plan, including generator, draft and Excel. Clicking again undoes this."} />
                   {!isFixedShiftRule && !(exclusion.do_not_plan === true) && (
                     <label
                       className="inline-flex cursor-pointer items-center gap-2 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-100"
@@ -2949,7 +2953,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                         onChange={(event) => void updateExclusionRule(exclusion, '' as FixedShiftTypeValue, normalizeExclusionWeekdays(exclusion.weekdays), event.target.checked)}
                         className="h-4 w-4 rounded border-white/20 bg-slate-950"
                       />
-                      {isGerman ? 'An Feiertagen planen' : 'Plan on holidays'}
+                      {isGerman ? 'An Feiertagen planen' : 'Plan on holidays'}<FieldHelp text={isGerman ? "Wenn aktiv, wird die Person an Feiertagen eingesetzt. Sie taucht dabei in keiner Stundenliste auf." : "When on, the person is used on public holidays. They appear in no hours list."} />
                     </label>
                   )}
                   <select
@@ -2961,11 +2965,11 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                     {FIXED_SHIFT_TYPE_OPTIONS.map((option) => (
                       <option key={`${exclusion.id}-${option.value || 'exclude'}`} value={option.value}>{isGerman ? option.labelDe : option.labelEn}</option>
                     ))}
-                  </select>
+                  </select><FieldHelp text={isGerman ? "Ändert die Regel: komplett ausschließen oder nur in einer bestimmten Schicht einplanen." : "Changes the rule: exclude completely, or plan only in one particular shift."} />
                   <button onClick={() => void removeExclusion(exclusion.id)} className="inline-flex items-center gap-2 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 px-4 py-2 text-sm font-medium text-emerald-200 transition hover:bg-emerald-500/20">
                     <Plus className="h-4 w-4" />
                     {isGerman ? 'Regel entfernen' : 'Remove rule'}
-                  </button>
+                  </button><FieldHelp text={isGerman ? "Entfernt diese Regel. Die Person wird danach wieder wie alle anderen eingeplant." : "Removes this rule. The person is then planned like everybody else again."} />
                 </div>
               </div>
             );})}
@@ -2983,16 +2987,16 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
         <div className="grid gap-3 lg:grid-cols-2">
           <label className="flex items-center gap-2 rounded-2xl border border-white/10 bg-slate-900/55 px-4 py-3 text-sm text-slate-200">
             <input type="checkbox" checked={advancedSettings.issuePanelEnabled} onChange={(event) => setAdvancedSettings({ ...advancedSettings, issuePanelEnabled: event.target.checked })} className="rounded border-white/20 bg-slate-950" />
-            {t("shiftAdmin.issuePanel")}
+            {t("shiftAdmin.issuePanel")}<FieldHelp text={isGerman ? "Zeigt im Dienstplan ein Panel mit gefundenen Problemen, zum Beispiel fehlendem Personal. Aus = Probleme werden nicht angezeigt." : "Shows a panel with problems found in the shift plan, for example missing staff. Off = problems are not shown."} />
           </label>
           <label className="flex items-center gap-2 rounded-2xl border border-white/10 bg-slate-900/55 px-4 py-3 text-sm text-slate-200">
             <input type="checkbox" checked={advancedSettings.issueShowSolutions} onChange={(event) => setAdvancedSettings({ ...advancedSettings, issueShowSolutions: event.target.checked })} className="rounded border-white/20 bg-slate-950" />
-            {t("shiftAdmin.issueShowSolutions")}
+            {t("shiftAdmin.issueShowSolutions")}<FieldHelp text={isGerman ? "Zeigt zu jedem gefundenen Problem auch einen Lösungsvorschlag an." : "Shows a suggested solution for each problem found."} />
           </label>
         </div>
 
         <div className="mt-4 max-w-sm">
-          <label className="text-xs text-slate-400">{t("shiftAdmin.issuePriorityMode")}</label>
+          <label className="text-xs text-slate-400">{t("shiftAdmin.issuePriorityMode")}<FieldHelp text={isGerman ? "Legt fest, was bei Zielkonflikten zuerst zählt: genug Personal, eine ausgewogene Verteilung oder eine gleichmäßige Verteilung der Arbeit." : "Sets what counts first when goals conflict: enough staff, a balanced mix, or fair distribution of work."} /></label>
           <select value={advancedSettings.issuePriorityMode} onChange={(event) => setAdvancedSettings({ ...advancedSettings, issuePriorityMode: event.target.value as AdvancedPlanningSettings['issuePriorityMode'] })} className="mt-1 w-full rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100">
             <option value="staffing_first">{t("shiftAdmin.issueModeStaffing")}</option>
             <option value="balanced">{t("shiftAdmin.issueModeBalanced")}</option>
@@ -3012,15 +3016,15 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
             </div>
             <label className="flex items-center gap-3 rounded-2xl border border-white/10 bg-slate-900/55 px-4 py-3 text-sm text-slate-200">
               <input type="checkbox" checked={advancedSettings.adminFlagsEnabled} onChange={(event) => setAdvancedSettings({ ...advancedSettings, adminFlagsEnabled: event.target.checked })} className="rounded border-white/20 bg-slate-950" />
-              <span>{isGerman ? 'Hervorhebung in dieser Admin-Liste aktivieren' : 'Enable highlighting in this admin list'}</span>
+              <span>{isGerman ? 'Hervorhebung in dieser Admin-Liste aktivieren' : 'Enable highlighting in this admin list'}<FieldHelp text={isGerman ? "Wenn aktiv, werden die markierten Personen in dieser Admin-Liste hervorgehoben. Die Notizen sind nur für Admins sichtbar." : "When on, the marked people are highlighted in this admin list. The notes are visible to admins only."} /></span>
             </label>
             <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
-              <SearchableSelect value={newAdminFlagName} onChange={setNewAdminFlagName} emptyLabel={isGerman ? 'Mitarbeiter auswählen' : 'Select employee'} searchPlaceholder={isGerman ? 'Mitarbeiter suchen…' : 'Search employees…'} noResultsLabel={isGerman ? 'Keine Treffer' : 'No matches'} options={employees.filter((employee) => !adminFlags.some((flag) => flag.employee_name === employee)).map((employee) => ({ value: employee, label: employee }))} />
-              <input value={newAdminFlagNote} onChange={(event) => setNewAdminFlagNote(event.target.value)} placeholder={isGerman ? 'Interne Notiz (optional)' : 'Internal note (optional)'} className="rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500" />
-              <button type="button" onClick={() => void saveAdminFlag()} disabled={!newAdminFlagName || saving === 'admin-flag'} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-red-400 px-4 py-2 text-sm font-medium text-slate-950 disabled:opacity-50"><Save className="h-4 w-4" />{saving === 'admin-flag' ? '…' : (isGerman ? 'Hinweis speichern' : 'Save note')}</button>
+              <div className="flex min-w-0 items-center gap-1"><SearchableSelect value={newAdminFlagName} onChange={setNewAdminFlagName} emptyLabel={isGerman ? 'Mitarbeiter auswählen' : 'Select employee'} searchPlaceholder={isGerman ? 'Mitarbeiter suchen…' : 'Search employees…'} noResultsLabel={isGerman ? 'Keine Treffer' : 'No matches'} options={employees.filter((employee) => !adminFlags.some((flag) => flag.employee_name === employee)).map((employee) => ({ value: employee, label: employee }))} /><FieldHelp text={isGerman ? "Wählt die Person aus, zu der eine interne Notiz angelegt werden soll." : "Selects the person for whom an internal note should be created."} /></div>
+              <div className="flex min-w-0 items-center gap-1"><input value={newAdminFlagNote} onChange={(event) => setNewAdminFlagNote(event.target.value)} placeholder={isGerman ? 'Interne Notiz (optional)' : 'Internal note (optional)'} className="flex-1 min-w-0 rounded-2xl border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500" /><FieldHelp text={isGerman ? "Optionale interne Notiz zur Person. Sie ist nur für Admins sichtbar und beeinflusst die Planung nicht." : "Optional internal note about the person. Only admins see it, and it does not affect the planning."} /></div>
+              <div className="flex items-center gap-1"><button type="button" onClick={() => void saveAdminFlag()} disabled={!newAdminFlagName || saving === 'admin-flag'} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-red-400 px-4 py-2 text-sm font-medium text-slate-950 disabled:opacity-50"><Save className="h-4 w-4" />{saving === 'admin-flag' ? '…' : (isGerman ? 'Hinweis speichern' : 'Save note')}</button><FieldHelp text={isGerman ? "Speichert die Notiz zur ausgewählten Person. Die Notiz ist nur für Admins sichtbar." : "Saves the note for the selected person. The note is visible to admins only."} /></div>
             </div>
             <div className="space-y-2">
-              {adminFlags.length === 0 ? <div className="rounded-2xl border border-dashed border-white/10 px-4 py-6 text-center text-sm text-slate-500">{isGerman ? 'Keine internen Hinweise vorhanden.' : 'No internal notes recorded.'}</div> : adminFlags.map((flag) => <div key={flag.id} className={`flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between ${advancedSettings.adminFlagsEnabled && flag.is_active ? 'border-red-400/40 bg-red-500/10' : 'border-white/10 bg-slate-900/55'}`}><div><div className="font-medium text-slate-100">{flag.employee_name}</div>{flag.note ? <div className="mt-1 text-sm text-slate-400">{flag.note}</div> : null}<div className="mt-1 text-xs text-slate-500">{isGerman ? 'Zuletzt geändert' : 'Last updated'}: {new Date(flag.updated_at).toLocaleDateString(isGerman ? 'de-DE' : 'en-US')}</div></div><button type="button" onClick={() => void removeAdminFlag(flag.id)} disabled={saving === `admin-flag-${flag.id}`} className="rounded-2xl border border-red-400/25 bg-red-500/10 px-3 py-2 text-sm text-red-200 hover:bg-red-500/20 disabled:opacity-50">{isGerman ? 'Entfernen' : 'Remove'}</button></div>)}
+              {adminFlags.length === 0 ? <div className="rounded-2xl border border-dashed border-white/10 px-4 py-6 text-center text-sm text-slate-500">{isGerman ? 'Keine internen Hinweise vorhanden.' : 'No internal notes recorded.'}</div> : adminFlags.map((flag) => <div key={flag.id} className={`flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between ${advancedSettings.adminFlagsEnabled && flag.is_active ? 'border-red-400/40 bg-red-500/10' : 'border-white/10 bg-slate-900/55'}`}><div><div className="font-medium text-slate-100">{flag.employee_name}</div>{flag.note ? <div className="mt-1 text-sm text-slate-400">{flag.note}</div> : null}<div className="mt-1 text-xs text-slate-500">{isGerman ? 'Zuletzt geändert' : 'Last updated'}: {new Date(flag.updated_at).toLocaleDateString(isGerman ? 'de-DE' : 'en-US')}</div></div><button type="button" onClick={() => void removeAdminFlag(flag.id)} disabled={saving === `admin-flag-${flag.id}`} className="rounded-2xl border border-red-400/25 bg-red-500/10 px-3 py-2 text-sm text-red-200 hover:bg-red-500/20 disabled:opacity-50">{isGerman ? 'Entfernen' : 'Remove'}</button><FieldHelp text={isGerman ? "Entfernt diese interne Notiz. Die Person bleibt im Plan unverändert." : "Removes this internal note. The person stays unchanged in the plan."} /></div>)}
             </div>
           </div>
         </Section>
@@ -3041,7 +3045,7 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
         <button onClick={() => void saveEverything()} disabled={saving === 'all' || loading} className="inline-flex items-center gap-2 rounded-2xl bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:opacity-50">
           <Save className="h-4 w-4" />
           {saving === 'all' ? (isGerman ? 'Speichert…' : 'Saving…') : (isGerman ? 'Alle Einstellungen speichern' : 'Save all settings')}
-        </button>
+        </button><FieldHelp text={isGerman ? "Speichert alle Einstellungen aller Bereiche auf einmal. Regeln und Hinweise werden bereits sofort gespeichert." : "Saves the settings of all areas at once. Rules and notes are already saved immediately."} />
       </div>
     </div>
   );

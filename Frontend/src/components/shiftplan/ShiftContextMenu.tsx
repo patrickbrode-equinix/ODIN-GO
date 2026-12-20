@@ -5,6 +5,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { shiftTypes } from "../../store/shiftStore";
 import { getShiftColorStyle } from "./shiftColors";
 import { computeMenuPosition } from "./shiftContextMenu.position";
+import { FieldHelp } from "../ui/FieldHelp";
 
 /** The only entries offered by the menu. SEMINAR is the existing seminar code (credited 8h per weekday). */
 export const CONTEXT_MENU_SHIFT_CODES = ["E1", "E2", "L1", "L2", "N", "ABW", "SEMINAR"] as const;
@@ -118,7 +119,7 @@ export function ShiftContextMenu({ anchorEl, employeeName, selectedCount = 1, da
                     ) : null}
                 </div>
                 <div className="px-2 pb-1 text-[10px] font-bold uppercase text-muted-foreground">
-                    {isGerman ? "Neue Schicht wählen" : "Choose new shift"}
+                    <span className="inline-flex items-center gap-1">{isGerman ? "Neue Schicht wählen" : "Choose new shift"}<FieldHelp text={isGerman ? "Ein Klick auf eine Schicht trägt sie für die markierten Tage ein. E1 und E2 sind Frühschichten, L1 und L2 Spätschichten, N ist die Nachtschicht, ABW ist Abwesend und SEMINAR ein Seminartag." : "A click on a shift enters it for the selected days. E1 and E2 are early shifts, L1 and L2 late shifts, N is the night shift, ABW is absent and SEMINAR is a seminar day."} /></span>
                 </div>
                 {CONTEXT_MENU_SHIFT_CODES.map((code) => (
                     <MenuItem key={code} code={code} label={itemLabel(code)} onClick={() => onSelect(code)} />
@@ -143,6 +144,7 @@ export function ShiftContextMenu({ anchorEl, employeeName, selectedCount = 1, da
                                     : (isGerman ? "Als Colo markieren" : "Mark as Colo")}
                             </span>
                         </button>
+                        <FieldHelp text={isGerman ? "Markiert die ausgewählten Zellen als Colo-Einsatz oder hebt die Markierung wieder auf." : "Marks the selected cells as a Colo assignment or removes the mark again."} />
                     </>
                 ) : null}
             </Card>

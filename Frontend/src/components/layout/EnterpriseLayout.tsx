@@ -13,7 +13,7 @@ export const ENT_GLOBAL_STYLES = "";
 export const ENT_CARD_BASE: React.CSSProperties = {
     background: "var(--card)",
     border: "1px solid var(--surface-border)",
-    borderRadius: "8px",
+    borderRadius: "var(--ds-radius-xl)",
     padding: "20px",
     boxShadow: "var(--surface-shadow)",
 };
@@ -57,7 +57,7 @@ export function EnterpriseHeader({ icon, title, subtitle, rightContent, style, c
         >
             <div className="flex items-center gap-3">
                 {icon && (
-                    <div className="flex h-10 w-10 items-center justify-center rounded-md border border-border bg-secondary text-primary">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-secondary text-primary shadow-ds-1">
                         {icon}
                     </div>
                 )}
@@ -111,7 +111,7 @@ export function EnterpriseFeatureHero({ eyebrow, title, description, metrics = [
                 {(metrics.length > 0 || rightContent) ? (
                     <div className="grid gap-3 sm:grid-cols-3 lg:justify-self-end">
                         {metrics.map((metric, index) => (
-                            <div key={index} className="rounded-md border border-border bg-secondary/60 px-4 py-3">
+                            <div key={index} className="rounded-xl border border-border bg-secondary/60 px-4 py-3">
                                 <div className="text-xs font-medium text-muted-foreground">{metric.label}</div>
                                 <div className="mt-1 text-sm font-semibold text-foreground">{metric.value}</div>
                                 {metric.helper ? <div className="mt-1 text-xs text-muted-foreground">{metric.helper}</div> : null}
@@ -177,7 +177,7 @@ export function EnterpriseKpiCard({
                 minWidth: 120,
                 background: "var(--card)",
                 border: `1px solid ${expanded ? "var(--surface-border-strong)" : "var(--surface-border)"}`,
-                borderRadius: "8px",
+                borderRadius: "var(--ds-radius-xl)",
                 display: "flex",
                 flexDirection: "column",
                 boxShadow: "var(--surface-shadow)",
@@ -221,6 +221,18 @@ export function EnterpriseKpiCard({
                     {children}
                 </div>
             )}
+        </div>
+    );
+}
+
+/** Calm, centred empty state for lists, tables and panels without data. */
+export function EnterpriseEmptyState({ icon, title, description, action, className }: { icon?: React.ReactNode; title: React.ReactNode; description?: React.ReactNode; action?: React.ReactNode; className?: string }) {
+    return (
+        <div className={cn("flex flex-col items-center justify-center gap-3 px-6 py-10 text-center", className)}>
+            {icon ? <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-secondary/60 text-muted-foreground">{icon}</div> : null}
+            <div className="text-sm font-semibold text-foreground">{title}</div>
+            {description ? <div className="max-w-sm text-[13px] leading-5 text-muted-foreground">{description}</div> : null}
+            {action ? <div className="mt-1">{action}</div> : null}
         </div>
     );
 }

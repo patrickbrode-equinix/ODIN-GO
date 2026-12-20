@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import type { TvStatusBarConfig } from "../../api/operationsDisplayClient";
+import { FieldHelp } from "./OpsUi";
+import TvScreenMockup from "./TvScreenMockup";
 import { Plus, Loader2 } from "lucide-react";
 import TvAccessAdmin from "./TvAccessAdmin";
 import TvLayoutEditor from "./TvLayoutEditor";
@@ -28,6 +31,46 @@ function defaultSlideConfig(): SlideRow[] {
 }
 
 const inputCls = "rounded-md border border-border/40 bg-background/80 px-2 py-1.5 text-sm text-foreground w-full";
+
+/** Persistente Oberleiste am TV: an/aus und welche Teile (Uhrzeit, Wetter, EQIX-Kurs) gezeigt werden. */
+function StatusBarSettings({ value, onChange, isGerman }: {
+  value: Partial<TvStatusBarConfig> | undefined;
+  onChange: (next: Partial<TvStatusBarConfig>) => void;
+  isGerman: boolean;
+}) {
+  const bar = value ?? {};
+  const items: Array<{ key: "showClock" | "showWeather" | "showStock"; de: string; en: string; helpDe: string; helpEn: string }> = [
+    { key: "showClock", de: "Uhrzeit & Datum", en: "Clock & date", helpDe: "Blendet Uhrzeit und Datum in der Oberleiste ein oder aus.", helpEn: "Shows or hides the clock and date in the top bar." },
+    { key: "showWeather", de: "Wetter (Frankfurt)", en: "Weather (Frankfurt)", helpDe: "Blendet das aktuelle Wetter für Frankfurt in der Oberleiste ein oder aus.", helpEn: "Shows or hides the current weather for Frankfurt in the top bar." },
+    { key: "showStock", de: "EQIX-Aktie", en: "EQIX stock", helpDe: "Blendet den aktuellen Kurs der EQIX-Aktie in der Oberleiste ein oder aus.", helpEn: "Shows or hides the current EQIX share price in the top bar." },
+  ];
+  return (
+    <div className="mt-4 space-y-2 rounded-xl border border-border/40 p-3">
+      <label className="flex items-center gap-2 text-xs font-semibold text-foreground">
+        <input type="checkbox" checked={Boolean(bar.enabled)} onChange={(e) => onChange({ ...bar, enabled: e.target.checked })} />
+        {isGerman ? "Dauerhafte Oberleiste am TV anzeigen" : "Show a persistent top bar on the TV"}
+        <FieldHelp text={isGerman
+          ? "Eine feste Leiste oben am TV mit Uhrzeit, Wetter (Frankfurt) und EQIX-Aktie. Die drei Haken schalten einzelne Teile ab. Die Daten kommen aus dem Backend und werden alle paar Minuten neu geladen."
+          : "A fixed bar at the top of the TV with clock, weather (Frankfurt) and EQIX stock. The three checkboxes hide single parts. Data comes from the backend and refreshes every few minutes."} />
+      </label>
+      <div className="flex flex-wrap gap-4 pl-6">
+        {items.map((item) => (
+          <label key={item.key} className={`flex items-center gap-2 text-xs ${bar.enabled ? "text-muted-foreground" : "text-muted-foreground/50"}`}>
+            <input type="checkbox" disabled={!bar.enabled} checked={bar[item.key] ?? true}
+              onChange={(e) => onChange({ ...bar, [item.key]: e.target.checked })} />
+            {isGerman ? item.de : item.en}
+            <FieldHelp text={isGerman ? item.helpDe : item.helpEn} />
+          </label>
+        ))}
+      </div>
+      <p className="pl-6 text-[11px] text-muted-foreground">
+        {isGerman
+          ? "Die Leiste steht oben über allen Zonen und bleibt beim Wechsel der Slides stehen."
+          : "The bar sits above all zones and stays in place while slides rotate."}
+      </p>
+    </div>
+  );
+}
 
 export default function DisplayConfigAdmin() {
   const { language } = useLanguage();
@@ -107,14 +150,17 @@ export default function DisplayConfigAdmin() {
             className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500">
             <Plus className="h-3.5 w-3.5" /> {isGerman ? "Neues Profil" : "New profile"}
           </button>
+          <FieldHelp text={isGerman ? "Legt ein neues Anzeigeprofil an. Ein Profil beschreibt, was auf einem TV-Bildschirm zu sehen ist und wie oft es aktualisiert wird." : "Creates a new display profile. A profile describes what is shown on a TV screen and how often it refreshes."} />
         </div>
 
         {editingProfile && (
           <EnterpriseCard>
             <div className="grid gap-3 md:grid-cols-3">
               <input className={inputCls} placeholder={isGerman ? "Profilname" : "Profile name"} value={editingProfile.name || ""} onChange={(e) => setEditingProfile({ ...editingProfile, name: e.target.value })} />
+              <FieldHelp text={isGerman ? "Der Name des Profils, z. B. „Schichtleitung Frankfurt“. Pflichtfeld, ohne Namen kann nicht gespeichert werden." : "The name of the profile, e.g. „Shift lead Frankfurt“. Required, the profile cannot be saved without a name."} />
               <label className="flex items-center gap-2 text-xs text-muted-foreground">
                 {isGerman ? "Aktualisierung (s)" : "Refresh (s)"}
+                <FieldHelp text={isGerman ? "Wie oft der TV neue Daten nachlädt, in Sekunden. 60 bedeutet eine Minute." : "How often the TV reloads new data, in seconds. 60 means one minute."} />
                 <input type="number" className={inputCls} value={editingProfile.refreshIntervalSeconds ?? 60} onChange={(e) => setEditingProfile({ ...editingProfile, refreshIntervalSeconds: Number(e.target.value) })} />
               </label>
               <select className={inputCls} value={editingProfile.nameDisplayMode || "first_last_initial"} onChange={(e) => setEditingProfile({ ...editingProfile, nameDisplayMode: e.target.value as any })}>
@@ -123,17 +169,18 @@ export default function DisplayConfigAdmin() {
                 <option value="initials">{isGerman ? "Initialen" : "Initials"}</option>
                 <option value="hidden">{isGerman ? "Ausgeblendet" : "Hidden"}</option>
               </select>
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Bildschirmschoner (Logo)" : "Screensaver (logo)"}
+              <FieldHelp text={isGerman ? "Legt fest, wie Namen auf dem TV erscheinen: voll, nur Vorname mit Initial, nur Initialen oder gar nicht. Bei Datenschutz-Fragen lieber Initialen oder ausblenden." : "Decides how names appear on the TV: full, first name with initial, initials only, or hidden. For privacy reasons, initials or hidden are the safer choice."} />
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Bildschirmschoner (Logo)" : "Screensaver (logo)"}<FieldHelp text={isGerman ? "Zeigt ein Logo statt der Slides. „Nur wenn keine Daten“ wechselt nur, wenn nichts anliegt. „Immer“ dient nur zum Testen." : "Shows a logo instead of the slides. „Only when no data“ switches only when nothing is available. „Always“ is for testing only."} />
                 <select className={inputCls} value={editingProfile.screensaverMode || "off"} onChange={(e) => setEditingProfile({ ...editingProfile, screensaverMode: e.target.value as ScreensaverMode })}>
                   <option value="off">{isGerman ? "Aus" : "Off"}</option>
                   <option value="when_empty">{isGerman ? "Nur wenn keine Daten" : "Only when no data"}</option>
                   <option value="always">{isGerman ? "Immer (Test)" : "Always (test)"}</option>
                 </select></label>
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Max. Einträge/Slide" : "Max entries/slide"}
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Max. Einträge/Slide" : "Max entries/slide"}<FieldHelp text={isGerman ? "Wie viele Einträge (z. B. Übergaben, Eskalationen) höchstens auf einer Folie stehen. Mehr Einträge werden auf weitere Folien verteilt." : "How many entries (e.g. handovers, escalations) may appear on one slide at most. More entries are spread across further slides."} />
                 <input type="number" className={inputCls} value={editingProfile.maxEntriesPerSlide ?? 4} onChange={(e) => setEditingProfile({ ...editingProfile, maxEntriesPerSlide: Number(e.target.value) })} /></label>
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Max. KPIs/Slide" : "Max KPIs/slide"}
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Max. KPIs/Slide" : "Max KPIs/slide"}<FieldHelp text={isGerman ? "Wie viele KPIs höchstens auf einer Performance-Folie stehen. Mehr KPIs werden auf weitere Folien verteilt." : "How many KPIs may appear on one performance slide at most. More KPIs are spread across further slides."} />
                 <input type="number" className={inputCls} value={editingProfile.maxKpisPerSlide ?? 6} onChange={(e) => setEditingProfile({ ...editingProfile, maxKpisPerSlide: Number(e.target.value) })} /></label>
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Max. Namen/Slide" : "Max names/slide"}
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Max. Namen/Slide" : "Max names/slide"}<FieldHelp text={isGerman ? "Wie viele Namen höchstens auf einer Schichtübersicht stehen. Mehr Namen werden auf weitere Folien verteilt." : "How many names may appear on one shift overview at most. More names are spread across further slides."} />
                 <input type="number" className={inputCls} value={editingProfile.maxNamesPerSlide ?? 8} onChange={(e) => setEditingProfile({ ...editingProfile, maxNamesPerSlide: Number(e.target.value) })} /></label>
             </div>
 
@@ -141,9 +188,30 @@ export default function DisplayConfigAdmin() {
               {(["showClock", "showLastUpdated", "showCompletedEntries", "showHistoricalInfo"] as const).map((key) => (
                 <label key={key} className="flex items-center gap-2 text-xs text-muted-foreground">
                   <input type="checkbox" checked={Boolean((editingProfile as any)[key])} onChange={(e) => setEditingProfile({ ...editingProfile, [key]: e.target.checked })} />
-                  {key}
+                  {({
+                    showClock: isGerman ? "Uhrzeit & Datum" : "Clock & date",
+                    showLastUpdated: isGerman ? "Stand der Daten" : "Last updated",
+                    showCompletedEntries: isGerman ? "Erledigte Einträge" : "Completed entries",
+                    showHistoricalInfo: isGerman ? "Historische Infos" : "Historical info",
+                  } as Record<string, string>)[key]}
+                  <FieldHelp text={
+                    key === "showClock" ? (isGerman ? "Blendet Uhrzeit und Datum auf dem TV ein oder aus." : "Shows or hides the clock and date on the TV.")
+                      : key === "showLastUpdated" ? (isGerman ? "Zeigt an, wann die Daten zuletzt aktualisiert wurden. Damit erkennt man, ob der Stand aktuell ist." : "Shows when the data was last updated, so you can see whether it is current.")
+                      : key === "showCompletedEntries" ? (isGerman ? "Blendet auch bereits erledigte Einträge auf dem TV ein. Ohne Haken werden nur offene gezeigt." : "Also shows entries that are already completed. Without the tick only open entries are shown.")
+                        : (isGerman ? "Blendet zusätzliche historische Informationen ein, z. B. Vergleiche zu früheren Zeiträumen." : "Adds extra historical information, e.g. comparisons to earlier periods.")
+                  } />
                 </label>
               ))}
+            </div>
+
+            <StatusBarSettings
+              value={editingProfile.statusBarConfig as Partial<TvStatusBarConfig> | undefined}
+              onChange={(next) => setEditingProfile({ ...editingProfile, statusBarConfig: next })}
+              isGerman={isGerman}
+            />
+
+            <div className="mt-4">
+              <TvScreenMockup layout={layout} statusBar={editingProfile.statusBarConfig as any} isGerman={isGerman} />
             </div>
 
             <div className="mt-4">
@@ -159,7 +227,9 @@ export default function DisplayConfigAdmin() {
             <div className="mt-3 flex gap-2">
               <button type="button" onClick={() => void saveProfile()} disabled={!hasContent}
                 className="rounded-lg border border-emerald-500/40 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50">{isGerman ? "Speichern" : "Save"}</button>
+              <FieldHelp text={isGerman ? "Speichert das Profil für die TV-Anzeige. Das geht nur, wenn mindestens ein Inhalt in einer Zone platziert ist." : "Saves the profile for the TV display. This only works if at least one item is placed in a zone."} />
               <button type="button" onClick={() => setEditingProfile(null)} className="rounded-lg border border-border/40 bg-background/80 px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground">{isGerman ? "Abbrechen" : "Cancel"}</button>
+              <FieldHelp text={isGerman ? "Schließt das Formular, ohne die Änderungen am Profil zu speichern." : "Closes the form without saving changes to the profile."} />
               {!hasContent && <span className="self-center text-xs text-rose-400">{isGerman ? "Mindestens ein Inhalt muss in einer Zone stehen" : "At least one item must be placed in a zone"}</span>}
             </div>
           </EnterpriseCard>

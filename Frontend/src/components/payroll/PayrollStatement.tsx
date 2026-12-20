@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Moon, PartyPopper, Sun } from "lucide-react";
 import type { PayrollResult } from "../../utils/payrollEngine";
+import { FieldHelp } from "../ui/FieldHelp";
+import { useLanguage } from "../../context/LanguageContext";
 
 export interface MonthShift { date: string; code: string; hours: number; night: number; sunday: number; holiday: number; worked: boolean }
 export interface MonthTotals { workedShifts: number; workedHours: number; nightHours: number; sundayHours: number; holidayHours: number; absenceDays: number }
@@ -78,6 +80,8 @@ function Donut({ net, taxes, social }: { net: number; taxes: number; social: num
 export function PayrollStatement({ result, totals, shifts, monthLabel, matched, planned, state }: {
   result: PayrollResult; totals: MonthTotals | null; shifts: MonthShift[]; monthLabel: string; matched: boolean; planned: boolean; state: "HE" | "BY";
 }) {
+  const { language } = useLanguage();
+  const isGerman = language === "de";
   const animated = useCountUp(result.netPay);
   const [showShifts, setShowShifts] = useState(false);
   const withSupplement = useMemo(() => shifts.filter((shift) => shift.worked && (shift.night > 0 || shift.sunday > 0 || shift.holiday > 0)), [shifts]);
@@ -155,7 +159,7 @@ export function PayrollStatement({ result, totals, shifts, monthLabel, matched, 
         {/* month data */}
         <div className="space-y-5">
           <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-5">
-            <h3 className="text-base font-bold text-white">Zuschlagsstunden im Monat</h3>
+            <h3 className="flex items-center gap-2 text-base font-bold text-white">Zuschlagsstunden im Monat<FieldHelp text={isGerman ? "Zeigt, wie viele Stunden in diesem Monat mit Zuschlag gearbeitet wurden: nachts, am Sonntag und an Feiertagen. Grundlage ist dein Dienstplan." : "Shows how many hours were worked with a supplement this month: at night, on Sundays and on public holidays. The basis is your shift plan."} /></h3>
             <p className="mt-1 text-xs text-slate-400">Aus deinem Dienstplan, mit den echten Schichtzeiten. Ändert sich der Plan (Tausch, neue Schicht), ändert sich die Abrechnung automatisch.</p>
             <div className="mt-4 grid grid-cols-3 gap-3">
               {[
@@ -178,10 +182,13 @@ export function PayrollStatement({ result, totals, shifts, monthLabel, matched, 
           </div>
 
           <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-5">
-            <button type="button" onClick={() => setShowShifts((open) => !open)} aria-expanded={showShifts} className="flex w-full items-center justify-between text-left">
-              <span className="text-base font-bold text-white">Schichten mit Zuschlag ({withSupplement.length})</span>
-              <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${showShifts ? "rotate-180" : ""}`} />
-            </button>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setShowShifts((open) => !open)} aria-expanded={showShifts} className="flex w-full items-center justify-between text-left">
+                <span className="text-base font-bold text-white">Schichten mit Zuschlag ({withSupplement.length})</span>
+                <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${showShifts ? "rotate-180" : ""}`} />
+              </button>
+              <FieldHelp text={isGerman ? "Klappt die Liste aller Schichten auf, für die ein Nacht-, Sonntags- oder Feiertagszuschlag anfällt." : "Expands the list of all shifts that earn a night, Sunday or holiday supplement."} />
+            </div>
             {showShifts ? (
               <ul className="mt-3 divide-y divide-white/5 text-sm">
                 {withSupplement.map((shift) => {

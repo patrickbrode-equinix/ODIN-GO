@@ -30,6 +30,7 @@ import { EmployeeStatistics } from "../users/EmployeeStatistics";
 import { UserPreferenceEditor } from "../users/UserPreferenceEditor";
 import { fetchAllVacations } from "../../api/vacations";
 import type { Absence } from "../../api/absences";
+import { FieldHelp } from "../ui/FieldHelp";
 
 /* ------------------------------------------------ */
 /* TYPES                                           */
@@ -111,9 +112,9 @@ const USERS_COPY = {
     userRole: "User",
     rights: "Rechte",
     approve: "Freigeben",
-    delete: "Loeschen",
-    deleteConfirm: "User wirklich loeschen?",
-    deleteFinal: "Dieser Vorgang ist endgueltig.",
+    delete: "Löschen",
+    deleteConfirm: "User wirklich löschen?",
+    deleteFinal: "Dieser Vorgang ist endgültig.",
     adminToggle: "Admin",
     shiftPrefs: "Dienstwünsche",
     shiftPrefsYes: "Konfiguriert",
@@ -577,6 +578,7 @@ export default function Users() {
               <Button size="sm" variant="outline" className="h-7 px-3 text-[11px] font-bold tracking-wider uppercase" onClick={() => void exportPreferencesMarkdown()} disabled={loading || users.length === 0}>
                 <Download className="w-3.5 h-3.5 mr-2" /> Wünsche exportieren
               </Button>
+              <FieldHelp text={language === "de" ? "Erstellt eine Übersicht aller Mitarbeiterwünsche als Textdatei zum Herunterladen." : "Creates an overview of all employee wishes as a text file to download."} />
               <Button
                 size="sm"
                 className="h-7 px-3 text-[11px] font-bold tracking-wider uppercase bg-indigo-600/90 hover:bg-indigo-600 text-white shadow-sm border-transparent"
@@ -585,6 +587,7 @@ export default function Users() {
                 <Plus className="w-3.5 h-3.5 mr-2" />
                 {copy.addUser}
               </Button>
+              <FieldHelp text={language === "de" ? "Öffnet ein Fenster, in dem du einen neuen Benutzer anlegst. Die nötigen Angaben werden dort abgefragt." : "Opens a window where you create a new user. The required details are asked there."} />
             </div>
           )
         }
@@ -624,6 +627,7 @@ export default function Users() {
       {/* WISH FILTER */}
       <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label={language === "de" ? "Filter nach Wünschen" : "Filter by wishes"}>
         <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{language === "de" ? "Wünsche" : "Wishes"}</span>
+        <FieldHelp text={language === "de" ? "Filtert die Mitarbeiterliste danach, ob Wünsche abgegeben wurden. „Keine Wünsche“ zeigt alle, die noch nichts eingereicht haben." : "Filters the employee list by whether wishes were submitted. 'No wishes' shows everyone who has not submitted anything yet."} />
         {([
           ["all", language === "de" ? "Alle" : "All", wishCounts.all],
           ["submitted", language === "de" ? "Wünsche abgegeben" : "Wishes submitted", wishCounts.submitted],
@@ -678,6 +682,7 @@ export default function Users() {
                       <Button type="button" size="sm" variant="outline" className="mt-3 border-red-400/30 text-red-200 hover:bg-red-500/10" onClick={() => void loadUsers()}>
                         Erneut laden
                       </Button>
+                      <FieldHelp text={language === "de" ? "Lädt die Mitarbeiterliste erneut, nachdem sie nicht geladen werden konnte." : "Loads the employee list again after it could not be loaded."} />
                     </div>
                   </TableCell>
                 </TableRow>
@@ -709,27 +714,33 @@ export default function Users() {
                               value={editingDraft.firstName}
                               onChange={(event) => setEditingDraft({ ...editingDraft, firstName: event.target.value })}
                             />
+                            <FieldHelp text={language === "de" ? "Vorname des Benutzers, so wie er in Listen und Plänen angezeigt wird." : "First name of the user, as shown in lists and plans."} />
                             <Input
                               value={editingDraft.lastName}
                               onChange={(event) => setEditingDraft({ ...editingDraft, lastName: event.target.value })}
                             />
+                            <FieldHelp text={language === "de" ? "Nachname des Benutzers, so wie er in Listen und Plänen angezeigt wird." : "Last name of the user, as shown in lists and plans."} />
                           </div>
                         ) : (
+                          <>
                           <button
                             type="button"
                             onClick={() => togglePreferences(user.id)}
                             className="flex items-center gap-2 text-left hover:text-blue-300"
-                            title={expandedUserId === user.id ? (language === "de" ? "Wuensche ausblenden" : "Hide wishes") : (language === "de" ? "Wuensche anzeigen" : "Show wishes")}
+                            title={expandedUserId === user.id ? (language === "de" ? "Wünsche ausblenden" : "Hide wishes") : (language === "de" ? "Wünsche anzeigen" : "Show wishes")}
                           >
                             {expandedUserId === user.id ? <ChevronUp className="h-4 w-4 text-blue-300" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
                             <span className={`inline-flex h-2.5 w-2.5 shrink-0 rounded-full ${getSsoDotClass(hasSsoIdentity)}`} />
                             <span>{displayName}</span>
                           </button>
+                          <FieldHelp text={language === "de" ? "Klappt die Wunschliste dieses Mitarbeiters auf oder zu. Dort siehst du Schichtwünsche und Notizen." : "Expands or collapses this employee's wish list. It shows shift wishes and notes."} />
+                          </>
                         )}
                       </TableCell>
 
                       <TableCell>
                         {isEditing && editingDraft ? (
+                          <>
                           <Input
                             type="email"
                             value={editingDraft.email}
@@ -737,6 +748,8 @@ export default function Users() {
                             placeholder="name@equinix.com"
                             aria-label={language === "de" ? "E-Mail-Adresse" : "Email address"}
                           />
+                          <FieldHelp text={language === "de" ? "E-Mail-Adresse des Benutzers, über die er erreichbar ist." : "Email address of the user, used to reach them."} />
+                          </>
                         ) : (
                           <div className="flex items-center gap-2">
                             <span className={`inline-flex h-2.5 w-2.5 shrink-0 rounded-full ${getSsoDotClass(hasSsoIdentity)}`} />
@@ -778,7 +791,7 @@ export default function Users() {
                           ) : null}
                           <span
                             className={`inline-flex h-3 w-3 shrink-0 rounded-full ${user.hasShiftPreferences ? "bg-emerald-400 shadow-[0_0_9px_rgba(52,211,153,0.55)]" : "border border-slate-600 bg-slate-800"}`}
-                            title={user.hasShiftPreferences ? (language === "de" ? "Wuensche wurden abgegeben" : "Preferences submitted") : (language === "de" ? "Keine Wuensche abgegeben" : "No preferences submitted")}
+                            title={user.hasShiftPreferences ? (language === "de" ? "Wünsche wurden abgegeben" : "Preferences submitted") : (language === "de" ? "Keine Wünsche abgegeben" : "No preferences submitted")}
                             aria-label={user.hasShiftPreferences ? copy.shiftPrefsYes : copy.shiftPrefsNo}
                           />
                         </div>
@@ -789,6 +802,7 @@ export default function Users() {
                           <CalendarHeart className="w-4 h-4 mr-1 text-amber-500" />
                           {language === "de" ? "Urlaubstage" : "Vacation days"}
                         </Button>
+                        <FieldHelp text={language === "de" ? "Öffnet die Urlaubstage dieses Benutzers, um sie einzusehen oder anzupassen." : "Opens this user's vacation days to view or adjust them."} />
                         {editError && isEditing ? (
                           <div className="mb-2 text-xs text-red-400">{editError}</div>
                         ) : null}
@@ -805,6 +819,7 @@ export default function Users() {
                               >
                                 <Save className="w-4 h-4 text-emerald-500" />
                               </Button>
+                              <FieldHelp text={language === "de" ? "Speichert die geänderten Namen und die E-Mail-Adresse dieses Benutzers." : "Saves the changed names and email address of this user."} />
                               <Button
                                 size="icon"
                                 variant="ghost"
@@ -814,8 +829,10 @@ export default function Users() {
                               >
                                 <X className="w-4 h-4 text-slate-400" />
                               </Button>
+                              <FieldHelp text={language === "de" ? "Verwirft die Änderungen an diesem Benutzer und beendet den Bearbeitungsmodus." : "Discards the changes to this user and ends edit mode."} />
                             </>
                           ) : (
+                            <>
                             <Button
                               size="icon"
                               variant="ghost"
@@ -824,10 +841,13 @@ export default function Users() {
                             >
                               <Pencil className="w-4 h-4 text-cyan-400" />
                             </Button>
+                            <FieldHelp text={language === "de" ? "Öffnet die Felder dieses Benutzers, um Name und E-Mail-Adresse zu ändern." : "Opens the fields of this user so you can change name and email address."} />
+                            </>
                           )
                         ) : null}
 
                         {canManageUsers && (
+                          <>
                           <Button
                             size="icon"
                             variant="ghost"
@@ -838,6 +858,8 @@ export default function Users() {
                           >
                             <Trash2 className="w-4 h-4 text-red-500" />
                           </Button>
+                          <FieldHelp text={language === "de" ? "Löscht diesen Benutzer nach einer Sicherheitsabfrage. Das lässt sich nicht rückgängig machen." : "Deletes this user after a safety check. This cannot be undone."} />
+                          </>
                         )}
                       </TableCell>
                     </TableRow>
@@ -849,9 +871,9 @@ export default function Users() {
                               <div className="space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div>
-                                    <div className="text-sm font-bold text-foreground">{language === "de" ? "Schichtplan-Wuensche" : "Shift preferences"}</div>
+                                    <div className="text-sm font-bold text-foreground">{language === "de" ? "Schichtplan-Wünsche" : "Shift preferences"}</div>
                                     <div className="text-xs text-muted-foreground">
-                                      {language === "de" ? "Kompakte Uebersicht fuer die Generatorpruefung." : "Compact overview for checking the generator result."}
+                                      {language === "de" ? "Kompakte Übersicht für die Generatorprüfung." : "Compact overview for checking the generator result."}
                                     </div>
                                   </div>
                                   <Badge variant="outline" className="border-blue-500/30 bg-blue-500/10 text-blue-300">
@@ -870,7 +892,7 @@ export default function Users() {
                                   )}
                                   {renderPreferenceCard(
                                     language === "de" ? "Nicht planen" : "Avoid",
-                                    language === "de" ? "Diese Angaben sind fuer den Generator kritisch." : "These values are critical for the generator.",
+                                    language === "de" ? "Diese Angaben sind für den Generator kritisch." : "These values are critical for the generator.",
                                     <div className="space-y-2">
                                       {renderPreferenceChips(prefs.unwantedShifts, "danger")}
                                       {renderPreferenceChips(prefs.blockedDays, "danger")}
@@ -879,7 +901,7 @@ export default function Users() {
                                   )}
                                   {renderPreferenceCard(
                                     language === "de" ? "Feiertage" : "Holidays",
-                                    language === "de" ? "Gewuenschte Feiertagseinsaetze." : "Preferred holiday assignments.",
+                                    language === "de" ? "Gewünschte Feiertagseinsätze." : "Preferred holiday assignments.",
                                     renderPreferenceChips(prefs.preferredHolidays, "warning"),
                                     "border-amber-500/20"
                                   )}
@@ -947,9 +969,11 @@ export default function Users() {
                                         placeholder={language === "de" ? "Anmerkung für diesen Mitarbeiter…" : "Note for this employee…"}
                                         className="min-h-20 w-full rounded-lg border border-border/40 bg-background/70 px-2 py-1.5 text-xs text-foreground outline-none focus:border-sky-500/60 disabled:opacity-60"
                                       />
+                                      <FieldHelp text={language === "de" ? "Freitext-Notiz zu diesem Mitarbeiter, etwa für Absprachen. Nur berechtigte Personen können sie bearbeiten." : "Free-text note about this employee, for example agreements. Only people with management rights can edit it."} />
                                       {canManageUsers && <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => void saveUserNotes(user.id)} disabled={savingNotesForUser === user.id}>
                                         <Save className="mr-1.5 h-3 w-3" />{savingNotesForUser === user.id ? (language === "de" ? "Speichert…" : "Saving…") : (language === "de" ? "Anmerkung speichern" : "Save note")}
                                       </Button>}
+                                      {canManageUsers && <FieldHelp text={language === "de" ? "Speichert die Anmerkung für diesen Mitarbeiter. Die Änderung ist danach sofort sichtbar." : "Saves the note for this employee. The change is visible immediately afterwards."} />}
                                     </div>,
                                     "border-slate-500/20"
                                   )}

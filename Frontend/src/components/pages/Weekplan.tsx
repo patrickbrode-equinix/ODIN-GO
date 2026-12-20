@@ -27,6 +27,7 @@ import {
 } from "../../store/weekplanRoleStore";
 import { getPlanningDate, usePlanningDateStore } from "../../store/planningDateStore";
 import { useLanguage, getLanguageLocale } from "../../context/LanguageContext";
+import { FieldHelp } from "../ui/FieldHelp";
 
 type Schedule = Record<string, Record<number, string>>;
 type ShiftKind = "early" | "late" | "night";
@@ -415,9 +416,11 @@ export default function Weekplan() {
             <button type="button" onClick={jumpToToday}>{t("weekplan.today")}</button>
             <button type="button" onClick={() => traverseWeek(1)} aria-label={de ? "Nächste Woche" : "Next week"}><ArrowRight className="h-4 w-4" /></button>
           </div>
+          <FieldHelp text={de ? "Mit den Pfeilen wechselst du eine Woche zurück oder vor. „Heute“ springt direkt zur aktuellen Woche." : "The arrows move one week back or forward. 'Today' jumps straight to the current week."} />
           <button type="button" className="wk-icon-btn" onClick={() => void handleRefresh()} disabled={refreshing || loading} title={de ? "Aktualisieren" : "Refresh"} aria-label={de ? "Aktualisieren" : "Refresh"}>
             <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
           </button>
+          <FieldHelp text={de ? "Lädt den Wochenplan neu, damit Änderungen anderer Personen sichtbar werden." : "Reloads the week plan so changes made by others become visible."} />
         </div>
       </header>
 
@@ -432,6 +435,7 @@ export default function Weekplan() {
           <button type="button" onClick={() => void handleRefresh()} className="rounded border border-red-300/30 px-2 py-1 font-semibold hover:bg-red-500/15">
             {de ? "Erneut laden" : "Retry"}
           </button>
+          <FieldHelp text={de ? "Versucht, die Wochenansicht erneut zu laden, nachdem ein Fehler aufgetreten ist." : "Tries to load the week view again after an error occurred."} />
         </div>
       ) : null}
 
@@ -548,6 +552,7 @@ export default function Weekplan() {
                   <button type="button" onClick={() => setPopover(null)} className="rounded p-1 text-slate-400 hover:bg-white/10" aria-label={de ? "Schließen" : "Close"}>
                     <X className="h-3.5 w-3.5" />
                   </button>
+                  <FieldHelp text={de ? "Schließt das Fenster, ohne etwas zu speichern." : "Closes the window without saving anything."} />
                 </div>
 
                 {/* Scope */}
@@ -563,6 +568,7 @@ export default function Weekplan() {
                       }}
                     />
                     <span>{de ? "Nur dieser Tag" : "This day only"}</span>
+                    <FieldHelp text={de ? "Die Rolle gilt nur für den ausgewählten Tag. Den Tag wählst du im Auswahlfeld rechts." : "The role applies only to the selected day. Choose the day in the dropdown on the right."} />
                     <select
                       value={formDay}
                       disabled={scope !== "day"}
@@ -578,10 +584,12 @@ export default function Weekplan() {
                         </option>
                       ))}
                     </select>
+                    <FieldHelp text={de ? "Wählt den Tag, für den die Rolle gesetzt oder entfernt wird. Nur aktiv, wenn „Nur dieser Tag“ ausgewählt ist." : "Selects the day for which the role is set or removed. Only active when 'This day only' is selected."} />
                   </label>
                   <label className="flex items-center gap-2">
                     <input type="radio" name="wp-scope" checked={scope === "week"} onChange={() => setScope("week")} />
                     <span>{de ? "Alle Tage dieser Woche" : "All days this week"}</span>
+                    <FieldHelp text={de ? "Die Rolle gilt für alle Arbeitstage dieser Kalenderwoche." : "The role applies to all work days of this calendar week."} />
                     <span className="ml-auto text-[10px] text-slate-500">
                       {popDays.length} {de ? "Diensttage" : "work days"}
                     </span>
@@ -589,6 +597,7 @@ export default function Weekplan() {
                 </div>
 
                 {/* Roles */}
+                <div className="mb-1 flex justify-end"><FieldHelp text={de ? "Wähle eine Rolle für diese Person. Ein zweiter Klick auf die markierte Rolle hebt die Auswahl wieder auf." : "Choose a role for this person. A second click on the highlighted role removes the selection."} /></div>
                 <div className="mb-2 grid grid-cols-5 gap-1">
                   {WEEKPLAN_ROLES.map((role) => {
                     const visual = getRoleVisualStyle(role.key);
@@ -612,7 +621,7 @@ export default function Weekplan() {
                   })}
                 </div>
 
-                {formRole === "projekt" ? (
+                {formRole === "projekt" ? (<>
                   <input
                     type="text"
                     value={formProject}
@@ -622,7 +631,8 @@ export default function Weekplan() {
                     aria-label={de ? "Projekt" : "Project"}
                     className="mb-2 w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs placeholder:text-slate-500"
                   />
-                ) : null}
+                  <FieldHelp text={de ? "Name des Projekts, dem die Person zugeordnet wird. Wird nur bei der Rolle Projekt angezeigt." : "Name of the project the person is assigned to. Only shown for the project role."} />
+                </>) : null}
 
                 <div className="mb-3 flex gap-2">
                   <button
@@ -633,6 +643,7 @@ export default function Weekplan() {
                   >
                     {de ? "Rolle setzen" : "Set role"}
                   </button>
+                  <FieldHelp text={de ? "Übernimmt die gewählte Rolle für die Person, je nach Auswahl für einen Tag oder die ganze Woche. Ohne gewählte Rolle ist die Schaltfläche inaktiv." : "Applies the chosen role to the person, for one day or the whole week depending on your choice. The button is inactive until a role is chosen."} />
                   <button
                     type="button"
                     disabled={saving || !popHasRole}
@@ -641,6 +652,7 @@ export default function Weekplan() {
                   >
                     {scope === "week" ? (de ? "Rolle entfernen (alle Tage)" : "Clear role (all days)") : de ? "Rolle entfernen" : "Clear role"}
                   </button>
+                  <FieldHelp text={de ? "Entfernt die Rolle der Person für den gewählten Zeitraum. Die Schaltfläche ist nur aktiv, wenn tatsächlich eine Rolle gesetzt ist." : "Removes the person's role for the chosen period. The button is only active when a role is actually set."} />
                 </div>
 
                 {/* Newcomer (independent of role) */}
@@ -659,6 +671,7 @@ export default function Weekplan() {
                   >
                     {popAllNewcomer ? (de ? "Entfernen" : "Remove") : de ? "Markieren" : "Mark"}
                   </button>
+                  <FieldHelp text={de ? "Markiert die Person als Neueinsteiger oder entfernt diese Markierung. Sie gilt unabhängig von der Rolle." : "Marks the person as a newcomer or removes this mark. It works independently of the role."} />
                 </div>
 
                 {error ? (

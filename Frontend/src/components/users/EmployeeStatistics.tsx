@@ -10,6 +10,7 @@ import { api } from "../../api/api";
 import { useLanguage } from "../../context/LanguageContext";
 import { ShiftCombinations } from "./ShiftCombinations";
 import { ShiftDistributionChart, type DistributionValues } from "./ShiftDistributionChart";
+import { FieldHelp } from "../ui/FieldHelp";
 
 interface MonthStat { month: number; actual_hours: number; target_hours: number; diff_hours: number }
 interface EmployeeStat {
@@ -225,19 +226,23 @@ export function EmployeeStatistics() {
           <span className="min-w-16 text-center text-sm font-bold tabular-nums text-white">{year}</span>
           <button type="button" className="grid h-9 w-9 place-items-center text-slate-300 hover:text-white" onClick={() => setYear((current) => current + 1)} aria-label={de ? "Folgejahr" : "Next year"}><ChevronRight className="h-4 w-4" /></button>
         </div>
+        <FieldHelp text={de ? "Wechselt das Jahr der Auswertung: Der linke Pfeil zeigt das Vorjahr, der rechte Pfeil das Folgejahr." : "Switches the year being analysed: the left arrow shows the previous year, the right arrow the next year."} />
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={de ? "Mitarbeiter suchen …" : "Search employee …"} className="h-9 w-56 rounded-xl border border-white/10 bg-white/[0.04] pl-9 pr-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-400/60 focus:outline-none" />
         </div>
+        <FieldHelp text={de ? "Sucht nach einem Namen. Die Liste zeigt danach nur die passenden Mitarbeitenden." : "Searches by name. The list then shows only the matching employees."} />
         <label className="flex items-center gap-2 text-xs text-slate-400">
           {de ? "Sortieren nach" : "Sort by"}
           <select value={sort} onChange={(event) => setSort(event.target.value as SortKey)} className="h-9 rounded-xl border border-white/10 bg-slate-900 px-2 text-sm text-slate-100">
             {sortOptions.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
+        <FieldHelp text={de ? "Legt fest, nach welchem Wert die Liste sortiert wird, zum Beispiel nach Stunden oder Nachtschichten." : "Sets the value the list is sorted by, for example hours or night shifts."} />
         <button type="button" onClick={() => void load(year)} disabled={loading} className="ml-auto inline-flex h-9 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-50">
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />{de ? "Aktualisieren" : "Refresh"}
         </button>
+        <FieldHelp text={de ? "Lädt die Statistik für das gewählte Jahr neu, zum Beispiel nach neuen Eintragungen." : "Reloads the statistics for the selected year, for example after new entries were made."} />
       </div>
 
       {error ? <div role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div> : null}

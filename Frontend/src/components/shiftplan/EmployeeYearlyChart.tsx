@@ -53,8 +53,8 @@ export function EmployeeYearlyStats({ employeeName, year, stats, loading = false
     }
 
     const completion = Math.max(0, Math.min(100, Number(resolvedStats?.completion_rate || 0)));
-    const remaining = Math.max(0, Number(-Math.min(resolvedStats?.annual_diff_hours || 0, 0)).toFixed(2));
-    const ahead = Math.max(0, Number(Math.max(resolvedStats?.annual_diff_hours || 0, 0)).toFixed(2));
+    const remaining = Math.max(0, Number(Number(-Math.min(resolvedStats?.annual_diff_hours || 0, 0)).toFixed(2)));
+    const ahead = Math.max(0, Number(Number(Math.max(resolvedStats?.annual_diff_hours || 0, 0)).toFixed(2)));
     const monthDiffTone = monthStats && monthStats.diff > 0
         ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-100"
         : "border-amber-500/20 bg-amber-500/10 text-amber-100";
@@ -65,11 +65,11 @@ export function EmployeeYearlyStats({ employeeName, year, stats, loading = false
                 <div>
                     <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-sky-300/75">{isGerman ? "Jahresziel" : "Year target"}</div>
                     <div className="mt-2 text-lg font-semibold">{employeeName}</div>
-                    <div className="mt-1 text-sm text-slate-400">{isGerman ? `Fortschritt fuer ${year}` : `Progress for ${year}`}</div>
+                    <div className="mt-1 text-sm text-slate-400">{isGerman ? `Fortschritt für ${year}` : `Progress for ${year}`}</div>
                 </div>
                 {resolvedStats ? (
                     <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-right">
-                        <div className="text-[10px] uppercase tracking-[0.22em] text-slate-400">{isGerman ? "Erfuellung" : "Completion"}</div>
+                        <div className="text-[10px] uppercase tracking-[0.22em] text-slate-400">{isGerman ? "Erfüllung" : "Completion"}</div>
                         <div className="mt-2 text-2xl font-black text-slate-50">{completion.toFixed(1)}%</div>
                     </div>
                 ) : null}
@@ -115,7 +115,7 @@ export function EmployeeYearlyStats({ employeeName, year, stats, loading = false
                 </>
             ) : (
                 <div className="mt-5 rounded-2xl border border-dashed border-white/10 bg-white/5 p-4 text-xs text-slate-400">
-                    {isGerman ? "Fuer dieses Jahr liegen noch keine Zielwerte vor." : "No yearly target data is available yet."}
+                    {isGerman ? "Für dieses Jahr liegen noch keine Zielwerte vor." : "No yearly target data is available yet."}
                 </div>
             )}
 
@@ -145,11 +145,11 @@ export function EmployeeYearlyStats({ employeeName, year, stats, loading = false
 
                     <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
                         <div className="rounded-2xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200">
-                            <div className="text-[10px] uppercase tracking-[0.2em] text-slate-400">{isGerman ? "Frueh" : "Early"}</div>
+                            <div className="text-[10px] uppercase tracking-[0.2em] text-slate-400">{isGerman ? "Früh" : "Early"}</div>
                             <div className="mt-1 font-semibold">{monthStats.earlyCount}</div>
                         </div>
                         <div className="rounded-2xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200">
-                            <div className="text-[10px] uppercase tracking-[0.2em] text-slate-400">{isGerman ? "Spaet" : "Late"}</div>
+                            <div className="text-[10px] uppercase tracking-[0.2em] text-slate-400">{isGerman ? "Spät" : "Late"}</div>
                             <div className="mt-1 font-semibold">{monthStats.lateCount}</div>
                         </div>
                         <div className="rounded-2xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200">

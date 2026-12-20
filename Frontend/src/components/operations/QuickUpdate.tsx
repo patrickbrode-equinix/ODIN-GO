@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, Save, Send, Copy, Trash2 } from "lucide-react";
-import { EnterpriseCard } from "../layout/EnterpriseLayout";
+import { ClipboardList as OpsEmptyIcon, Info } from "lucide-react";
+import { OPS_INPUT, OPS_SELECT, OPS_BTN_SUCCESS, OPS_BTN_SECONDARY, OPS_BTN_ICON_DANGER, OPS_CARD, OPS_SEGMENT_GROUP, OpsChip, OpsEmptyState, FieldHelp, opsTabClass } from "./OpsUi";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   adminListKpiDefinitions, adminBulkSaveKpiDrafts, adminBulkPublishKpiValues, adminCopyPreviousKpiPeriod,
@@ -30,7 +31,7 @@ function entryValueLabel(entry: KpiValue): string {
 
 type RowState = { value: string; numerator: string; denominator: string; comment: string; useRatio: boolean };
 const EMPTY_ROW: RowState = { value: "", numerator: "", denominator: "", comment: "", useRatio: false };
-const inputCls = "w-full rounded-md border border-border/40 bg-background/80 px-2 py-1.5 text-sm text-foreground";
+const inputCls = OPS_INPUT;
 
 export default function QuickUpdate() {
   const { language } = useLanguage();
@@ -218,40 +219,46 @@ export default function QuickUpdate() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1.5">
+        <div className={OPS_SEGMENT_GROUP}>
           {(["operational", "workforce"] as KpiCategory[]).map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setCategory(cat)}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${category === cat ? "border-indigo-500/60 bg-indigo-600 text-white" : "border-border/40 bg-background/80 text-muted-foreground hover:text-foreground"}`}
+              className={opsTabClass(category === cat)}
             >
               {cat === "operational" ? (isGerman ? "Operativ" : "Operational") : "Workforce"}
             </button>
           ))}
         </div>
+        <FieldHelp text={isGerman
+          ? "Wählt den Bereich: Operativ oder Workforce KPIs. Es werden nur die KPIs dieser Gruppe zum Eintragen angezeigt."
+          : "Selects the group: Operational or Workforce KPIs. Only the KPIs of this group are shown for entry."} />
         <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
           {isGerman ? "Monat" : "Month"}
-          <input type="month" value={month} onChange={(e) => changeMonth(e.target.value)} className="rounded-md border border-border/40 bg-background/80 px-2 py-1 text-sm text-foreground" />
+          <FieldHelp text={isGerman
+            ? "Der Monat, für den du Werte eintragst. Ändert sich der Monat, werden nicht gespeicherte Eingaben verworfen."
+            : "The month for which you enter values. Changing the month discards unsaved input."} />
+          <input type="month" value={month} onChange={(e) => changeMonth(e.target.value)} className={OPS_SELECT} />
         </label>
       </div>
 
-      <p className="text-xs text-muted-foreground">
-        {isGerman
+      <div className="flex items-start gap-2.5 rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3 text-xs text-muted-foreground"><Info className="mt-px h-3.5 w-3.5 shrink-0 text-indigo-300" />
+        <p>{isGerman
           ? "So geht's: Wert eintragen, dann „Speichern & veröffentlichen“. Bereits gespeicherte Einträge stehen rechts und können dort gelöscht werden."
           : "How it works: enter a value, then “Save & publish”. Saved entries are shown on the right and can be deleted there."}
-      </p>
+      </p></div>
 
       {visible.length === 0 ? (
-        <EnterpriseCard><p className="text-sm text-muted-foreground">{isGerman ? "Keine KPIs in dieser Kategorie konfiguriert." : "No KPIs configured in this category."}</p></EnterpriseCard>
+        <OpsEmptyState icon={OpsEmptyIcon} message={isGerman ? "Keine KPIs in dieser Kategorie konfiguriert." : "No KPIs configured in this category."} />
       ) : (
-        <EnterpriseCard noPadding>
-          <div className="divide-y divide-border/30">
+        <div className={OPS_CARD}>
+          <div className="divide-y divide-white/[0.06]">
             {visible.map((kpi) => {
               const row = rows[kpi.id] || EMPTY_ROW;
               const entries = entriesByKpi.get(kpi.id) ?? [];
               return (
-                <div key={kpi.id} className="grid gap-3 p-4 md:grid-cols-[1.3fr_1.4fr_1.2fr]">
+                <div key={kpi.id} className="group grid gap-3 px-4 py-4 transition hover:bg-white/[0.03] md:grid-cols-[1.3fr_1.4fr_1.2fr]">
                   <div>
                     <div className="text-sm font-semibold text-foreground">{kpi.name}</div>
                     <div className="text-[11px] text-muted-foreground">{kpi.unit === "custom" ? kpi.unitLabel : kpi.unit}</div>
@@ -262,23 +269,30 @@ export default function QuickUpdate() {
                       <div className="flex items-center gap-1.5">
                         <input type="number" placeholder={isGerman ? "Zähler" : "Numerator"} value={row.numerator}
                           onChange={(e) => updateRow(kpi.id, { numerator: e.target.value })} className={inputCls} />
+                        <FieldHelp text={isGerman ? "Zähler: die Anzahl, die erfüllt oder erreicht wurde, z. B. 45 erledigte Tickets." : "Numerator: the count that was met or achieved, e.g. 45 tickets completed."} />
                         <span className="text-muted-foreground">/</span>
                         <input type="number" placeholder={isGerman ? "Nenner" : "Denominator"} value={row.denominator}
                           onChange={(e) => updateRow(kpi.id, { denominator: e.target.value })} className={inputCls} />
+                        <FieldHelp text={isGerman ? "Nenner: die Gesamtzahl, auf die sich der Zähler bezieht, z. B. 50 Tickets insgesamt. Der Wert wird daraus berechnet." : "Denominator: the total the numerator refers to, e.g. 50 tickets in total. The value is calculated from it."} />
                       </div>
                     ) : (
                       <input type="number" step={kpi.step || 1} value={row.value}
                         onChange={(e) => updateRow(kpi.id, { value: e.target.value })}
                         placeholder={isGerman ? "Wert" : "Value"} className={inputCls} />
                     )}
+                    {!row.useRatio && (
+                      <FieldHelp text={isGerman ? "Der Messwert für diesen Monat, in der Einheit der KPI. Er wird für Übersicht und TV verwendet." : "The measured value for this month, in the unit of the KPI. It is used for overview and TV."} />
+                    )}
                     <div className="flex items-center gap-3">
                       <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                         <input type="checkbox" checked={row.useRatio} onChange={(e) => updateRow(kpi.id, { useRatio: e.target.checked })} />
                         {isGerman ? "Als Zähler/Nenner erfassen" : "Enter as numerator/denominator"}
+                        <FieldHelp text={isGerman ? "Aktivieren, wenn die KPI aus zwei Zahlen besteht, z. B. erledigte von allen Tickets. Dann werden Zähler und Nenner statt eines einzelnen Werts eingegeben." : "Enable if the KPI is made of two numbers, e.g. completed out of all tickets. Then numerator and denominator are entered instead of a single value."} />
                       </label>
                     </div>
                     <input type="text" value={row.comment} onChange={(e) => updateRow(kpi.id, { comment: e.target.value })}
                       placeholder={isGerman ? "Kommentar (optional)" : "Comment (optional)"} className={inputCls} />
+                    <FieldHelp text={isGerman ? "Optionale Notiz zum Wert, z. B. warum er abweicht. Sie wird zusammen mit dem Eintrag gespeichert." : "Optional note on the value, e.g. why it deviates. It is saved together with the entry."} />
                   </div>
 
                   <div className="space-y-1.5">
@@ -286,19 +300,20 @@ export default function QuickUpdate() {
                       <div className="text-[11px] text-muted-foreground">{isGerman ? "Noch kein Eintrag für diesen Monat" : "No entry for this month yet"}</div>
                     )}
                     {entries.map((entry) => (
-                      <div key={entry.id} className="flex items-center justify-between gap-2 rounded-md border border-border/40 bg-background/60 px-2 py-1">
+                      <div key={entry.id} className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
                         <div className="text-xs">
-                          <span className={`mr-2 rounded px-1.5 py-0.5 text-[10px] font-semibold ${entry.status === "draft" ? "bg-blue-500/15 text-blue-300" : "bg-emerald-500/15 text-emerald-300"}`}>
+                          <OpsChip tone={entry.status === "draft" ? "info" : "good"} className="mr-2">
                             {entry.status === "draft" ? (isGerman ? "Entwurf" : "Draft") : (isGerman ? "Veröffentlicht" : "Published")}
-                          </span>
+                          </OpsChip>
                           <span className="font-semibold text-foreground">{entryValueLabel(entry)}</span>
                           {entry.comment && <span className="ml-2 text-muted-foreground">{entry.comment}</span>}
                         </div>
                         <button type="button" disabled={saving} onClick={() => void removeEntry(kpi, entry)}
                           title={isGerman ? "Eintrag löschen" : "Delete entry"}
-                          className="rounded-md p-1 text-muted-foreground hover:text-rose-400 disabled:opacity-50">
+                          className={OPS_BTN_ICON_DANGER}>
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
+                        <FieldHelp text={isGerman ? "Löscht diesen einzelnen Eintrag. Entwürfe werden endgültig entfernt, veröffentlichte Werte verschwinden aus Übersicht und TV und die Löschung wird im Audit-Log festgehalten." : "Deletes this single entry. Drafts are removed permanently, published values disappear from overview and TV, and the deletion is recorded in the audit log."} />
                       </div>
                     ))}
                   </div>
@@ -306,22 +321,31 @@ export default function QuickUpdate() {
               );
             })}
           </div>
-        </EnterpriseCard>
+        </div>
       )}
 
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" disabled={saving} onClick={() => void saveAndPublish()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50">
+          className={OPS_BTN_SUCCESS}>
           <Send className="h-3.5 w-3.5" /> {isGerman ? "Speichern & veröffentlichen" : "Save & publish"}
         </button>
+        <FieldHelp text={isGerman
+          ? "Speichert die Werte und macht sie sofort sichtbar in Übersicht und TV. Das ist der normale Weg, wenn die Zahlen stimmen."
+          : "Saves the values and makes them visible at once in the overview and on the TV. This is the normal path once the numbers are correct."} />
         <button type="button" disabled={saving} onClick={() => void saveDraftsOnly()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/40 bg-blue-500/10 px-3 py-1.5 text-xs font-semibold text-blue-300 hover:bg-blue-500/20 disabled:opacity-50">
+          className={OPS_BTN_SECONDARY}>
           <Save className="h-3.5 w-3.5" /> {isGerman ? "Nur als Entwurf speichern" : "Save as draft only"}
         </button>
+        <FieldHelp text={isGerman
+          ? "Speichert die Werte nur intern als Entwurf. Niemand außer dir sieht sie in der Übersicht oder am TV, bis du veröffentlichst."
+          : "Stores the values as an internal draft. Nobody sees them in the overview or on the TV until you publish."} />
         <button type="button" disabled={saving} onClick={() => void copyPrevious()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border/40 bg-background/80 px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground disabled:opacity-50">
+          className={OPS_BTN_SECONDARY}>
           <Copy className="h-3.5 w-3.5" /> {isGerman ? "Vorperiode übernehmen" : "Copy previous period"}
         </button>
+        <FieldHelp text={isGerman
+          ? "Übernimmt die Werte der letzten Periode als Startpunkt in dieses Formular. Du kannst sie danach anpassen. Nichts wird automatisch veröffentlicht."
+          : "Copies the values of the previous period into this form as a starting point. You can adjust them afterwards. Nothing is published automatically."} />
         {message && <span className="text-xs text-muted-foreground">{message}</span>}
       </div>
     </div>

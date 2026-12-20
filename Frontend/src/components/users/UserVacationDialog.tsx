@@ -3,6 +3,7 @@ import { Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { FieldHelp } from '../ui/FieldHelp';
 import { useLanguage, getLanguageLocale } from '../../context/LanguageContext';
 import { addVacation, fetchAllVacations, fetchVacations, removeVacation, type VacationAccount } from '../../api/vacations';
 import type { Absence } from '../../api/absences';
@@ -102,6 +103,7 @@ export function UserVacationDialog({ userId, name, canEdit, onClose }: Props) {
         <label className="flex items-center gap-2 text-sm">{de ? 'Jahr' : 'Year'}
           <Input aria-label={de ? 'Jahr' : 'Year'} type="number" min={1900} max={9998} value={year} disabled={busy}
             className="w-28" onChange={event => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1900 && value <= 9998) setYear(value); }} />
+          <FieldHelp text={de ? 'Das Kalenderjahr, dessen Urlaubstage angezeigt und bearbeitet werden. Mit den Pfeilen oder einer Eingabe lässt sich ein anderes Jahr wählen.' : 'The calendar year whose vacation days are shown and edited. Choose another year by typing it in.'} />
         </label>
         {account && <div className="flex flex-wrap gap-4 text-sm" aria-live="polite">
           <span>{de ? 'Kontingent' : 'Allowance'}: <strong>{account.allowance}</strong></span>
@@ -125,10 +127,10 @@ export function UserVacationDialog({ userId, name, canEdit, onClose }: Props) {
       {loading && <p className="text-sm text-muted-foreground">{de ? 'Urlaub wird geladen…' : 'Loading vacation…'}</p>}
       {account && <>
         {canEdit && <form onSubmit={event => { event.preventDefault(); void save(); }} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_1fr_2fr_auto] items-end">
-          <label className="text-xs space-y-1"><span>{de ? 'Von' : 'From'}</span><Input required type="date" value={start} disabled={busy} onChange={event => { setStart(event.target.value); setRangeAnchor(null); }} /></label>
-          <label className="text-xs space-y-1"><span>{de ? 'Bis einschließlich' : 'Through'}</span><Input required type="date" min={start || undefined} value={end} disabled={busy} onChange={event => { setEnd(event.target.value); setRangeAnchor(null); }} /></label>
-          <label className="text-xs space-y-1"><span>{de ? 'Notiz (optional)' : 'Note (optional)'}</span><Input maxLength={2000} value={note} disabled={busy} onChange={event => setNote(event.target.value)} /></label>
-          <Button type="submit" disabled={busy || !start || !end || end < start}>{de ? 'Eintragen' : 'Add'}</Button>
+          <label className="text-xs space-y-1"><span className="inline-flex items-center gap-1.5">{de ? 'Von' : 'From'}<FieldHelp text={de ? 'Erster Urlaubstag. Pflichtfeld. Alternativ im Kalender den ersten Tag anklicken.' : 'First vacation day. Required. Alternatively click the first day in the calendar.'} /></span><Input required type="date" value={start} disabled={busy} onChange={event => { setStart(event.target.value); setRangeAnchor(null); }} /></label>
+          <label className="text-xs space-y-1"><span className="inline-flex items-center gap-1.5">{de ? 'Bis einschließlich' : 'Through'}<FieldHelp text={de ? 'Letzter Urlaubstag, der noch mitgezählt wird. Er darf nicht vor dem ersten Tag liegen. Pflichtfeld.' : 'Last vacation day that still counts. It cannot be earlier than the first day. Required.'} /></span><Input required type="date" min={start || undefined} value={end} disabled={busy} onChange={event => { setEnd(event.target.value); setRangeAnchor(null); }} /></label>
+          <label className="text-xs space-y-1"><span className="inline-flex items-center gap-1.5">{de ? 'Notiz (optional)' : 'Note (optional)'}<FieldHelp text={de ? 'Freitext, zum Beispiel „Urlaub Sommer“. Die Notiz ist nur zur Erinnerung und hat keinen Einfluss auf die Berechnung. Maximal 2000 Zeichen.' : 'Free text, for example "Summer holiday". The note is only a reminder and does not change the calculation. Maximum 2000 characters.'} /></span><Input maxLength={2000} value={note} disabled={busy} onChange={event => setNote(event.target.value)} /></label>
+          <div className="flex items-center gap-1.5"><Button type="submit" disabled={busy || !start || !end || end < start}>{de ? 'Eintragen' : 'Add'}</Button><FieldHelp text={de ? 'Trägt den gewählten Zeitraum als Urlaub ein. Der Knopf ist erst aktiv, wenn Von und Bis ausgefüllt sind und Bis nicht vor Von liegt.' : 'Adds the chosen period as vacation. The button is only active once From and Through are filled in and Through is not before From.'} /></div>
           <p className="sm:col-span-4 text-xs text-muted-foreground">{de ? 'Im Kalender den ersten und letzten Tag anklicken oder einen Zeitraum eingeben. Überlappende Urlaubstage zählen nur einmal.' : 'Click the first and last day in the calendar or enter a date range. Overlapping vacation days count once.'}</p>
         </form>}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -157,7 +159,7 @@ export function UserVacationDialog({ userId, name, canEdit, onClose }: Props) {
           {!account.entries.length && <p className="text-sm text-muted-foreground">{de ? 'Für dieses Jahr sind keine Urlaubstage eingetragen.' : 'No vacation booked for this year.'}</p>}
           {account.entries.map(entry => <div key={entry.id} className="flex justify-between items-center gap-3 rounded-lg border p-3 text-sm">
             <div><strong>{formatDate(entry.start_date)} – {formatDate(entry.end_date)}</strong> {entry.source === 'self' && <span className="ml-2 rounded-full bg-violet-500/20 px-2 py-0.5 text-[10px] font-semibold text-violet-300">{de ? 'Wunsch Mitarbeiter' : 'Employee wish'}</span>}{entry.note && <p className="text-muted-foreground break-words">{entry.note}</p>}</div>
-            {canEdit && <Button size="icon" variant="ghost" disabled={busy} aria-label={de ? 'Urlaubseintrag löschen' : 'Delete vacation entry'} onClick={() => void remove(entry.id)}><Trash2 className="h-4 w-4 text-red-500" /></Button>}
+            {canEdit && <div className="flex items-center gap-1"><Button size="icon" variant="ghost" disabled={busy} aria-label={de ? 'Urlaubseintrag löschen' : 'Delete vacation entry'} onClick={() => void remove(entry.id)}><Trash2 className="h-4 w-4 text-red-500" /></Button><FieldHelp text={de ? 'Löscht diesen Urlaubseintrag endgültig. Die Urlaubstage werden danach wieder dem Konto gutgeschrieben.' : 'Permanently deletes this vacation entry. The vacation days are added back to the balance afterwards.'} /></div>}
           </div>)}
         </section>
       </>}

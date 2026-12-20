@@ -3,6 +3,7 @@ import { KeyRound, LockKeyhole, ShieldCheck } from "lucide-react";
 import { api } from "../api/api";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
+import { FieldHelp } from "./ui/FieldHelp";
 
 const SSO_ERRORS_DE: Record<string, string> = {
   not_authorized: "Dein Konto hat keine Administrator-Berechtigung für ODIN GO.",
@@ -86,6 +87,9 @@ export default function StandaloneWebLogin() {
               <KeyRound className="h-4 w-4" />
               {isGerman ? `Mit ${sso.providerName} anmelden` : `Sign in with ${sso.providerName}`}
             </a>
+            <div className="mt-1 flex justify-end">
+              <FieldHelp text={isGerman ? "Meldet dich über den Single-Sign-on-Anbieter (SSO) der Firma an. Dafür wird in ODIN GO kein Passwort eingegeben." : "Signs you in via the company single sign-on (SSO) provider. No password is entered in ODIN GO for this."} />
+            </div>
             <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-wider text-slate-500">
               <span className="h-px flex-1 bg-slate-700" />
               {isGerman ? "oder Passwort" : "or password"}
@@ -96,6 +100,7 @@ export default function StandaloneWebLogin() {
 
         <label htmlFor="odin-web-password" className={`block text-xs font-semibold uppercase tracking-wider text-slate-400 ${sso.enabled ? "" : "mt-6"}`}>
           {isGerman ? "Admin-Passwort" : "Admin password"}
+          <FieldHelp text={isGerman ? "Das Passwort für den Admin-Zugang. Es ist dasselbe, das auch für den geschützten Bereich der Extension gilt." : "The admin password for web access. It is the same one used for the protected Extension area."} />
         </label>
         <div className="relative mt-2">
           <LockKeyhole className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-500" />
@@ -117,6 +122,9 @@ export default function StandaloneWebLogin() {
         >
           {submitting ? (isGerman ? "Anmeldung wird geprüft…" : "Checking sign-in…") : (isGerman ? "ODIN GO öffnen" : "Open ODIN GO")}
         </button>
+        <div className="mt-2 flex justify-end">
+          <FieldHelp text={isGerman ? "Meldet dich mit dem Admin-Passwort an und öffnet ODIN GO. Der Knopf ist erst aktiv, wenn ein Passwort eingegeben wurde." : "Signs you in with the admin password and opens ODIN GO. The button is only active once a password has been entered."} />
+        </div>
       </form>
     </main>
   );

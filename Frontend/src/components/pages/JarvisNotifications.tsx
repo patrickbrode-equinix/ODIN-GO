@@ -3,6 +3,7 @@ import { Bell, ChevronDown, FlaskConical, Plus, Power, PowerOff, Radio, Trash2, 
 import { api } from "../../api/api";
 import { useAuth } from "../../context/AuthContext";
 import { LANGUAGE_TO_LOCALE, useLanguage } from "../../context/LanguageContext";
+import { FieldHelp } from "../ui/FieldHelp";
 
 type Recipient = {
   id: number;
@@ -217,9 +218,11 @@ export default function JarvisNotifications() {
           <button type="button" onClick={showTestPopup} className="inline-flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-200 hover:bg-slate-700">
             <FlaskConical className="h-4 w-4" /> {copy.testPopup}
           </button>
+          <FieldHelp text={language === "de" ? "Zeigt eine Probe-Benachrichtigung, damit du siehst, wie ein Popup aussieht. Es wird niemand anderes informiert." : "Shows a sample notification so you can see how a popup looks. Nobody else is notified."} />
           <button type="button" onClick={() => void togglePersonalNotifications()} className={`rounded-lg border px-4 py-2 text-sm font-semibold ${enabled ? "border-blue-500 bg-blue-600 text-white" : "border-slate-600 bg-slate-800 text-slate-300"}`}>
             {enabled ? copy.popupsEnabled : copy.popupsDisabled}
           </button>
+          <FieldHelp text={language === "de" ? "Schaltet die persönlichen Popups ein oder aus. Ausgeschaltet erhältst du keine Benachrichtigungen auf deinem Bildschirm." : "Turns your personal popups on or off. When off, you will not receive notifications on your screen."} />
         </div>
       </div>
 
@@ -230,19 +233,19 @@ export default function JarvisNotifications() {
           <button type="button" onClick={() => setNotificationKind("notification")} className={`rounded-lg border px-4 py-3 text-left text-sm font-semibold ${notificationKind === "notification" ? "border-blue-500 bg-blue-600 text-white" : "border-slate-700 bg-slate-950 text-slate-300"}`}>{copy.notification}</button>
           <button type="button" onClick={() => setNotificationKind("instruction")} className={`rounded-lg border px-4 py-3 text-left text-sm font-semibold ${notificationKind === "instruction" ? "border-red-500 bg-red-600 text-white" : "border-slate-700 bg-slate-950 text-slate-300"}`}>{copy.instruction}</button>
         </div>
-        <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder={copy.title} className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2" />
+        <div className="flex items-center gap-1"><input value={title} onChange={(event) => setTitle(event.target.value)} placeholder={copy.title} className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2" /><FieldHelp text={language === "de" ? "Die Überschrift der Benachrichtigung, die die Empfänger zuerst sehen." : "The heading of the notification that recipients see first."} /></div>
         <textarea value={body} onChange={(event) => setBody(event.target.value)} placeholder={notificationKind === "instruction" ? copy.instruction : copy.notification} className="min-h-24 w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2" />
 
         <div className="grid gap-3 lg:grid-cols-[220px_minmax(260px,1fr)_auto] lg:items-start">
           <label className="space-y-1.5 text-xs font-semibold text-slate-300">
-            {copy.recurrence}
+            {copy.recurrence}<FieldHelp text={language === "de" ? "Legt fest, wie oft die Benachrichtigung erscheint, zum Beispiel einmalig oder täglich." : "Sets how often the notification appears, for example once or daily."} />
             <select value={recurrence} onChange={(event) => setRecurrence(event.target.value as Notification["recurrence"])} className="block w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2.5 text-sm text-slate-100">
               {Object.entries(recurrenceLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
 
           <div className="relative space-y-1.5">
-            <div className="text-xs font-semibold text-slate-300">{copy.recipients}</div>
+            <div className="text-xs font-semibold text-slate-300">{copy.recipients}<FieldHelp text={language === "de" ? "Legt fest, wer die Benachrichtigung erhält. Ohne einzelne Auswahl gilt die Nachricht für alle Nutzer." : "Sets who receives the notification. Without a specific selection, the message goes to all users."} /></div>
             <button type="button" onClick={() => setRecipientMenuOpen((open) => !open)} className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/15 bg-slate-950 px-3 py-2.5 text-left text-sm text-slate-100">
               <span className="flex min-w-0 items-center gap-2"><Users className="h-4 w-4 shrink-0 text-blue-400" /><span className="truncate">{recipientButtonLabel}</span></span>
               <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition ${recipientMenuOpen ? "rotate-180" : ""}`} />
@@ -253,6 +256,7 @@ export default function JarvisNotifications() {
                   <span>{copy.allEmployees}</span><span className="text-xs">{selectedRecipientIds.length === 0 ? copy.selected : ""}</span>
                 </button>
                 <div className="my-1 h-px bg-slate-700" />
+                <div className="mb-1 flex justify-end"><FieldHelp text={language === "de" ? "Setze Haken bei einzelnen Mitarbeitern, um die Nachricht nur an diese Personen zu senden. Ohne Auswahl geht sie an alle." : "Tick individual employees to send the message only to them. Without a selection it goes to everyone."} /></div>
                 {recipients.map((recipient) => {
                   const checked = selectedRecipientIds.includes(recipient.id);
                   return (
@@ -271,6 +275,7 @@ export default function JarvisNotifications() {
           <button disabled={saving} className={`mt-5 inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 font-semibold text-white disabled:opacity-50 ${notificationKind === "instruction" ? "bg-red-600 hover:bg-red-500" : "bg-blue-600 hover:bg-blue-500"}`}>
             <Plus className="h-4 w-4" /> {saving ? copy.publishing : copy.publish}
           </button>
+          <FieldHelp text={language === "de" ? "Veröffentlicht die Nachricht an die ausgewählten Empfänger. Danach erscheint sie in der Liste unten." : "Publishes the message to the selected recipients. It then appears in the list below."} />
         </div>
       </form>
 
@@ -297,9 +302,11 @@ export default function JarvisNotifications() {
                   <button disabled={actionId === item.id} onClick={() => void toggle(item)} className="inline-flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50">
                     {item.active ? <PowerOff className="h-4 w-4" /> : <Power className="h-4 w-4" />}{item.active ? copy.deactivate : copy.activate}
                   </button>
+                  <FieldHelp text={language === "de" ? "Schaltet diese Benachrichtigung ein oder aus. Ausgeschaltete Nachrichten werden nicht mehr angezeigt, bleiben aber gespeichert." : "Turns this notification on or off. Turned-off notifications are no longer shown but stay saved."} />
                   <button disabled={actionId === item.id} onClick={() => void remove(item)} className="inline-flex items-center gap-2 rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-2 text-xs font-semibold text-red-200 hover:bg-red-900/60 disabled:opacity-50">
                     <Trash2 className="h-4 w-4" /> {copy.delete}
                   </button>
+                  <FieldHelp text={language === "de" ? "Löscht diese Benachrichtigung nach einer Rückfrage endgültig." : "Permanently deletes this notification after a confirmation question."} />
                 </div>
               ) : null}
             </article>

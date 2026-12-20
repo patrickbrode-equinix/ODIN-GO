@@ -14,7 +14,8 @@ export type TvCategory =
   | "shift_overview" | "operational_performance" | "workforce_performance"
   | "shift_handover" | "escalations" | "continuous_improvement" | "weekly_actions";
 
-export interface TvZoneItem { category: TvCategory; durationSeconds: number }
+/** pinned = "dauerhaft anzeigen": sind in einer Zone Einträge angeheftet, rotiert die Zone nur noch über diese. */
+export interface TvZoneItem { category: TvCategory; durationSeconds: number; pinned?: boolean }
 export interface TvZoneNode { kind: "zone"; id: string; items: TvZoneItem[] }
 export interface TvSplitNode { kind: "split"; id: string; direction: "row" | "column"; ratio: number; first: TvLayoutNode; second: TvLayoutNode }
 export type TvLayoutNode = TvZoneNode | TvSplitNode;
@@ -57,6 +58,12 @@ export function resolveLayout(layoutConfig: TvLayoutNode | null | undefined, sli
   return layoutConfig && typeof layoutConfig === "object" && (layoutConfig.kind === "zone" || layoutConfig.kind === "split")
     ? layoutConfig
     : layoutFromSlideConfig(slideConfig);
+}
+
+/** The entries a zone actually rotates: its pinned entries if there are any, otherwise all of them. */
+export function activeZoneItems(zone: TvZoneNode): TvZoneItem[] {
+  const pinned = zone.items.filter((item) => item.pinned);
+  return pinned.length ? pinned : zone.items;
 }
 
 export function collectZones(node: TvLayoutNode): TvZoneNode[] {
