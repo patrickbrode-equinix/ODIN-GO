@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Plus, Loader2, AlertTriangle } from "lucide-react";
+import { Plus, Loader2, AlertTriangle, Trash2 } from "lucide-react";
 import { EnterpriseCard } from "../layout/EnterpriseLayout";
 import { useLanguage } from "../../context/LanguageContext";
 import { EmployeePicker } from "../shared/EmployeePicker";
-import { adminListWeeklyActions, adminCreateWeeklyAction, adminUpdateWeeklyAction, type WeeklyAction } from "../../api/operations";
+import { adminListWeeklyActions, adminCreateWeeklyAction, adminUpdateWeeklyAction, type WeeklyAction, adminDeleteWeeklyAction } from "../../api/operations";
 
 const STATUSES = ["open", "in_progress", "blocked", "completed", "cancelled"] as const;
 const inputCls = "rounded-md border border-border/40 bg-background/80 px-2 py-1.5 text-sm text-foreground w-full";
@@ -38,6 +38,19 @@ export default function WeeklyActionsAdmin() {
       await reload();
     } catch (e: any) {
       setError(e?.response?.data?.error || e?.message);
+    }
+  }
+
+  async function removeItem(item: WeeklyAction) {
+    const label = `Weekly Action „${item.title}“`;
+    if (!window.confirm(isGerman
+      ? `${label} endgültig löschen? Das kann nicht rückgängig gemacht werden.`
+      : `Permanently delete ${label}? This cannot be undone.`)) return;
+    try {
+      await adminDeleteWeeklyAction(item.id);
+      await reload();
+    } catch (e: any) {
+      window.alert(e?.response?.data?.error || e?.message || "Löschen fehlgeschlagen");
     }
   }
 
@@ -96,6 +109,10 @@ export default function WeeklyActionsAdmin() {
                 onChange={(e) => void adminUpdateWeeklyAction(item.id, { status: e.target.value as any }).then(reload)}>
                 {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
+              <button type="button" onClick={() => void removeItem(item)} title={isGerman ? "Löschen" : "Delete"}
+                className="rounded-md border border-border/40 bg-background/80 p-1.5 text-muted-foreground hover:text-rose-400">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </div>
           ))}
           {items.length === 0 && <p className="p-4 text-sm text-muted-foreground">{isGerman ? "Keine Weekly Actions." : "No weekly actions."}</p>}

@@ -186,8 +186,11 @@ function isCompatibleExistingUser(candidate, existingUser) {
   const candidateNameKey = normalizeName(candidate.employeeName);
   const provisionedName = existingUser.provisioned_employee_name || "";
 
+  // Excel often carries a second given name ("Alkozai, Mohammad Mehdi") while the ODIN user has only the first
+  // one ("Mohammad Alkozai"). Compare first token + last name as well, otherwise the same person gets a duplicate user.
   return provisionedNameKey === candidateNameKey
     || existingFullNameKey === candidate.fullNameKey
+    || (Boolean(candidate.shortNameKey) && existingShortNameKey === candidate.shortNameKey)
     || areEquivalentEmployeeNames(provisionedName, candidate.displayName);
 }
 

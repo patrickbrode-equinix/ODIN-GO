@@ -162,6 +162,7 @@ router.get("/data", requireTvSession, async (req, res) => {
       },
       shiftOverview: {
         asOf: shiftOverview.asOf,
+        timeZone: shiftOverview.timeZone,
         counts: shiftOverview.counts,
         pages: paginate(shiftEntries, namePageSize),
         total: shiftEntries.length,

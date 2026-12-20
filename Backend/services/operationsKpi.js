@@ -206,14 +206,14 @@ export async function publishDraftValue({ kpiId, periodType, periodStart }, acto
 
 async function publishInner(client, { kpiId, periodType, periodStart }, actor) {
   const draftRes = await client.query(
-    `SELECT ${VALUE_COLUMNS} FROM ops_kpi_values WHERE kpi_id=$1 AND period_type=$2 AND period_start=$3 AND status='draft'`,
+    `SELECT ${VALUE_COLUMNS} FROM ops_kpi_values WHERE kpi_id=$1 AND period_type=$2 AND period_start=$3 AND status='draft' AND deleted_at IS NULL`,
     [kpiId, periodType, periodStart]
   );
   const draft = draftRes.rows[0];
   if (!draft) return null;
 
   const previousRes = await client.query(
-    `SELECT id FROM ops_kpi_values WHERE kpi_id=$1 AND period_type=$2 AND period_start=$3 AND status='published' AND superseded_at IS NULL`,
+    `SELECT id FROM ops_kpi_values WHERE kpi_id=$1 AND period_type=$2 AND period_start=$3 AND status='published' AND superseded_at IS NULL AND deleted_at IS NULL`,
     [kpiId, periodType, periodStart]
   );
   const previous = previousRes.rows[0];
@@ -234,7 +234,7 @@ async function publishInner(client, { kpiId, periodType, periodStart }, actor) {
 export async function copyPreviousPeriodAsDraft({ kpiId, periodType, periodStart, periodEnd, fromPeriodStart }, enteredBy) {
   const { rows } = await pool.query(
     `SELECT value, numerator, denominator, comment FROM ops_kpi_values
-      WHERE kpi_id=$1 AND period_type=$2 AND period_start=$3 AND status='published' AND superseded_at IS NULL`,
+      WHERE kpi_id=$1 AND period_type=$2 AND period_start=$3 AND status='published' AND superseded_at IS NULL AND deleted_at IS NULL`,
     [kpiId, periodType, fromPeriodStart]
   );
   const source = rows[0];
@@ -246,10 +246,48 @@ export async function copyPreviousPeriodAsDraft({ kpiId, periodType, periodStart
   );
 }
 
+/**
+ * Delete one entered value.
+ *  - draft: hard delete (it was never visible anywhere).
+ *  - published: soft delete (deleted_at). The row stays so supersedes_id chains
+ *    keep resolving; it disappears from every read path. The predecessor it
+ *    superseded is deliberately NOT reactivated automatically.
+ * Returns { mode: 'hard' | 'soft', value } or null if no live row has this id.
+ */
+export async function deleteKpiValue(id, actor) {
+  const { rows } = await pool.query(`SELECT ${VALUE_COLUMNS} FROM ops_kpi_values WHERE id = $1 AND deleted_at IS NULL`, [id]);
+  const row = rows[0];
+  if (!row) return null;
+  if (row.status === "draft") {
+    await pool.query(`DELETE FROM ops_kpi_values WHERE id = $1 AND status = 'draft'`, [id]);
+    await logOperationsChange("kpi_value", id, "delete", actor, row, null, "draft");
+    return { mode: "hard", value: row };
+  }
+  await pool.query(`UPDATE ops_kpi_values SET deleted_at = NOW() WHERE id = $1`, [id]);
+  await logOperationsChange("kpi_value", id, "delete", actor, row, { deleted: true }, "published");
+  return { mode: "soft", value: row };
+}
+
+/**
+ * All live entries (drafts plus current published values, no superseded
+ * history) for one period — used by the entry screen so people can see and
+ * delete what they typed.
+ */
+export async function listKpiValuesForPeriod({ periodType, start, end }) {
+  const { rows } = await pool.query(
+    `SELECT ${VALUE_COLUMNS} FROM ops_kpi_values
+      WHERE period_type = $1 AND period_start >= $2 AND period_start <= $3 AND deleted_at IS NULL
+        AND (status = 'draft' OR (status = 'published' AND superseded_at IS NULL))
+      ORDER BY kpi_id ASC, status ASC`,
+    [periodType, start, end]
+  );
+  return rows;
+}
+
 export async function getKpiHistory({ kpiId, periodType, start, end }) {
   const { rows } = await pool.query(
     `SELECT ${VALUE_COLUMNS} FROM ops_kpi_values
-      WHERE kpi_id = $1 AND period_type = $2 AND status = 'published'
+      WHERE kpi_id = $1 AND period_type = $2 AND status = 'published' AND deleted_at IS NULL
         AND period_start >= $3 AND period_start <= $4
       ORDER BY period_start ASC`,
     [kpiId, periodType, start, end]
@@ -287,7 +325,7 @@ export async function getKpiOverview({ surface = "web", category = null } = {}) 
 async function getLatestPublished(kpiId) {
   const { rows } = await pool.query(
     `SELECT ${VALUE_COLUMNS} FROM ops_kpi_values
-      WHERE kpi_id = $1 AND status = 'published' AND superseded_at IS NULL
+      WHERE kpi_id = $1 AND status = 'published' AND superseded_at IS NULL AND deleted_at IS NULL
       ORDER BY period_start DESC LIMIT 1`,
     [kpiId]
   );
@@ -297,7 +335,7 @@ async function getLatestPublished(kpiId) {
 async function getPreviousComparablePublished(kpiId, periodType, periodStart) {
   const { rows } = await pool.query(
     `SELECT ${VALUE_COLUMNS} FROM ops_kpi_values
-      WHERE kpi_id = $1 AND period_type = $2 AND status = 'published' AND period_start < $3
+      WHERE kpi_id = $1 AND period_type = $2 AND status = 'published' AND deleted_at IS NULL AND period_start < $3
       ORDER BY period_start DESC LIMIT 1`,
     [kpiId, periodType, periodStart]
   );

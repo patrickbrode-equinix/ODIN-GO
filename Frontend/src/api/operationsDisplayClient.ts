@@ -48,7 +48,7 @@ export interface DisplayDataResponse {
   ok: boolean;
   generatedAt: string;
   kpis: { operational: unknown[]; workforce: unknown[] };
-  shiftOverview: { asOf: string; counts: Record<string, number>; pages: unknown[][]; total: number };
+  shiftOverview: { asOf: string; timeZone?: string; counts: Record<string, number>; pages: unknown[][]; total: number };
   handovers: { pages: unknown[][]; total: number };
   escalations: { pages: unknown[][]; total: number };
   ideas: { pages: unknown[][]; total: number };

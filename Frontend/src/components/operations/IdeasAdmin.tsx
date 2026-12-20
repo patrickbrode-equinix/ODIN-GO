@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Plus, Loader2 } from "lucide-react";
+import { Plus, Loader2, Trash2 } from "lucide-react";
 import { EnterpriseCard } from "../layout/EnterpriseLayout";
 import { useLanguage } from "../../context/LanguageContext";
 import { EmployeePicker } from "../shared/EmployeePicker";
-import { adminListIdeas, adminCreateIdea, adminUpdateIdea, adminListIdeaCategories, type ImprovementIdea, type IdeaCategory } from "../../api/operations";
+import { adminListIdeas, adminCreateIdea, adminUpdateIdea, adminListIdeaCategories, type ImprovementIdea, type IdeaCategory, adminDeleteIdea } from "../../api/operations";
 
 const STATUSES = ["new", "under_review", "approved", "in_progress", "implemented", "rejected", "archived"] as const;
 const inputCls = "rounded-md border border-border/40 bg-background/80 px-2 py-1.5 text-sm text-foreground w-full";
@@ -41,6 +41,19 @@ export default function IdeasAdmin() {
       await reload();
     } catch (e: any) {
       setError(e?.response?.data?.error || e?.message);
+    }
+  }
+
+  async function removeItem(item: ImprovementIdea) {
+    const label = `Idee „${item.title}“`;
+    if (!window.confirm(isGerman
+      ? `${label} endgültig löschen? Das kann nicht rückgängig gemacht werden.`
+      : `Permanently delete ${label}? This cannot be undone.`)) return;
+    try {
+      await adminDeleteIdea(item.id);
+      await reload();
+    } catch (e: any) {
+      window.alert(e?.response?.data?.error || e?.message || "Löschen fehlgeschlagen");
     }
   }
 
@@ -87,6 +100,10 @@ export default function IdeasAdmin() {
                 onChange={(e) => void adminUpdateIdea(item.id, { status: e.target.value as any }).then(reload)}>
                 {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
+              <button type="button" onClick={() => void removeItem(item)} title={isGerman ? "Löschen" : "Delete"}
+                className="rounded-md border border-border/40 bg-background/80 p-1.5 text-muted-foreground hover:text-rose-400">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </div>
           ))}
           {items.length === 0 && <p className="p-4 text-sm text-muted-foreground">{isGerman ? "Keine Ideen." : "No ideas."}</p>}

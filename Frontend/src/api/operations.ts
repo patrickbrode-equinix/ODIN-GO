@@ -279,6 +279,12 @@ export const adminCopyPreviousKpiPeriod = (input: { kpiId: number; periodType: K
 export const adminGetKpiHistory = (kpiId: number, periodType: KpiPeriodType, start: string, end: string) =>
   api.get<{ ok: boolean; history: KpiValue[] }>(`${ADMIN_BASE}/kpi-values/history`, { params: { kpiId, periodType, start, end } }).then((r) => r.data.history);
 
+export const adminDeleteKpiValue = (id: number) =>
+  api.delete<{ ok: boolean; deletedId: number; mode: "hard" | "soft" }>(`${ADMIN_BASE}/kpi-values/${id}`).then((r) => r.data);
+
+export const adminListKpiValuesForPeriod = (periodType: KpiPeriodType, start: string, end: string) =>
+  api.get<{ ok: boolean; values: KpiValue[] }>(`${ADMIN_BASE}/kpi-values/period`, { params: { periodType, start, end } }).then((r) => r.data.values);
+
 /* ---- Admin: escalation levels / escalations ---- */
 export const adminListEscalationLevels = () =>
   api.get<{ ok: boolean; levels: EscalationLevel[] }>(`${ADMIN_BASE}/escalation-levels`).then((r) => r.data.levels);
@@ -330,6 +336,19 @@ export const adminCreateWeeklyAction = (input: Partial<WeeklyAction>) =>
 
 export const adminUpdateWeeklyAction = (id: number, input: Partial<WeeklyAction>) =>
   api.put<{ ok: boolean; action: WeeklyAction }>(`${ADMIN_BASE}/weekly-actions/${id}`, input).then((r) => r.data.action);
+
+/* ---- Admin: hard delete (escalations, ideas, handovers, weekly actions) ---- */
+export const adminDeleteEscalation = (id: number) =>
+  api.delete<{ ok: boolean }>(`${ADMIN_BASE}/escalations/${id}`).then((r) => r.data);
+
+export const adminDeleteIdea = (id: number) =>
+  api.delete<{ ok: boolean }>(`${ADMIN_BASE}/ideas/${id}`).then((r) => r.data);
+
+export const adminDeleteHandover = (id: number) =>
+  api.delete<{ ok: boolean }>(`${ADMIN_BASE}/handovers/${id}`).then((r) => r.data);
+
+export const adminDeleteWeeklyAction = (id: number) =>
+  api.delete<{ ok: boolean }>(`${ADMIN_BASE}/weekly-actions/${id}`).then((r) => r.data);
 
 /* ---- Admin: TV display profiles / displays ---- */
 export const adminListDisplayProfiles = () =>

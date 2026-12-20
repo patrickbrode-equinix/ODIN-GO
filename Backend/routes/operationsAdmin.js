@@ -19,7 +19,9 @@ import { queryOperationsAuditLog } from "../services/operationsAudit.js";
 import {
   listKpiDefinitions, getKpiDefinition, createKpiDefinition, updateKpiDefinition, archiveKpiDefinition,
   saveDraftValue, publishDraftValue, copyPreviousPeriodAsDraft, getKpiHistory,
+  deleteKpiValue, listKpiValuesForPeriod,
 } from "../services/operationsKpi.js";
+import { hardDeleteOperationsRecord } from "../services/operationsAdminDelete.js";
 import {
   getTvSettings, updateTvSettings, setTvPassword, revokeAllTvSessions, countActiveTvSessions, TvAccessError,
 } from "../services/operationsTvAccess.js";
@@ -172,6 +174,31 @@ router.get("/kpi-values/history", async (req, res) => {
   }
 });
 
+router.get("/kpi-values/period", async (req, res) => {
+  const { periodType, start, end } = req.query || {};
+  if (!periodType || !start || !end) return fail(res, 400, "periodType, start, end sind erforderlich");
+  try {
+    const values = await listKpiValuesForPeriod({ periodType, start, end });
+    res.json({ ok: true, values });
+  } catch (error) {
+    console.error("OPS KPI PERIOD LIST ERROR:", error);
+    fail(res, 500, error.message);
+  }
+});
+
+router.delete("/kpi-values/:id", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return fail(res, 400, "Ungültige ID");
+  try {
+    const result = await deleteKpiValue(id, actorOf(req));
+    if (!result) return fail(res, 404, "Wert nicht gefunden");
+    res.json({ ok: true, deletedId: id, mode: result.mode });
+  } catch (error) {
+    console.error("OPS KPI VALUE DELETE ERROR:", error);
+    fail(res, 500, error.message);
+  }
+});
+
 /* ================================================ */
 /* ESCALATION LEVELS                                  */
 /* ================================================ */
@@ -307,6 +334,18 @@ router.put("/escalations/:id", async (req, res) => {
   }
 });
 
+router.delete("/escalations/:id", async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const removed = await hardDeleteOperationsRecord("escalation", id, actorOf(req));
+    if (!removed) return fail(res, 404, "Eskalation nicht gefunden");
+    res.json({ ok: true, deletedId: id });
+  } catch (error) {
+    console.error("OPS ESCALATION DELETE ERROR:", error);
+    fail(res, 500, error.message);
+  }
+});
+
 /* ================================================ */
 /* IDEA CATEGORIES                                    */
 /* ================================================ */
@@ -431,6 +470,18 @@ router.put("/ideas/:id", async (req, res) => {
   }
 });
 
+router.delete("/ideas/:id", async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const removed = await hardDeleteOperationsRecord("idea", id, actorOf(req));
+    if (!removed) return fail(res, 404, "Idee nicht gefunden");
+    res.json({ ok: true, deletedId: id });
+  } catch (error) {
+    console.error("OPS IDEA DELETE ERROR:", error);
+    fail(res, 500, error.message);
+  }
+});
+
 /* ================================================ */
 /* SHIFT HANDOVER (structured)                        */
 /* ================================================ */
@@ -512,6 +563,18 @@ router.put("/handovers/:id", async (req, res) => {
     res.json({ ok: true, handover: afterRows[0] });
   } catch (error) {
     console.error("OPS HANDOVER UPDATE ERROR:", error);
+    fail(res, 500, error.message);
+  }
+});
+
+router.delete("/handovers/:id", async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const removed = await hardDeleteOperationsRecord("handover", id, actorOf(req));
+    if (!removed) return fail(res, 404, "Übergabe nicht gefunden");
+    res.json({ ok: true, deletedId: id });
+  } catch (error) {
+    console.error("OPS HANDOVER DELETE ERROR:", error);
     fail(res, 500, error.message);
   }
 });
@@ -605,6 +668,18 @@ router.put("/weekly-actions/:id", async (req, res) => {
     res.json({ ok: true, action: withOverdue(afterRows[0]) });
   } catch (error) {
     console.error("OPS WEEKLY ACTION UPDATE ERROR:", error);
+    fail(res, 500, error.message);
+  }
+});
+
+router.delete("/weekly-actions/:id", async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const removed = await hardDeleteOperationsRecord("weekly_action", id, actorOf(req));
+    if (!removed) return fail(res, 404, "Weekly Action nicht gefunden");
+    res.json({ ok: true, deletedId: id });
+  } catch (error) {
+    console.error("OPS WEEKLY ACTION DELETE ERROR:", error);
     fail(res, 500, error.message);
   }
 });

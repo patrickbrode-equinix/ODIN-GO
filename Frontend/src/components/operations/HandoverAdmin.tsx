@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Plus, Loader2 } from "lucide-react";
+import { Plus, Loader2, Trash2 } from "lucide-react";
 import { EnterpriseCard } from "../layout/EnterpriseLayout";
 import { useLanguage } from "../../context/LanguageContext";
-import { adminListHandovers, adminCreateHandover, adminUpdateHandover, type ShiftHandoverEntry, type HandoverCategory } from "../../api/operations";
+import { adminListHandovers, adminCreateHandover, adminUpdateHandover, type ShiftHandoverEntry, type HandoverCategory, adminDeleteHandover } from "../../api/operations";
 
 const CATEGORIES: HandoverCategory[] = [
   "customer_operations", "cross_connects", "smart_hands", "trouble_tickets", "projects",
@@ -41,6 +41,19 @@ export default function HandoverAdmin() {
       await reload();
     } catch (e: any) {
       setError(e?.response?.data?.error || e?.message);
+    }
+  }
+
+  async function removeItem(item: ShiftHandoverEntry) {
+    const label = `Übergabe „${item.title}“`;
+    if (!window.confirm(isGerman
+      ? `${label} endgültig löschen? Das kann nicht rückgängig gemacht werden.`
+      : `Permanently delete ${label}? This cannot be undone.`)) return;
+    try {
+      await adminDeleteHandover(item.id);
+      await reload();
+    } catch (e: any) {
+      window.alert(e?.response?.data?.error || e?.message || "Löschen fehlgeschlagen");
     }
   }
 
@@ -94,6 +107,10 @@ export default function HandoverAdmin() {
                 onChange={(e) => void adminUpdateHandover(item.id, { status: e.target.value as any }).then(reload)}>
                 {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
+              <button type="button" onClick={() => void removeItem(item)} title={isGerman ? "Löschen" : "Delete"}
+                className="rounded-md border border-border/40 bg-background/80 p-1.5 text-muted-foreground hover:text-rose-400">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </div>
           ))}
           {items.length === 0 && <p className="p-4 text-sm text-muted-foreground">{isGerman ? "Keine Übergaben." : "No handovers."}</p>}

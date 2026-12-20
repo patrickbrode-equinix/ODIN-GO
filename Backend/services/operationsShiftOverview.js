@@ -4,23 +4,20 @@
 /* (shifts, shift_definitions, weekplan_roles) —     */
 /* never a duplicate/manual shift system, never      */
 /* hardcoded shift times.                            */
+/* Calendar days and shift windows are evaluated in  */
+/* the operational timezone (OPERATIONAL_TIMEZONE),  */
+/* never in the server's local zone.                 */
 /* ------------------------------------------------ */
 
 import pool from "../db.js";
+import { config } from "../config/index.js";
 import { formatShiftMonthLabel } from "../lib/shiftplanMonth.js";
-import { resolveShiftWindow, shiftTimesToLocalDates, computeShiftStatus } from "../lib/shiftWindow.js";
+import {
+  resolveShiftWindow, shiftTimesToInstants, computeShiftStatus,
+  dateKeyInTimeZone, addDaysToDateKey, weekdayOfDateKey,
+} from "../lib/shiftWindow.js";
 
 const RELEVANT_SHIFT_TYPES = new Set(['early', 'late', 'night', 'special']);
-
-function dateKeyOf(date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
-function addDays(date, amount) {
-  const copy = new Date(date);
-  copy.setDate(copy.getDate() + amount);
-  return copy;
-}
 
 async function loadDefinitionsByCode() {
   const { rows } = await pool.query(`
@@ -49,12 +46,14 @@ async function loadDefinitionsByCode() {
   return map;
 }
 
-async function loadShiftsForDay(date) {
-  const label = formatShiftMonthLabel(date.getFullYear(), date.getMonth() + 1);
+// dateKey: "YYYY-MM-DD" in the operational timezone.
+async function loadShiftsForDay(dateKey) {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const label = formatShiftMonthLabel(year, month);
   if (!label) return [];
   const { rows } = await pool.query(
     'SELECT employee_name, shift_code FROM shifts WHERE month = $1 AND day = $2',
-    [label, date.getDate()]
+    [label, day]
   );
   return rows;
 }
@@ -78,28 +77,26 @@ async function loadLeadRolesForDate(dateKey) {
 // Deliberately does NOT cross-reference actual attendance (that table is manually entered and
 // not reliably complete) — every entry here is "Scheduled", never "Present", so the label is
 // never misleading about what kind of data this is.
-export async function getShiftOverview({ at = new Date() } = {}) {
+// startsAt / endsAt are absolute ISO instants, so the TV can count down in any browser timezone.
+export async function getShiftOverview({ at = new Date(), timeZone = config.OPERATIONAL_TIMEZONE || "Europe/Berlin" } = {}) {
   const now = at instanceof Date ? at : new Date(at);
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const yesterday = addDays(today, -1);
+  const todayKey = dateKeyInTimeZone(now, timeZone);
+  const yesterdayKey = addDaysToDateKey(todayKey, -1);
 
   const [definitions, todaysShifts, yesterdaysShifts, leadRoles] = await Promise.all([
     loadDefinitionsByCode(),
-    loadShiftsForDay(today),
-    loadShiftsForDay(yesterday),
-    loadLeadRolesForDate(dateKeyOf(today)),
+    loadShiftsForDay(todayKey),
+    loadShiftsForDay(yesterdayKey),
+    loadLeadRolesForDate(todayKey),
   ]);
 
-  const todayKey = dateKeyOf(today);
-  const yesterdayKey = dateKeyOf(yesterday);
-
-  function buildEntry(row, scheduledDateKey, weekday) {
+  function buildEntry(row, scheduledDateKey) {
     const code = String(row.shift_code || '').toUpperCase();
     const definition = definitions.get(code);
     if (!definition || definition.is_active === false) return null;
     if (!RELEVANT_SHIFT_TYPES.has(String(definition.shift_type))) return null;
-    const window = resolveShiftWindow(definition, definition.overridesByWeekday, weekday);
-    const { start, end } = shiftTimesToLocalDates(scheduledDateKey, window);
+    const window = resolveShiftWindow(definition, definition.overridesByWeekday, weekdayOfDateKey(scheduledDateKey));
+    const { start, end } = shiftTimesToInstants(scheduledDateKey, window, timeZone);
     const status = computeShiftStatus(now, start, end);
     return {
       employeeName: row.employee_name,
@@ -117,11 +114,11 @@ export async function getShiftOverview({ at = new Date() } = {}) {
 
   const entries = [];
   for (const row of yesterdaysShifts) {
-    const entry = buildEntry(row, yesterdayKey, yesterday.getDay());
+    const entry = buildEntry(row, yesterdayKey);
     if (entry && entry.status === 'active') entries.push(entry); // only a carry-over still running now
   }
   for (const row of todaysShifts) {
-    const entry = buildEntry(row, todayKey, today.getDay());
+    const entry = buildEntry(row, todayKey);
     if (entry) entries.push(entry);
   }
 
@@ -134,6 +131,7 @@ export async function getShiftOverview({ at = new Date() } = {}) {
   return {
     asOf: now.toISOString(),
     date: todayKey,
+    timeZone,
     counts: { active: active.length, upcoming: upcoming.length, ended: ended.length, total: entries.length },
     active,
     upcoming,
