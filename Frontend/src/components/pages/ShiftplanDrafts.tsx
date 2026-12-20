@@ -31,6 +31,7 @@ import { excelExportParams, updateDraftMetadata, type ExcelExportInclude, type E
 import { useAuth } from "../../context/AuthContext";
 import { SearchableSelect } from "../ui/SearchableSelect";
 import { DraftShiftTable } from "./ShiftplanControlCenter";
+import DraftDayEditor from "../shiftplan/DraftDayEditor";
 import { getPlanningMonth, usePlanningDateStore } from "../../store/planningDateStore";
 import { FieldHelp } from "../ui/FieldHelp";
 
@@ -552,6 +553,8 @@ export default function ShiftplanDrafts() {
                 {canEditDrafts && activeDraft.status !== "activated" ? (
                   // Same editor as in the generator: pick a cell, swap two shifts or set a shift by hand.
                   <section className="liquid-panel rounded-[26px] p-3">
+                    <DraftDayEditor draft={activeDraft as any} onCellChange={editDraftCell} isGerman={isGerman} />
+                    <div className="my-5 border-t border-border/30" />
                     <DraftShiftTable
                       draft={activeDraft as any}
                       onCellChange={editDraftCell}

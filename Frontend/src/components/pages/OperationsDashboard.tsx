@@ -7,7 +7,9 @@ import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
 import KpiStatusGrid from "../operations/KpiStatusGrid";
 import KpiComparisonPanel from "../operations/KpiComparisonPanel";
-import { HandoverList, EscalationList, IdeasList, WeeklyActionsList, ShiftOverviewList } from "../operations/OperationsLists";
+import { HandoverList, EscalationList, WeeklyActionsList, ShiftOverviewList } from "../operations/OperationsLists";
+import HandoverAdmin from "../operations/HandoverAdmin";
+import IdeasAdmin from "../operations/IdeasAdmin";
 import { readKpis, readHandovers, readEscalations, readWeeklyActions, readShiftOverview, type KpiOverviewEntry } from "../../api/operations";
 
 export type DashboardTab = "overview" | "shift-overview" | "operational" | "workforce" | "handover" | "escalations" | "ideas" | "weekly-actions";
@@ -80,9 +82,9 @@ export default function OperationsDashboard({ view }: { view?: DashboardTab } = 
         {tab === "shift-overview" && <ShiftOverviewList isGerman={isGerman} compact={false} />}
         {tab === "operational" && <KpiStatusGrid surface={surface} category="operational" isGerman={isGerman} compact={compact} />}
         {tab === "workforce" && <KpiStatusGrid surface={surface} category="workforce" isGerman={isGerman} compact={compact} />}
-        {tab === "handover" && <HandoverList surface={surface} isGerman={isGerman} compact={false} />}
+        {tab === "handover" && <HandoverAdmin />}
         {tab === "escalations" && <EscalationList surface={surface} isGerman={isGerman} compact={false} />}
-        {tab === "ideas" && <IdeasList surface={surface} isGerman={isGerman} compact={false} />}
+        {tab === "ideas" && <IdeasAdmin />}
         {tab === "weekly-actions" && <WeeklyActionsList surface={surface} isGerman={isGerman} compact={false} />}
       </div>
     </EnterprisePageShell>

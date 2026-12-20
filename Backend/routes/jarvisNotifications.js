@@ -1,7 +1,6 @@
 import express from "express";
 import db from "../db.js";
 import { requireAuth } from "../middleware/authMiddleware.js";
-import { requirePageAccess } from "../middleware/requirePageAccess.js";
 import {
   getCurrentNotificationOccurrenceKeys,
   getNotificationOccurrenceKey,
@@ -290,7 +289,7 @@ router.post("/", requireAuth, async (req, res) => {
   }
 });
 
-router.patch("/:id", requireAuth, requirePageAccess("admin_settings", "write"), async (req, res) => {
+router.patch("/:id", requireAuth, async (req, res) => {
   const active = req.body?.active === true;
   const notificationId = Number(req.params.id);
   if (!Number.isInteger(notificationId) || notificationId <= 0) {
@@ -309,7 +308,7 @@ router.patch("/:id", requireAuth, requirePageAccess("admin_settings", "write"), 
   }
 });
 
-router.delete("/:id", requireAuth, requirePageAccess("admin_settings", "write"), async (req, res) => {
+router.delete("/:id", requireAuth, async (req, res) => {
   try {
     const { rows } = await db.query(
       `DELETE FROM jarvis_notifications WHERE id = $1 RETURNING id`,

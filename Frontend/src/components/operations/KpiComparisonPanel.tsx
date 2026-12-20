@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { getKpiComparisonReport, type KpiComparisonKpiRow, type KpiComparisonReport } from "../../api/operations";
 
+/* ------------------------------------------------------------------ */
+/* Vergleiche in Klartext: jede Zeile sagt in einem Satz, ob es        */
+/* besser, schlechter oder gleich geblieben ist. Die Schrift passt     */
+/* sich der Kartenbreite an.                                            */
+/* ------------------------------------------------------------------ */
+
 /** Renders the value with decimals and unit. Missing values show as an en dash, never as zero. */
 function formatKpiValue(value: number | null, row: Pick<KpiComparisonKpiRow, "unit" | "unitLabel" | "decimals">, signed = false): string {
   if (value == null || !Number.isFinite(value)) return "–";
@@ -8,6 +14,7 @@ function formatKpiValue(value: number | null, row: Pick<KpiComparisonKpiRow, "un
   const sign = signed && value > 0 ? "+" : "";
   const text = `${sign}${value.toFixed(decimals)}`;
   if (row.unit === "percent") return `${text} %`;
+  if (row.unit === "minutes") return `${text} Min.`;
   return row.unitLabel ? `${text} ${row.unitLabel}` : text;
 }
 
@@ -37,10 +44,15 @@ export default function KpiComparisonPanel({ isGerman }: { isGerman: boolean }) 
 
   return (
     <section className="space-y-3">
-      <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
-        {isGerman ? "Vergleiche" : "Comparisons"}
-      </h3>
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div>
+        <h3 className="text-lg font-bold text-foreground">{isGerman ? "Vergleiche" : "Comparisons"}</h3>
+        <p className="text-sm text-muted-foreground">
+          {isGerman
+            ? "Zeigt, wie sich die Kennzahlen zwischen zwei Zeiträumen verändert haben. Grün = besser, Rot = schlechter."
+            : "Shows how the KPIs changed between two periods. Green = better, red = worse."}
+        </p>
+      </div>
+      <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr))]">
         {comparisons.map((comparison) => (
           <ComparisonCard key={comparison.id} comparison={comparison} isGerman={isGerman} />
         ))}
@@ -49,48 +61,64 @@ export default function KpiComparisonPanel({ isGerman }: { isGerman: boolean }) 
   );
 }
 
+function sentenceFor(row: KpiComparisonKpiRow, labelA: string, labelB: string, isGerman: boolean): string {
+  const tone = changeTone(row);
+  const verdict = tone === "good"
+    ? (isGerman ? "besser" : "better")
+    : tone === "bad"
+      ? (isGerman ? "schlechter" : "worse")
+      : (isGerman ? "unverändert" : "unchanged");
+  if (row.a.value == null || row.b.value == null) {
+    return isGerman ? `Für einen der beiden Zeiträume fehlt ein Wert.` : `A value is missing for one of the two periods.`;
+  }
+  return isGerman
+    ? `${labelB} ist ${verdict} als ${labelA}.`
+    : `${labelB} is ${verdict} than ${labelA}.`;
+}
+
 function ComparisonCard({ comparison, isGerman }: { comparison: KpiComparisonReport; isGerman: boolean }) {
+  const labelA = comparison.a.label;
+  const labelB = comparison.b.label;
   return (
-    <div className="rounded-2xl border border-border/40 bg-card/60 p-4">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <div className="text-sm font-semibold text-foreground">{comparison.name}</div>
-        <div className="text-xs text-muted-foreground">{comparison.a.label} → {comparison.b.label}</div>
+    <div className="rounded-2xl border border-border/40 bg-card/60 p-4 [container-type:inline-size]">
+      <div className="mb-3">
+        <div className="text-[clamp(1rem,5cqi,1.25rem)] font-bold text-foreground">{comparison.name}</div>
+        <div className="text-[clamp(0.75rem,3.5cqi,0.9rem)] text-muted-foreground">
+          {labelA} → {labelB}
+        </div>
       </div>
       {comparison.kpis.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{isGerman ? "Keine sichtbaren KPIs." : "No visible KPIs."}</p>
+        <p className="text-sm text-muted-foreground">{isGerman ? "Keine sichtbaren Kennzahlen." : "No visible KPIs."}</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
-                <th className="py-2 pr-3 font-semibold">KPI</th>
-                <th className="py-2 pr-3 text-right font-semibold">{comparison.a.label}</th>
-                <th className="py-2 pr-3 text-right font-semibold">{comparison.b.label}</th>
-                <th className="py-2 text-right font-semibold">{isGerman ? "Veränderung" : "Change"}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {comparison.kpis.map((row) => {
-                const tone = changeTone(row);
-                return (
-                  <tr key={row.kpiId} className="border-t border-border/30">
-                    <td className="py-2 pr-3 text-foreground">{row.name}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums text-foreground">{formatKpiValue(row.a.value, row)}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums text-foreground">{formatKpiValue(row.b.value, row)}</td>
-                    <td className={`py-2 text-right font-semibold tabular-nums ${TONE_CLASS[tone]}`}>
-                      {row.delta == null ? "–" : (
-                        <>
-                          {formatKpiValue(row.delta, row, true)}
-                          {row.deltaPct != null && <span className="ml-1.5 text-xs font-normal">({row.deltaPct >= 0 ? "+" : ""}{row.deltaPct.toFixed(1)} %)</span>}
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ul className="space-y-3">
+          {comparison.kpis.map((row) => {
+            const tone = changeTone(row);
+            return (
+              <li key={row.kpiId} className="rounded-xl border border-border/30 bg-background/40 p-3">
+                <div className="text-[clamp(0.9rem,4.5cqi,1.05rem)] font-semibold text-foreground">{row.name}</div>
+                <div className="mt-1.5 grid grid-cols-2 gap-2">
+                  <div>
+                    <div className="text-[clamp(0.65rem,3cqi,0.8rem)] uppercase tracking-[0.08em] text-muted-foreground">{labelA}</div>
+                    <div className="font-bold tabular-nums text-foreground text-[clamp(1rem,8cqi,1.5rem)]">{formatKpiValue(row.a.value, row)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[clamp(0.65rem,3cqi,0.8rem)] uppercase tracking-[0.08em] text-muted-foreground">{labelB}</div>
+                    <div className="font-bold tabular-nums text-foreground text-[clamp(1rem,8cqi,1.5rem)]">{formatKpiValue(row.b.value, row)}</div>
+                  </div>
+                </div>
+                <div className={`mt-2 text-[clamp(0.8rem,4cqi,0.95rem)] font-semibold ${TONE_CLASS[tone]}`}>
+                  {sentenceFor(row, labelA, labelB, isGerman)}
+                  {row.delta != null && (
+                    <span className="ml-1.5 font-normal tabular-nums">
+                      ({formatKpiValue(row.delta, row, true)}
+                      {row.deltaPct != null && `, ${row.deltaPct >= 0 ? "+" : ""}${row.deltaPct.toFixed(1)} %`})
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );

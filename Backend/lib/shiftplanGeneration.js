@@ -916,3 +916,15 @@ export function getVarietyJitter({ employee, year, month, weekKey, shiftCode, pr
   const rank = getDeterministicRotationRank({ employee, year, month, weekKey, shiftCode: seeded });
   return Math.round(((rank % 2001) / 1000 - 1) * amplitude * scale * boost);
 }
+
+/** A full seven-day early or late block: the night shift must not start on the day right after it. */
+export const LONG_BLOCK_DAYS = 7;
+
+/**
+ * True when a night shift may not start directly after the given day type.
+ * Early or late days that form a seven-day block (or longer) are followed by a break, never by night.
+ */
+export function isNightStartForbiddenAfterRun({ previousType = null, previousRunDays = 0 } = {}) {
+  if (previousType !== 'early' && previousType !== 'late') return false;
+  return Number(previousRunDays) >= LONG_BLOCK_DAYS;
+}

@@ -61,6 +61,7 @@ import {
   isShiftDefinitionDraftPlannable,
   normalizePlanningShiftTypeKey,
   rankSafeSubstituteCandidates,
+  isNightStartForbiddenAfterRun,
 } from '../lib/shiftplanGeneration.js';
 import { getHolidayShiftStaffingLimit, normalizeHolidayStaffingConfig } from '../lib/holidayPreferences.js';
 import { buildHessenHolidayMap, buildBankHolidayMap, toIsoDate } from '../lib/hessenHolidays.js';
@@ -2677,6 +2678,14 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     // A running block never ends by itself, so a day with a lower maximum (public holiday, Saturday,
     // Sunday) would keep everybody who started the week. Surplus people get this day off: first those who
     // asked for the holiday off, then those with the fewest open hours.
+    // Seven-day blocks and the DBS week: they are the long blocks that must not break on a holiday.
+    const isLongSeriesEmployee = (employee) => {
+      const code = String(empSeriesCode[employee] || '').trim().toUpperCase();
+      if (!code) return false;
+      if (code === String(dbsPlanningConfig.shiftCode || 'DBS').trim().toUpperCase()) return true;
+      const definition = shiftDefs.find((entry) => String(entry.code || '').trim().toUpperCase() === code);
+      return Number(definition?.series_days || 0) >= 7;
+    };
     // A bank holiday on the coming Saturday / Sunday (Christmas, Easter ...): weekend blocks are not the ones that get cut.
     const holidayWeekendAhead = Array.from({ length: 7 - ((dow + 6) % 7) }, (_, index) => day + index + 1)
       .some((aheadDay) => aheadDay <= numDays && isWeekend(year, mon, aheadDay) && Boolean(bankHolidayMap[`${month}-${String(aheadDay).padStart(2, '0')}`]));
@@ -2688,9 +2697,15 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         && normalizePlanningShiftTypeKey(shiftSlots.find((slot) => slot.code === empSeriesCode[employee])?.shift_type) === typeKey
         && !isLateOverflowExempt(employee, day, typeKey));
       if (running.length <= typeMaximum) continue;
+      // A seven-day block (and the DBS week) runs through a public holiday: it is not cut for the holiday
+      // maximum. Only an explicit "do not work this holiday" wish ends it, so wishes always win.
+      const wantsOffHoliday = (employee) => Boolean(holidayName && (empPrefsMap.get(employee)?.preferred_holidays || []).includes(holidayName));
+      // Only on a public holiday: on normal days the weekday wishes and the usual ordering decide as before.
+      const keepsThroughHoliday = (employee) => Boolean(holidayName) && isLongSeriesEmployee(employee) && !wantsOffHoliday(employee);
       const keepOrder = [...running].sort((left, right) => {
         const wantsOff = (employee) => (holidayName && (empPrefsMap.get(employee)?.preferred_holidays || []).includes(holidayName) ? 1 : 0);
         if (wantsOff(left) !== wantsOff(right)) return wantsOff(left) - wantsOff(right);
+        if (keepsThroughHoliday(left) !== keepsThroughHoliday(right)) return Number(keepsThroughHoliday(right)) - Number(keepsThroughHoliday(left));
         // People whose block still has to cover the coming weekend (…SA / …WE) are kept first: cutting them would leave
         // Saturday / Sunday (Christmas, Easter ...) without early / late staff while weekday-only blocks stay.
         const coversWeekend = (employee) => (holidayWeekendAhead && /(SA|WE)$/.test(String(empSeriesCode[employee] || '').trim().toUpperCase()) ? 1 : 0);
@@ -2698,6 +2713,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         const openHours = (employee) => employeeTargetHours[employee] - empHours[employee];
         return openHours(right) - openHours(left) || left.localeCompare(right, 'de');
       });
+      // Only the people above the maximum are cut. Seven-day / DBS blocks sort first, so they stay unless the maximum forces it.
       for (const employee of keepOrder.slice(typeMaximum)) {
         // A weekend block (…SA / …WE) is only paused for this holiday and continues tomorrow, so the weekend stays covered
         // and the week does not break apart; everything else ends as before.
@@ -3604,6 +3620,13 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     if (previousType === 'late' && currentType === 'early' && rotation.late_to_early_forbidden) return true;
     if (currentType === 'late' && nextType === 'early' && rotation.late_to_early_forbidden) return true;
 
+    // Night never starts straight after a full seven-day early or late block (e.g. Sunday early, Monday night).
+    if (currentType === 'night' && (previousType === 'early' || previousType === 'late')) {
+      let previousRunDays = 0;
+      for (let d = day - 1; d >= 1 && getAssignedShiftType(employee, d) === previousType; d -= 1) previousRunDays += 1;
+      if (isNightStartForbiddenAfterRun({ previousType, previousRunDays })) return true;
+    }
+
     // Minimum rest between two shifts on consecutive days (setting "min_hours_between_shifts").
     const minRestHours = Number(rotation.min_hours_between_shifts) || 0;
     if (minRestHours > 0) {
@@ -4110,6 +4133,8 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
             - definitionRank * (relaxedWishPass ? 80 : 12) - (guaranteePass && dow === 6 ? 60 : 0) + weekTypeBonus
             - (relaxedWishPass ? 0 : colleaguesOfTypeThatDay * 8 * (varietyPriority / 60))
             - getBlockedDayPenalty(employee, dow) - getShiftWishPenaltyOnDate(employee, dateStr, catchupDefinition.code)
+            // A blocked weekday is only used when no other free day is left in this pass (last resort).
+            - (mayUseBlockedWeekday && isEmployeeBlockedByPreferenceOnDay(employee, dow) ? 1000 : 0)
             // Variety: equally good filler days are decided differently per draft (slider in the settings).
             + getVarietyJitter({ employee, year, month: mon, weekKey: `fill${day}`, shiftCode: catchupDefinition.code, priority: varietyPriority, seed: varietySeed }),
         });

@@ -38,7 +38,20 @@ import {
 
 const router = express.Router();
 router.use(requireAuth);
-router.use(requirePageAccess("operations_admin", "write"));
+
+/* Nur KPIs sind Admin-Sache. Schichtübergabe und Verbesserungsideen können alle angemeldeten
+   Nutzer anlegen und bearbeiten; die Kategorien für Ideen lesen alle, verwalten nur Admins.
+   Alles andere bleibt hinter operations_admin:write. */
+const OPEN_TO_ALL_USERS = [
+  { method: /^(GET|POST|PUT|DELETE)$/, path: /^\/handovers(\/\d+)?$/ },
+  { method: /^(GET|POST|PUT|DELETE)$/, path: /^\/ideas(\/\d+)?$/ },
+  { method: /^GET$/, path: /^\/idea-categories$/ },
+];
+router.use((req, res, next) => {
+  const open = OPEN_TO_ALL_USERS.some((rule) => rule.method.test(req.method) && rule.path.test(req.path));
+  if (open) return next();
+  return requirePageAccess("operations_admin", "write")(req, res, next);
+});
 
 function actorOf(req) {
   return req.user?.displayName || req.user?.email || req.user?.loginName || "admin";

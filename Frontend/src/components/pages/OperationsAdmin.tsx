@@ -1,19 +1,17 @@
 import { useState } from "react";
-import { ClipboardList, Gauge, ArrowRightLeft, AlertTriangle, Lightbulb, ListChecks, Tv, ScrollText } from "lucide-react";
+import { ClipboardList, Gauge, AlertTriangle, ListChecks, Tv, ScrollText } from "lucide-react";
 import { EnterprisePageShell, EnterpriseHeader } from "../layout/EnterpriseLayout";
 import { useLanguage } from "../../context/LanguageContext";
 import QuickUpdate from "../operations/QuickUpdate";
 import { OPS_SEGMENT_GROUP, opsTabClass } from "../operations/OpsUi";
 import KpiConfig from "../operations/KpiConfig";
 import KpiComparisonAdmin from "../operations/KpiComparisonAdmin";
-import HandoverAdmin from "../operations/HandoverAdmin";
 import EscalationAdmin from "../operations/EscalationAdmin";
-import IdeasAdmin from "../operations/IdeasAdmin";
 import WeeklyActionsAdmin from "../operations/WeeklyActionsAdmin";
 import DisplayConfigAdmin from "../operations/DisplayConfigAdmin";
 import AuditLogView from "../operations/AuditLogView";
 
-type AdminTabId = "quick-update" | "kpi-config" | "handovers" | "escalations" | "ideas" | "weekly-actions" | "tv-display" | "audit-log";
+type AdminTabId = "quick-update" | "kpi-config" | "escalations" | "weekly-actions" | "tv-display" | "audit-log";
 
 export default function OperationsAdmin() {
   const { language } = useLanguage();
@@ -23,9 +21,7 @@ export default function OperationsAdmin() {
   const tabs: Array<{ id: AdminTabId; label: string; icon: typeof Gauge }> = [
     { id: "quick-update", label: isGerman ? "Quick Update" : "Quick Update", icon: Gauge },
     { id: "kpi-config", label: isGerman ? "KPI-Konfiguration" : "KPI Configuration", icon: ClipboardList },
-    { id: "handovers", label: isGerman ? "Schichtübergabe" : "Shift Handover", icon: ArrowRightLeft },
     { id: "escalations", label: isGerman ? "Eskalationen" : "Escalations", icon: AlertTriangle },
-    { id: "ideas", label: isGerman ? "Verbesserungsideen" : "Improvement Ideas", icon: Lightbulb },
     { id: "weekly-actions", label: "Weekly Actions", icon: ListChecks },
     { id: "tv-display", label: isGerman ? "TV-Anzeige" : "TV Display", icon: Tv },
     { id: "audit-log", label: isGerman ? "Audit-Log" : "Audit Log", icon: ScrollText },
@@ -37,8 +33,8 @@ export default function OperationsAdmin() {
         icon={<Gauge className="h-6 w-6 text-indigo-400" />}
         title={isGerman ? "ODIN Operations – Verwaltung" : "ODIN Operations – Management"}
         subtitle={isGerman
-          ? "KPIs, Schichtübergabe, Eskalationen, Verbesserungsideen, Weekly Actions und TV-Anzeige zentral verwalten."
-          : "Manage KPIs, shift handover, escalations, improvement ideas, weekly actions and the TV display centrally."}
+          ? "KPIs, Eskalationen, Weekly Actions und TV-Anzeige zentral verwalten. Schichtübergabe und Verbesserungsideen pflegt jeder im Dashboard."
+          : "Manage KPIs, escalations, weekly actions and the TV display centrally. Everyone maintains shift handover and improvement ideas in the dashboard."}
       />
       <div className={OPS_SEGMENT_GROUP} role="tablist" aria-label="Operations admin sections">
         {tabs.map(({ id, label, icon: Icon }) => (
@@ -62,9 +58,7 @@ export default function OperationsAdmin() {
             <KpiComparisonAdmin />
           </div>
         )}
-        {tab === "handovers" && <HandoverAdmin />}
         {tab === "escalations" && <EscalationAdmin />}
-        {tab === "ideas" && <IdeasAdmin />}
         {tab === "weekly-actions" && <WeeklyActionsAdmin />}
         {tab === "tv-display" && <DisplayConfigAdmin />}
         {tab === "audit-log" && <AuditLogView />}

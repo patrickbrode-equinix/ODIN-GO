@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Archive, ChevronDown, ChevronUp, Flame, Loader2, Trash2 } from "lucide-react";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { EnterpriseCard } from "../layout/EnterpriseLayout";
 import { FieldHelp } from "./OpsUi";
+import { KpiWizard } from "./KpiWizard";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   adminListKpiDefinitions, adminCreateKpiDefinition, adminUpdateKpiDefinition, adminArchiveKpiDefinition,
@@ -17,9 +18,6 @@ interface PermanentDeleteTarget {
   liveValueCount: number;
 }
 
-const UNITS = ["percent", "minutes", "seconds", "hours", "count", "per_hour", "custom"] as const;
-const DIRECTIONS = ["higher_better", "lower_better", "target_range", "exact_target", "none"] as const;
-const INTERVALS = ["daily", "weekly", "monthly", "quarterly", "custom"] as const;
 const inputCls = "rounded-md border border-border/40 bg-background/80 px-2 py-1.5 text-sm text-foreground disabled:opacity-50";
 
 const BLANK: Partial<KpiDefinition> = {
@@ -125,18 +123,14 @@ export default function KpiConfig() {
 
       {editing && (
         <EnterpriseCard>
-          <KpiForm value={editing} onChange={setEditing} isGerman={isGerman} />
-          {saveError && <p className="mt-2 text-xs text-rose-400">{saveError}</p>}
-          <div className="mt-4 flex gap-2 border-t border-border/30 pt-3">
-            <button type="button" onClick={() => void save()} className="rounded-lg border border-emerald-500/40 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500">
-              {isGerman ? "Speichern" : "Save"}
-            </button>
-            <FieldHelp text={isGerman ? "Speichert die KPI. Name und Key sind Pflicht, sonst wird nicht gespeichert." : "Saves the KPI. Name and key are required, otherwise nothing is saved."} />
-            <button type="button" onClick={() => setEditing(null)} className="rounded-lg border border-border/40 bg-background/80 px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground">
-              {isGerman ? "Abbrechen" : "Cancel"}
-            </button>
-            <FieldHelp text={isGerman ? "Verwirft alle Änderungen in diesem Formular, ohne etwas zu speichern." : "Discards all changes in this form without saving anything."} />
-          </div>
+          <KpiWizard
+            value={editing}
+            onChange={setEditing}
+            isGerman={isGerman}
+            saveError={saveError}
+            onSave={() => void save()}
+            onCancel={() => setEditing(null)}
+          />
         </EnterpriseCard>
       )}
 
@@ -449,137 +443,5 @@ function KpiHistory({ kpi }: { kpi: KpiDefinition }) {
         </div>
       </div>
     </div>
-  );
-}
-
-function KpiForm({ value, onChange, isGerman }: { value: Partial<KpiDefinition>; onChange: (v: Partial<KpiDefinition>) => void; isGerman: boolean }) {
-  const set = (patch: Partial<KpiDefinition>) => onChange({ ...value, ...patch });
-  const isNew = !value.id;
-  return (
-    <div className="space-y-5">
-      <FormSection title={isGerman ? "1. Grundlagen" : "1. Basics"}>
-        <div className="grid gap-3 md:grid-cols-3">
-          <Field help={isGerman ? "Der Anzeigename der Kennzahl, so wie er im Dashboard und am TV erscheint." : "The display name of the KPI, as shown on the dashboard and the TV."} label="Name *">
-            <input value={value.name || ""} onChange={(e) => set({ name: e.target.value })} className={inputCls} />
-          </Field>
-          <Field help={isGerman ? "Eindeutige technische Kennung, z. B. ticket_backlog. Sie ist Pflicht und muss einmalig sein. Nach dem Anlegen wird sie nicht mehr geändert, weil alte Werte daran hängen." : "Unique technical key, e.g. ticket_backlog. Required and must be unique. It cannot be changed after creation because old values refer to it."} label={isNew ? (isGerman ? "Key * (eindeutig, nicht änderbar)" : "Key * (unique, fixed later)") : "Key"}>
-            <input value={value.key || ""} onChange={(e) => set({ key: e.target.value })} disabled={!isNew} className={inputCls} />
-          </Field>
-          <Field help={isGerman ? "Operative KPIs messen den Betrieb, z. B. Bearbeitungszeiten. Workforce-KPIs messen das Personal, z. B. Krankenstand." : "Operational KPIs measure operations, e.g. processing times. Workforce KPIs measure staffing, e.g. sickness rate."} label={isGerman ? "Kategorie" : "Category"}>
-            <select value={value.category || "operational"} onChange={(e) => set({ category: e.target.value as any })} className={inputCls}>
-              <option value="operational">{isGerman ? "Operativ" : "Operational"}</option>
-              <option value="workforce">Workforce</option>
-            </select>
-          </Field>
-          <Field help={isGerman ? "Optionale Erklärung: was genau gemessen wird und wie der Wert entsteht. Hilft neuen Mitarbeitenden beim Verstehen." : "Optional explanation: what exactly is measured and how the value is derived. Helps new team members."} label={isGerman ? "Beschreibung (optional)" : "Description (optional)"}>
-            <textarea value={value.description || ""} onChange={(e) => set({ description: e.target.value })} className={inputCls} rows={2} />
-          </Field>
-        </div>
-      </FormSection>
-
-      <FormSection title={isGerman ? "2. Ziel und Bewertung" : "2. Target and evaluation"}>
-        <div className="grid gap-3 md:grid-cols-3">
-          <Field help={isGerman ? "Wie der Wert dargestellt wird: Prozent, Minuten, Stunden, Anzahl usw. Bei der Einheit „Eigene“ (custom) wird die Einheit-Bezeichnung verwendet." : "How the value is shown: percent, minutes, hours, count, etc. For the unit „Custom“ the unit label is used."} label={isGerman ? "Einheit" : "Unit"}>
-            <select value={value.unit || "percent"} onChange={(e) => set({ unit: e.target.value as any })} className={inputCls}>
-              {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
-            </select>
-          </Field>
-          {value.unit === "custom" && (
-            <Field help={isGerman ? "Freier Text hinter dem Wert, z. B. „Tickets/Tag“. Wird nur bei eigener Einheit benötigt." : "Free text after the value, e.g. „tickets/day“. Only needed for a custom unit."} label={isGerman ? "Einheit-Bezeichnung" : "Unit label"}>
-              <input value={value.unitLabel || ""} onChange={(e) => set({ unitLabel: e.target.value })} className={inputCls} />
-            </Field>
-          )}
-          <Field help={isGerman ? "Legt fest, wann ein Wert gut ist. Höher ist besser: z. B. Quoten. Niedriger ist besser: z. B. Wartezeiten. Zielbereich oder exakter Zielwert: für Vorgaben. Keine Bewertung: nur zur Anzeige ohne Ampel." : "Defines when a value is good. Higher is better: e.g. rates. Lower is better: e.g. waiting times. Target range or exact target: for specifications. No evaluation: display only, no traffic light."} label={isGerman ? "Bewertungsrichtung" : "Evaluation direction"}>
-            <select value={value.evaluationDirection || "none"} onChange={(e) => set({ evaluationDirection: e.target.value as any })} className={inputCls}>
-              {DIRECTIONS.map((d) => <option key={d} value={d}>{d}</option>)}
-            </select>
-          </Field>
-          {value.evaluationDirection === "target_range" ? (
-            <>
-              <Field help={isGerman ? "Untere Grenze des Bereichs, in dem der Wert als gut gilt." : "Lower bound of the range in which the value counts as good."} label={isGerman ? "Zielbereich min" : "Target range min"}>
-                <input type="number" value={value.targetRangeMin ?? ""} onChange={(e) => set({ targetRangeMin: e.target.value === "" ? null : Number(e.target.value) })} className={inputCls} />
-              </Field>
-              <Field help={isGerman ? "Obere Grenze des Bereichs, in dem der Wert als gut gilt." : "Upper bound of the range in which the value counts as good."} label={isGerman ? "Zielbereich max" : "Target range max"}>
-                <input type="number" value={value.targetRangeMax ?? ""} onChange={(e) => set({ targetRangeMax: e.target.value === "" ? null : Number(e.target.value) })} className={inputCls} />
-              </Field>
-            </>
-          ) : (
-            <Field help={isGerman ? "Der Wert, den man erreichen soll. Im Verlauf wird er als gestrichelte Linie gezeigt." : "The value you want to reach. Shown as a dashed line in the history."} label={isGerman ? "Zielwert" : "Target value"}>
-              <input type="number" value={value.targetValue ?? ""} onChange={(e) => set({ targetValue: e.target.value === "" ? null : Number(e.target.value) })} className={inputCls} />
-            </Field>
-          )}
-          <Field help={isGerman ? "Ab diesem Wert gilt die KPI als Warnung (gelb)." : "From this value on the KPI counts as a warning (yellow)."} label={isGerman ? "Warnschwelle" : "Warning threshold"}>
-            <input type="number" value={value.warningThreshold ?? ""} onChange={(e) => set({ warningThreshold: e.target.value === "" ? null : Number(e.target.value) })} className={inputCls} />
-          </Field>
-          <Field help={isGerman ? "Ab diesem Wert gilt die KPI als kritisch (rot)." : "From this value on the KPI counts as critical (red)."} label={isGerman ? "Kritische Schwelle" : "Critical threshold"}>
-            <input type="number" value={value.criticalThreshold ?? ""} onChange={(e) => set({ criticalThreshold: e.target.value === "" ? null : Number(e.target.value) })} className={inputCls} />
-          </Field>
-        </div>
-      </FormSection>
-
-      <FormSection title={isGerman ? "3. Anzeige und Rhythmus" : "3. Display and cadence"}>
-        <div className="grid gap-3 md:grid-cols-3">
-          <Field help={isGerman ? "Wie oft ein Wert erfasst wird: täglich, wöchentlich, monatlich oder quartalsweise. Daraus folgt auch, wann ein Wert als veraltet gilt." : "How often a value is recorded: daily, weekly, monthly or quarterly. It also decides when a value counts as outdated."} label={isGerman ? "Berichtsintervall" : "Reporting interval"}>
-            <select value={value.reportingInterval || "monthly"} onChange={(e) => set({ reportingInterval: e.target.value as any })} className={inputCls}>
-              {INTERVALS.map((i) => <option key={i} value={i}>{i}</option>)}
-            </select>
-          </Field>
-          <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            {isGerman ? "Sichtbar in" : "Visible in"}
-            <div className="flex flex-wrap gap-4 pt-1.5">
-              {(["visibilityExtension", "visibilityWeb", "visibilityTv"] as const).map((key) => (
-                <label key={key} className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <input type="checkbox" checked={Boolean((value as any)[key])} onChange={(e) => set({ [key]: e.target.checked } as any)} />
-                  {key === "visibilityExtension" ? "Extension" : key === "visibilityWeb" ? "Web" : "TV"}
-                  <FieldHelp text={key === "visibilityExtension"
-                    ? (isGerman ? "Zeigt die KPI in der Extension an, also im Browser-Add-on des Teams. Ohne Haken ist sie dort nicht sichtbar." : "Shows the KPI in the browser extension used by the team. If unchecked, it is not visible there.")
-                    : key === "visibilityWeb"
-                      ? (isGerman ? "Zeigt die KPI im Web-Dashboard. Ohne Haken erscheint sie dort nicht." : "Shows the KPI on the web dashboard. If unchecked, it does not appear there.")
-                      : (isGerman ? "Zeigt die KPI auf den TV-Bildschirmen im Büro. Ohne Haken erscheint sie dort nicht." : "Shows the KPI on the office TV screens. If unchecked, it does not appear there.")} />
-                </label>
-              ))}
-            </div>
-          </div>
-        </div>
-      </FormSection>
-
-      <details className="rounded-lg border border-border/40 bg-background/40 p-3">
-        <summary className="cursor-pointer text-xs font-semibold text-muted-foreground hover:text-foreground">
-          {isGerman ? "Erweiterte Einstellungen" : "Advanced settings"}
-        </summary>
-        <div className="mt-3 grid gap-3 md:grid-cols-3">
-          <Field help={isGerman ? "Kurze Bezeichnung für enge Anzeigen wie den TV, z. B. „Tickets“." : "Short name for tight displays such as the TV, e.g. „Tickets“."} label={isGerman ? "Kurzlabel" : "Short label"}>
-            <input value={value.shortLabel || ""} onChange={(e) => set({ shortLabel: e.target.value })} className={inputCls} />
-          </Field>
-          <Field help={isGerman ? "Optionale Zuordnung, z. B. Standort oder Team. Dient nur der Übersicht." : "Optional assignment, e.g. site or team. Only for overview purposes."} label={isGerman ? "Standort / Org-Einheit" : "Location / org unit"}>
-            <input value={value.location || ""} onChange={(e) => set({ location: e.target.value })} className={inputCls} placeholder={isGerman ? "Freitext" : "Free text"} />
-          </Field>
-          <Field help={isGerman ? "Wie viele Nachkommastellen angezeigt werden." : "How many decimal places are shown."} label={isGerman ? "Dezimalstellen" : "Decimals"}>
-            <input type="number" min={0} max={4} value={value.decimals ?? 1} onChange={(e) => set({ decimals: Number(e.target.value) })} className={inputCls} />
-          </Field>
-        </div>
-      </details>
-    </div>
-  );
-}
-
-function FormSection({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section>
-      <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-indigo-300">{title}</h4>
-      {children}
-    </section>
-  );
-}
-
-function Field({ label, help, children }: { label: string; help?: string; children: ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-      <span className="flex items-center gap-1.5">
-        {label}
-        {help && <FieldHelp text={help} />}
-      </span>
-      {children}
-    </label>
   );
 }
