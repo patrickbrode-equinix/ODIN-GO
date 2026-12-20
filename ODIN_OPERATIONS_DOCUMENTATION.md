@@ -17,7 +17,7 @@ Bereiche der Spezifikation wurden entsprechend abgebildet:
 | ODIN Admin – Operations Management | Neuer Tab `operations-admin` in `ADMIN_TABS` der bestehenden Workspace-App (`OdinGoWorkspace.tsx`), Seite `OperationsAdmin.tsx` |
 | ODIN Extension – Operations | Neuer Tab `operations` im Chrome-Extension-Seitenpanel (`ChromeExtension/content.js`), lädt dieselbe Workspace-App im iframe |
 | ODIN Web – Operations Dashboard | Dieselbe Workspace-App, Route `/odin-go/operations`, sichtbar für Web-Sessions über `WEB_ALLOWED_TAB_IDS` |
-| ODIN Monitor – Operations TV Display | Komplett neue, eigenständige Route `/odin-go/operations/display`, eigene Token-Authentifizierung, kein Bezug zum Login-System |
+| ODIN Monitor – Operations TV Display | Komplett neue, eigenständige Route `/odin-go/operations/display`, zentrales TV-Passwort mit persistenter Sitzung, kein Bezug zu ODIN-Benutzerkonten |
 
 ## 2. Datenmodell
 
@@ -29,7 +29,7 @@ Migration `Backend/db/migrations/115_odin_operations.sql`, 13 neue Tabellen (Pr�
 - `ops_idea_categories` (+ Seed: Process, Safety, Quality, Tools & IT, Workforce, Customer Experience, Other), `ops_improvement_ideas`, `ops_idea_employees`.
 - `ops_shift_handovers` (bewusst getrennt von der bereits existierenden, einfacheren `shift_handovers`-Tabelle, die ein anderes, älteres Feature ist).
 - `ops_weekly_actions`, `ops_weekly_action_employees`.
-- `ops_display_profiles`, `ops_displays` (eigener `token_hash`, `revoked_at`).
+- `ops_display_profiles`; `ops_displays` (Altbestand aus der früheren Token-Lösung, nicht mehr verwendet, Daten bleiben erhalten); `ops_tv_settings`, `ops_tv_sessions` (Migration 118).
 - `ops_audit_log`.
 
 **Keine neue Mitarbeiter- oder Schichttabelle.** Schichtdaten kommen ausschließlich aus den
@@ -48,12 +48,12 @@ keine Parallelstruktur:
 
 - `operations` (view) – reguläre Mitarbeitende: Lesezugriff auf Extension- und Web-Dashboard.
 - `operations_admin` (write) – nur Administratoren (`is_root`): vollständiger CRUD-Zugriff im Admin-Bereich.
-- TV-Displays nutzen **keinen** der beiden Pagekeys. Jedes physische Display hat ein eigenes,
-  zufälliges 32-Byte-Token (`crypto.randomBytes`), das nur gehasht (SHA-256) gespeichert wird. Das
-  Klartext-Token wird einmalig beim Anlegen/Rotieren angezeigt. `requireDisplayToken` prüft es
-  serverseitig bei jedem Request; ein widerrufenes oder falsches Token führt zu `401`, nie zu
-  einer UI-Blende. Ein TV-Display kann also niemals als Admin- oder Mitarbeiter-Session
-  missbraucht werden, und der Zugriff ist pro Gerät sofort widerrufbar.
+- TV-Anzeige nutzt **keinen** der beiden Pagekeys und **keine Display-Tokens** mehr. Der Zugang ist ein
+  zentrales TV-Passwort (bcrypt-Hash in `ops_tv_settings`, Standard `root` bis zur Änderung). Nach der
+  Anmeldung erhält der Browser eine persistente Sitzung als `HttpOnly`, `Secure`, `SameSite=Strict`-Cookie
+  (30 Tage, Pfad `/api/operations/display`). Sitzungen werden als SHA-256-Hash in `ops_tv_sessions` gespeichert.
+  Eine Passwortänderung widerruft alle Sitzungen. Fehlversuche werden pro IP und global gedrosselt (HTTP 429).
+  Eine TV-Sitzung ist ausschließlich lesend und nie eine ODIN-Benutzer- oder Admin-Session.
 
 Zwei Stellen müssen bei einem neuen admin-only Pagekey synchron gehalten werden (beide wurden für
 `operations_admin` gepflegt): `Frontend/src/context/AuthContext.tsx` (`ADMIN_PAGE_KEYS`) und
@@ -80,8 +80,9 @@ Zwei Stellen müssen bei einem neuen admin-only Pagekey synchron gehalten werden
 | GET/POST | `/weekly-actions` | Weekly Actions |
 | PUT | `/weekly-actions/:id` | Status/Abschluss ändern |
 | GET/POST/PUT | `/display-profiles` | TV-Profile (Slide-Konfiguration) |
-| GET/POST | `/displays` | TV-Displays anlegen/auflisten |
-| POST | `/displays/:id/rotate-token`, `/displays/:id/revoke` | Token erneuern / Zugriff widerrufen |
+| GET/PUT | `/tv-access` | TV-Modus aktivieren/deaktivieren, Profil und Aktualisierungsintervall |
+| POST | `/tv-access/password` | Zentrales TV-Passwort festlegen/ändern (widerruft alle TV-Sitzungen) |
+| POST | `/tv-access/revoke-sessions` | Alle aktiven TV-Sitzungen beenden |
 | GET | `/audit-log` | Änderungsprotokoll |
 
 ### 4.2 Mitarbeitende, lesend (`/api/operations/*`, `requireAuth` + `requirePageAccess("operations","view")`)
@@ -90,7 +91,9 @@ Zwei Stellen müssen bei einem neuen admin-only Pagekey synchron gehalten werden
 `/weekly-actions` — jeweils mit `?surface=web|extension`, filtert nach der passenden
 Sichtbarkeits-Spalte (`visibility_web`/`visibility_extension`).
 
-### 4.3 TV-Display (`/api/operations/display/*`, `requireDisplayToken`, Header `x-odin-display-token` oder `?token=`)
+### 4.3 TV-Anzeige (`/api/operations/display/*`, `requireTvSession`, Cookie `odin_tv_session`)
+
+`GET /session` (Status), `POST /login` (Passwort), `POST /logout` sind öffentlich; `/config` und `/data` erfordern die Sitzung.
 
 `GET /config` liefert Display-Identität + Profil. `GET /data` liefert einen einzigen,
 vorgefilterten und vorpaginierten Payload (KPIs, Schichtübersicht, Übergaben, Eskalationen, Ideen,
@@ -100,12 +103,13 @@ Weekly Actions) — das Display selbst trifft keine Sichtbarkeits- oder Paginier
 
 1. Admin-Bereich → Operations → TV Display → "Neues Profil": Slide-Reihenfolge, Dauer je Kategorie,
    `maxEntriesPerSlide`/`maxKpisPerSlide`/`maxNamesPerSlide`, Namensanzeige-Modus, Aktualisierungsintervall.
-2. "Anlegen" unter TV-Displays: Name, Standort, Profil wählen → der Zugriffs-Link
-   (`https://<host>/odin-go/operations/display?token=...`) wird **einmalig** angezeigt.
-3. Diesen Link auf dem Kiosk-Gerät im Vollbild öffnen (Browser-Kiosk-Modus empfohlen). Die Seite hat
+2. Admin-Bereich → TV-Zugang: TV-Modus aktiv lassen, Anzeigeprofil und ggf. Aktualisierungsintervall wählen.
+   Das Standardpasswort `root` **vor der produktiven Nutzung** unter "TV-Passwort" ändern.
+3. Auf dem Kiosk-Gerät `https://<host>/TV` im Vollbild öffnen (Browser-Kiosk-Modus empfohlen), einmal das
+   TV-Passwort eingeben. Die Anmeldung bleibt als Cookie erhalten. Die Seite hat
    keine Navigation, keine Scrollbalken, keinen sichtbaren Reload bei Aktualisierung.
-4. Token kompromittiert/Gerät getauscht → "Token erneuern" (alter Link wird sofort ungültig) oder
-   "Zugriff widerrufen" (Gerät dauerhaft deaktivieren).
+4. Passwort kompromittiert → neues TV-Passwort setzen (beendet alle TV-Sitzungen) oder "Alle TV-Sitzungen
+   widerrufen". TV-Modus deaktivieren sperrt die Anzeige vollständig.
 5. Verbindungsabbruch: Die Seite zeigt weiter die letzten Daten, markiert sie als veraltet, und
    versucht mit steigendem Backoff erneut zu laden — kein endloses Retry-Spam, kein Absturz.
 6. Meeting Mode: Mausbewegung/Taste zeigt eine Steuerleiste (Pause/Zurück/Weiter/Auto fortsetzen);

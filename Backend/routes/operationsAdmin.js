@@ -20,7 +20,9 @@ import {
   listKpiDefinitions, getKpiDefinition, createKpiDefinition, updateKpiDefinition, archiveKpiDefinition,
   saveDraftValue, publishDraftValue, copyPreviousPeriodAsDraft, getKpiHistory,
 } from "../services/operationsKpi.js";
-import { createDisplay, rotateDisplayToken, revokeDisplay } from "../services/operationsDisplayAuth.js";
+import {
+  getTvSettings, updateTvSettings, setTvPassword, revokeAllTvSessions, countActiveTvSessions, TvAccessError,
+} from "../services/operationsTvAccess.js";
 import {
   PRIORITIES, ESCALATION_STATUSES, HANDOVER_STATUSES, HANDOVER_CATEGORIES, IDEA_STATUSES,
   WEEKLY_ACTION_STATUSES, DISPLAY_NAME_MODES, CHAR_LIMITS, clampText,
@@ -692,47 +694,83 @@ router.put("/display-profiles/:id", async (req, res) => {
   }
 });
 
-router.get("/displays", async (_req, res) => {
+/* ================================================ */
+/* TV-ZUGANG (zentrales TV-Passwort)                  */
+/* ================================================ */
+
+router.get("/tv-access", async (_req, res) => {
   try {
-    const { rows } = await db.query(
-      `SELECT id, name, location, profile_id AS "profileId", revoked_at AS "revokedAt",
-              last_seen_at AS "lastSeenAt", created_at AS "createdAt"
-         FROM ops_displays ORDER BY name ASC`
-    );
-    res.json({ ok: true, displays: rows });
+    const settings = await getTvSettings();
+    res.json({
+      ok: true,
+      tv: {
+        enabled: settings.enabled,
+        refreshIntervalSeconds: settings.refreshIntervalSeconds,
+        profileId: settings.profileId,
+        isDefaultPassword: settings.isDefaultPassword,
+        passwordChangedAt: settings.passwordChangedAt,
+        activeSessions: await countActiveTvSessions(),
+      },
+    });
   } catch (error) {
     fail(res, 500, error.message);
   }
 });
 
-router.post("/displays", async (req, res) => {
+router.put("/tv-access", async (req, res) => {
   const b = req.body || {};
-  if (!b.name) return fail(res, 400, "name ist erforderlich");
+  if (b.enabled !== undefined && typeof b.enabled !== "boolean") return fail(res, 400, "enabled muss true/false sein");
+  let refreshIntervalSeconds;
+  if (b.refreshIntervalSeconds !== undefined) {
+    if (b.refreshIntervalSeconds === null || b.refreshIntervalSeconds === "") {
+      refreshIntervalSeconds = null;
+    } else {
+      const n = Number(b.refreshIntervalSeconds);
+      if (!Number.isInteger(n) || n < 10 || n > 3600) return fail(res, 400, "Aktualisierungsintervall muss zwischen 10 und 3600 Sekunden liegen");
+      refreshIntervalSeconds = n;
+    }
+  }
+  let profileId;
+  if (b.profileId !== undefined) {
+    if (b.profileId === null || b.profileId === "") {
+      profileId = null;
+    } else {
+      const n = Number(b.profileId);
+      if (!Number.isInteger(n) || n <= 0) return fail(res, 400, "Ungültiges Profil");
+      const { rows } = await db.query(`SELECT id FROM ops_display_profiles WHERE id = $1`, [n]);
+      if (!rows[0]) return fail(res, 404, "Profil nicht gefunden");
+      profileId = n;
+    }
+  }
   try {
-    const { display, token } = await createDisplay({ name: clampText(b.name, 120), location: b.location, profileId: b.profileId, createdBy: actorOf(req) });
-    // The raw token is returned exactly once; only its hash is ever stored.
-    res.json({ ok: true, display, token });
+    const settings = await updateTvSettings({ enabled: b.enabled, refreshIntervalSeconds, profileId }, actorOf(req));
+    await logOperationsChange("tv_access", null, "update", actorOf(req), null, { enabled: settings.enabled, refreshIntervalSeconds: settings.refreshIntervalSeconds, profileId: settings.profileId });
+    res.json({ ok: true, tv: { enabled: settings.enabled, refreshIntervalSeconds: settings.refreshIntervalSeconds, profileId: settings.profileId } });
   } catch (error) {
-    console.error("OPS DISPLAY CREATE ERROR:", error);
+    console.error("OPS TV ACCESS UPDATE ERROR:", error);
     fail(res, 500, error.message);
   }
 });
 
-router.post("/displays/:id/rotate-token", async (req, res) => {
+router.post("/tv-access/password", async (req, res) => {
+  const b = req.body || {};
+  if (b.newPassword !== b.confirmPassword) return fail(res, 400, "Die Passwörter stimmen nicht überein");
   try {
-    const result = await rotateDisplayToken(Number(req.params.id), actorOf(req));
-    if (!result) return fail(res, 404, "Display nicht gefunden");
-    res.json({ ok: true, display: result.display, token: result.token });
+    const revoked = await setTvPassword(b.newPassword, actorOf(req));
+    await logOperationsChange("tv_access", null, "update", actorOf(req), null, { passwordChanged: true, sessionsRevoked: revoked });
+    res.json({ ok: true, sessionsRevoked: revoked });
   } catch (error) {
+    if (error instanceof TvAccessError) return fail(res, error.status, error.code);
+    console.error("OPS TV PASSWORD ERROR:", error);
     fail(res, 500, error.message);
   }
 });
 
-router.post("/displays/:id/revoke", async (req, res) => {
+router.post("/tv-access/revoke-sessions", async (req, res) => {
   try {
-    const revoked = await revokeDisplay(Number(req.params.id), actorOf(req));
-    if (!revoked) return fail(res, 404, "Display nicht gefunden oder bereits widerrufen");
-    res.json({ ok: true });
+    const revoked = await revokeAllTvSessions();
+    await logOperationsChange("tv_access", null, "update", actorOf(req), null, { sessionsRevoked: revoked });
+    res.json({ ok: true, sessionsRevoked: revoked });
   } catch (error) {
     fail(res, 500, error.message);
   }

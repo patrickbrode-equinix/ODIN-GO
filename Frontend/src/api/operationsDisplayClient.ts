@@ -2,9 +2,10 @@ import type { TvLayoutNode } from "../components/operations/tvLayout";
 /* ———————————————————————————————— */
 /* ODIN OPERATIONS – TV DISPLAY API CLIENT            */
 /* Deliberately its own axios instance: a TV is never */
-/* an admin/employee session, so it must never pick up */
-/* sessionStorage auth tokens or the main client's     */
-/* 401-driven sign-out side effects.                   */
+/* an ODIN user/admin session. Authentication is the   */
+/* central TV password; the resulting session lives in */
+/* an HttpOnly cookie that the browser sends by itself. */
+/* No token in URLs, headers or local storage.          */
 /* ———————————————————————————————— */
 
 import axios from "axios";
@@ -32,7 +33,7 @@ export interface DisplayProfileConfig {
 }
 
 export interface DisplayIdentity {
-  id: number;
+  id: number | null;
   name: string;
   location: string | null;
 }
@@ -54,13 +55,42 @@ export interface DisplayDataResponse {
   weeklyActions: { pages: unknown[][]; total: number };
 }
 
-export function createDisplayClient(token: string) {
+export interface TvSessionStatus {
+  ok: boolean;
+  enabled: boolean;
+  authenticated: boolean;
+}
+
+/** Fehler der Anmeldung mit einem Code, den die Oberfläche verständlich darstellt. */
+export class TvLoginError extends Error {
+  constructor(public code: "TV_PASSWORD_INVALID" | "TV_LOCKED" | "TV_DISABLED" | "NETWORK" | "UNKNOWN", public retryAfterSeconds?: number) {
+    super(code);
+  }
+}
+
+export function createDisplayClient() {
   const client = axios.create({
     baseURL: normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL),
-    headers: { "Content-Type": "application/json", "x-odin-display-token": token },
+    headers: { "Content-Type": "application/json" },
+    withCredentials: true,
     timeout: 15000,
   });
   return {
+    getSession: () => client.get<TvSessionStatus>("/operations/display/session").then((r) => r.data),
+    login: async (password: string) => {
+      try {
+        await client.post("/operations/display/login", { password });
+      } catch (err: any) {
+        const status = err?.response?.status;
+        const body = err?.response?.data;
+        if (status === 401) throw new TvLoginError("TV_PASSWORD_INVALID");
+        if (status === 429) throw new TvLoginError("TV_LOCKED", Number(body?.retryAfterSeconds) || undefined);
+        if (status === 503) throw new TvLoginError("TV_DISABLED");
+        if (!err?.response) throw new TvLoginError("NETWORK");
+        throw new TvLoginError("UNKNOWN");
+      }
+    },
+    logout: () => client.post("/operations/display/logout").then((r) => r.data),
     getConfig: () => client.get<DisplayConfigResponse>("/operations/display/config").then((r) => r.data),
     getData: () => client.get<DisplayDataResponse>("/operations/display/data").then((r) => r.data),
   };

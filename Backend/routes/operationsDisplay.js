@@ -1,7 +1,7 @@
 /* ------------------------------------------------ */
 /* ODIN OPERATIONS – TV DISPLAY API                  */
 /* /api/operations/display/*                        */
-/* Read-only, token-authenticated (never the admin    */
+/* Read-only, central TV password + session cookie (never the admin    */
 /* login). Returns one pre-filtered, pre-paginated    */
 /* payload per request so the TV never has to decide  */
 /* what it is allowed to see.                         */
@@ -9,17 +9,90 @@
 
 import express from "express";
 import db from "../db.js";
-import { requireDisplayToken } from "../middleware/requireDisplayToken.js";
+import { requireTvSession } from "../middleware/requireTvSession.js";
 import { getKpiOverview } from "../services/operationsKpi.js";
 import { getShiftOverview } from "../services/operationsShiftOverview.js";
+import {
+  getTvSettings, verifyTvPassword, createTvSession, revokeTvSession, verifyTvSession,
+} from "../services/operationsTvAccess.js";
+import { parseCookies, buildTvSessionCookie, buildClearTvSessionCookie, TV_SESSION_COOKIE } from "../lib/tvSessionCookie.js";
+import { createTvLoginLimiter } from "../lib/tvLoginLimiter.js";
 
 const router = express.Router();
-router.use(requireDisplayToken);
+const loginLimiter = createTvLoginLimiter();
 
-async function getProfile(profileId) {
-  if (!profileId) return defaultProfile();
-  const { rows } = await db.query(`SELECT * FROM ops_display_profiles WHERE id = $1`, [profileId]);
+/* ———— Anmeldung (öffentlich, ohne Sitzung) ———— */
+
+// Status für die Oberfläche: ist eine gültige Sitzung vorhanden und ist der TV-Modus aktiv?
+router.get("/session", async (req, res) => {
+  try {
+    const settings = await getTvSettings();
+    const raw = parseCookies(req.headers.cookie)[TV_SESSION_COOKIE];
+    const authenticated = Boolean(raw) && settings.enabled && await verifyTvSession(raw);
+    res.json({ ok: true, enabled: settings.enabled, authenticated });
+  } catch (error) {
+    console.error("TV SESSION STATUS ERROR:", error);
+    res.status(500).json({ ok: false, error: "TV_AUTH_CHECK_FAILED" });
+  }
+});
+
+router.post("/login", async (req, res) => {
+  const ip = req.ip || req.socket?.remoteAddress || "unknown";
+  const retryAfter = loginLimiter.check(ip);
+  if (retryAfter) {
+    res.set("Retry-After", String(retryAfter));
+    return res.status(429).json({ ok: false, error: "TV_LOGIN_LOCKED", retryAfterSeconds: retryAfter });
+  }
+  try {
+    const settings = await getTvSettings();
+    if (!settings.enabled) return res.status(503).json({ ok: false, error: "TV_DISABLED" });
+
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    const valid = await verifyTvPassword(password);
+    if (!valid) {
+      loginLimiter.recordFailure(ip);
+      return res.status(401).json({ ok: false, error: "TV_PASSWORD_INVALID" });
+    }
+
+    loginLimiter.recordSuccess(ip);
+    const raw = await createTvSession();
+    res.set("Set-Cookie", buildTvSessionCookie(raw));
+    res.set("Cache-Control", "no-store");
+    res.json({ ok: true });
+  } catch (error) {
+    console.error("TV LOGIN ERROR:", error);
+    res.status(500).json({ ok: false, error: "TV_LOGIN_FAILED" });
+  }
+});
+
+router.post("/logout", async (req, res) => {
+  try {
+    const raw = parseCookies(req.headers.cookie)[TV_SESSION_COOKIE];
+    if (raw) await revokeTvSession(raw);
+  } catch (error) {
+    console.warn("TV LOGOUT WARNING:", error?.message || error);
+  }
+  res.set("Set-Cookie", buildClearTvSessionCookie());
+  res.json({ ok: true });
+});
+
+/* ———— Ab hier: nur mit gültiger TV-Sitzung ———— */
+// Das TV zeigt immer das zentral gewählte Profil; ohne Auswahl das erste vorhandene Profil.
+async function getTvProfile(profileIdOverride) {
+  if (profileIdOverride) {
+    const { rows } = await db.query(`SELECT * FROM ops_display_profiles WHERE id = $1`, [profileIdOverride]);
+    if (rows[0]) return camelizeRow(rows[0]);
+  }
+  const { rows } = await db.query(`SELECT * FROM ops_display_profiles ORDER BY id ASC LIMIT 1`);
   return rows[0] ? camelizeRow(rows[0]) : defaultProfile();
+}
+
+async function getProfile() {
+  const settings = await getTvSettings();
+  const profile = await getTvProfile(settings.profileId);
+  // Das zentral eingestellte Aktualisierungsintervall hat Vorrang vor dem Profilwert.
+  if (settings.refreshIntervalSeconds) profile.refreshIntervalSeconds = settings.refreshIntervalSeconds;
+  return profile;
 }
 
 function defaultProfile() {
@@ -49,14 +122,19 @@ function paginate(items, pageSize) {
   return pages;
 }
 
-router.get("/config", async (req, res) => {
-  const profile = await getProfile(req.display.profileId);
-  res.json({ ok: true, display: { id: req.display.id, name: req.display.name, location: req.display.location }, profile });
+router.get("/config", requireTvSession, async (req, res) => {
+  try {
+    const profile = await getProfile();
+    res.json({ ok: true, display: { id: null, name: profile.name || "ODIN Operations", location: null }, profile });
+  } catch (error) {
+    console.error("OPS DISPLAY CONFIG ERROR:", error);
+    res.status(500).json({ ok: false, error: "DISPLAY_CONFIG_FAILED" });
+  }
 });
 
-router.get("/data", async (req, res) => {
+router.get("/data", requireTvSession, async (req, res) => {
   try {
-    const profile = await getProfile(req.display.profileId);
+    const profile = await getProfile();
     const pageSize = profile.maxEntriesPerSlide || 4;
     const namePageSize = profile.maxNamesPerSlide || 8;
 

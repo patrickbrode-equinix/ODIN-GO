@@ -1,19 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { createDisplayClient, type DisplayDataResponse, type DisplayProfileConfig, type DisplayIdentity } from "../../api/operationsDisplayClient";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { createDisplayClient, TvLoginError, type DisplayDataResponse, type DisplayProfileConfig, type DisplayIdentity } from "../../api/operationsDisplayClient";
 import { collectZones, computeZoneAreas, resolveLayout, type TvLayoutNode, type TvZoneNode } from "../operations/tvLayout";
 
-/* The fragment (#token=) is never sent to the server, so the token stays out of proxy access logs.
- * A query parameter is still accepted for links that were issued before. */
-function readDisplayToken(): string {
-  const fromHash = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("token");
-  return fromHash || new URLSearchParams(window.location.search).get("token") || "";
-}
 
 /* ———————————————————————————————— */
 /* ODIN OPERATIONS – TV MONITOR                      */
 /* Standalone, always-on page. No nav, no scrollbars, */
-/* no user input required. Token-authenticated only   */
-/* (never an admin/employee login). Polls its own     */
+/* one central TV password (entered once, then a      */
+/* persistent HttpOnly session cookie). Never an admin/employee login. Polls its own     */
 /* pre-filtered, pre-paginated data endpoint and never */
 /* reloads visibly — content simply refreshes in place.*/
 /* Look: same visual language as the Statistik tab.  */
@@ -63,18 +57,30 @@ const KPI_TONE: Record<string, { label: string; color: string }> = {
 };
 
 export default function OperationsTvDisplay() {
-  const [token] = useState(readDisplayToken);
-
+  // "checking" while the session status is loaded, "locked" shows the password prompt, "ok" shows the dashboard.
+  const [auth, setAuth] = useState<"checking" | "locked" | "ok" | "disabled">("checking");
   const [display, setDisplay] = useState<DisplayIdentity | null>(null);
   const [profile, setProfile] = useState<DisplayProfileConfig | null>(null);
   const [data, setData] = useState<DisplayDataResponse | null>(null);
   const [lastDataAt, setLastDataAt] = useState<Date | null>(null);
-  const [connectionError, setConnectionError] = useState<string | null>(null);
   const [now, setNow] = useState(new Date());
   const failureCountRef = useRef(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const client = useMemo(() => (token ? createDisplayClient(token) : null), [token]);
+  const client = useMemo(() => createDisplayClient(), []);
+
+  // Gültige Sitzung (Cookie) vorhanden? Dann direkt das Dashboard, sonst Passwortabfrage.
+  useEffect(() => {
+    let cancelled = false;
+    client.getSession()
+      .then((status) => {
+        if (cancelled) return;
+        if (!status.enabled) setAuth("disabled");
+        else setAuth(status.authenticated ? "ok" : "locked");
+      })
+      .catch(() => { if (!cancelled) setAuth("locked"); });
+    return () => { cancelled = true; };
+  }, [client]);
 
   // Local clock, always running regardless of data connectivity.
   useEffect(() => {
@@ -82,55 +88,62 @@ export default function OperationsTvDisplay() {
     return () => clearInterval(id);
   }, []);
 
+  // Sitzung abgelaufen oder widerrufen (z. B. nach Passwortänderung): zurück zur Passwortabfrage.
+  const expireSession = useCallback(() => {
+    setAuth("locked");
+    setProfile(null);
+    setDisplay(null);
+    setData(null);
+    setLastDataAt(null);
+  }, []);
+
   const loadConfig = useCallback(async () => {
-    if (!client) return;
     try {
       const res = await client.getConfig();
       setDisplay(res.display);
       // Only a real change replaces the profile, so the layout is applied without restarting the rotation.
       setProfile((prev) => (JSON.stringify(prev) === JSON.stringify(res.profile) ? prev : res.profile));
-      setConnectionError(null);
     } catch (err: any) {
-      setConnectionError(err?.response?.status === 401 ? "ACCESS_REVOKED" : "CONFIG_FAILED");
+      if (err?.response?.status === 401) { expireSession(); return; }
     }
-  }, [client]);
+  }, [client, expireSession]);
 
   const loadData = useCallback(async () => {
-    if (!client) return;
     try {
       const res = await client.getData();
       setData(res);
       setLastDataAt(new Date());
-      setConnectionError(null);
       failureCountRef.current = 0;
     } catch (err: any) {
       if (err?.response?.status === 401) {
-        setConnectionError("ACCESS_REVOKED");
+        expireSession();
         return;
       }
       // Never crash into a blank screen: keep the last good data visible, marked stale,
       // and back off the retry interval instead of hammering the server.
-      setConnectionError("DATA_FETCH_FAILED");
       const step = Math.min(failureCountRef.current, RECONNECT_BACKOFF_STEPS_MS.length - 1);
       failureCountRef.current += 1;
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = setTimeout(() => { void loadData(); }, RECONNECT_BACKOFF_STEPS_MS[step]);
     }
-  }, [client]);
+  }, [client, expireSession]);
+
+  const loggedIn = auth === "ok";
 
   useEffect(() => {
+    if (!loggedIn) return;
     void loadConfig();
-  }, [loadConfig]);
+  }, [loggedIn, loadConfig]);
 
   // Saved layout/settings reach the TV within about 10 seconds, without a reload.
   useEffect(() => {
-    if (!client) return;
+    if (!loggedIn) return;
     const id = setInterval(() => { void loadConfig(); }, 10_000);
     return () => clearInterval(id);
-  }, [client, loadConfig]);
+  }, [loggedIn, loadConfig]);
 
   useEffect(() => {
-    if (!profile) return;
+    if (!loggedIn || !profile) return;
     void loadData();
     const intervalMs = Math.max(10, profile.refreshIntervalSeconds || 60) * 1000;
     const id = setInterval(() => { void loadData(); }, intervalMs);
@@ -140,8 +153,9 @@ export default function OperationsTvDisplay() {
 
   useEffect(() => () => { if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current); }, []);
 
-  if (!token) return <TvMessageScreen title="Kein Zugriffstoken" subtitle="Dieser Link enthält kein gültiges Display-Token." />;
-  if (connectionError === "ACCESS_REVOKED") return <TvMessageScreen title="Zugriff widerrufen" subtitle="Dieses Display wurde deaktiviert. Bitte beim Administrator ein neues Zugriffs-Token anfordern." />;
+  if (auth === "checking") return <TvMessageScreen title="Verbinde…" subtitle="ODIN Operations TV Display" spinner />;
+  if (auth === "disabled") return <TvMessageScreen title="TV-Modus deaktiviert" subtitle="Der TV-Modus ist im ODIN-Administrationsbereich derzeit ausgeschaltet." />;
+  if (auth === "locked") return <TvLoginScreen client={client} onSuccess={() => setAuth("ok")} />;
   if (!display || !profile) return <TvMessageScreen title="Verbinde…" subtitle="ODIN Operations TV Display" spinner />;
 
   const staleThresholdMs = Math.max(30, (profile.refreshIntervalSeconds || 60) * 3) * 1000;
@@ -624,6 +638,69 @@ function TvNeutralMessage({ text }: { text: string }) {
   return (
     <div className="flex h-full items-center justify-center">
       <div className="rounded-2xl border border-dashed border-white/15 bg-white/[0.02] px-10 py-8 text-center text-2xl text-white/45">{text}</div>
+    </div>
+  );
+}
+
+/* Minimal password prompt: no user name, no registration, no pairing. */
+function TvLoginScreen({ client, onSuccess }: { client: ReturnType<typeof createDisplayClient>; onSuccess: () => void }) {
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!password || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await client.login(password);
+      setPassword("");
+      onSuccess();
+    } catch (err) {
+      const code = err instanceof TvLoginError ? err.code : "UNKNOWN";
+      if (code === "TV_PASSWORD_INVALID") setError("Das Passwort ist nicht korrekt.");
+      else if (code === "TV_LOCKED") {
+        const retryAfter = err instanceof TvLoginError && err.retryAfterSeconds ? err.retryAfterSeconds : 900;
+        const minutes = Math.max(1, Math.ceil(retryAfter / 60));
+        setError(`Zu viele Fehlversuche. Bitte in ${minutes} Minuten erneut versuchen.`);
+      }
+      else if (code === "TV_DISABLED") setError("Der TV-Modus ist derzeit deaktiviert.");
+      else if (code === "NETWORK") setError("Keine Verbindung zum Server. Bitte erneut versuchen.");
+      else setError("Anmeldung fehlgeschlagen. Bitte erneut versuchen.");
+      setPassword("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 flex items-center justify-center p-6 text-white" style={{ background: BACKDROP }}>
+      <form onSubmit={submit} className="tv-glass w-full max-w-sm rounded-2xl border border-white/10 p-8 shadow-2xl">
+        <div className="text-center">
+          <div className="text-2xl font-bold tracking-tight">ODIN Operations</div>
+          <div className="mt-1 text-sm text-white/50">TV-Zugang</div>
+        </div>
+        <label htmlFor="tv-password" className="mt-8 block text-xs font-medium uppercase tracking-wider text-white/50">Passwort</label>
+        <input
+          id="tv-password"
+          type="password"
+          autoFocus
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          disabled={busy}
+          className="mt-2 w-full rounded-lg border border-white/15 bg-black/30 px-4 py-3 text-lg text-white outline-none focus:border-indigo-400"
+        />
+        {error && <div role="alert" className="mt-3 text-sm text-rose-300">{error}</div>}
+        <button
+          type="submit"
+          disabled={busy || !password}
+          className="mt-6 w-full rounded-lg bg-indigo-500 px-4 py-3 font-semibold text-white transition hover:bg-indigo-400 disabled:opacity-40"
+        >
+          {busy ? "Prüfe…" : "Anmelden"}
+        </button>
+      </form>
     </div>
   );
 }

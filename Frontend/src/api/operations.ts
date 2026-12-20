@@ -203,16 +203,6 @@ export interface DisplayProfile {
   updatedAt: string;
 }
 
-export interface OpsDisplay {
-  id: number;
-  name: string;
-  location: string | null;
-  profileId: number | null;
-  revokedAt: string | null;
-  lastSeenAt: string | null;
-  createdAt: string;
-}
-
 export interface AuditLogEntry {
   id: number;
   domain: string;
@@ -351,17 +341,27 @@ export const adminCreateDisplayProfile = (input: Partial<DisplayProfile>) =>
 export const adminUpdateDisplayProfile = (id: number, input: Partial<DisplayProfile>) =>
   api.put<{ ok: boolean; profile: DisplayProfile }>(`${ADMIN_BASE}/display-profiles/${id}`, input).then((r) => r.data.profile);
 
-export const adminListDisplays = () =>
-  api.get<{ ok: boolean; displays: OpsDisplay[] }>(`${ADMIN_BASE}/displays`).then((r) => r.data.displays);
+/* ---- Admin: zentraler TV-Zugang (Passwort, Sitzungen, Aktivierung) ---- */
+export interface TvAccessSettings {
+  enabled: boolean;
+  refreshIntervalSeconds: number | null;
+  profileId: number | null;
+  isDefaultPassword: boolean;
+  passwordChangedAt: string | null;
+  activeSessions: number;
+}
 
-export const adminCreateDisplay = (input: { name: string; location?: string; profileId?: number | null }) =>
-  api.post<{ ok: boolean; display: OpsDisplay; token: string }>(`${ADMIN_BASE}/displays`, input).then((r) => r.data);
+export const adminGetTvAccess = () =>
+  api.get<{ ok: boolean; tv: TvAccessSettings }>(`${ADMIN_BASE}/tv-access`).then((r) => r.data.tv);
 
-export const adminRotateDisplayToken = (id: number) =>
-  api.post<{ ok: boolean; display: OpsDisplay; token: string }>(`${ADMIN_BASE}/displays/${id}/rotate-token`).then((r) => r.data);
+export const adminUpdateTvAccess = (input: { enabled?: boolean; refreshIntervalSeconds?: number | null; profileId?: number | null }) =>
+  api.put<{ ok: boolean; tv: Partial<TvAccessSettings> }>(`${ADMIN_BASE}/tv-access`, input).then((r) => r.data.tv);
 
-export const adminRevokeDisplay = (id: number) =>
-  api.post<{ ok: boolean }>(`${ADMIN_BASE}/displays/${id}/revoke`).then((r) => r.data);
+export const adminSetTvPassword = (input: { newPassword: string; confirmPassword: string }) =>
+  api.post<{ ok: boolean; sessionsRevoked: number }>(`${ADMIN_BASE}/tv-access/password`, input).then((r) => r.data);
+
+export const adminRevokeTvSessions = () =>
+  api.post<{ ok: boolean; sessionsRevoked: number }>(`${ADMIN_BASE}/tv-access/revoke-sessions`).then((r) => r.data);
 
 /* ---- Admin: audit log ---- */
 export const adminQueryAuditLog = (params: { domain?: string; entityId?: number; actor?: string; limit?: number; offset?: number }) =>
