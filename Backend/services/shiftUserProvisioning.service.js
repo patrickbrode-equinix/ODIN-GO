@@ -83,6 +83,8 @@ function isEquivalentSeenCandidate(candidate, seenCandidates) {
   });
 }
 
+const AMBIGUOUS_NAME = Symbol("ambiguous-name");
+
 function buildExistingIndexes(existingUsers) {
   const byLoginName = new Map();
   const byEmail = new Map();
@@ -123,7 +125,8 @@ function buildExistingIndexes(existingUsers) {
       const fullNameKey = buildNameKeyFromParts(fullNameParts.firstName, fullNameParts.lastName);
       const shortNameKey = buildShortNameKeyFromParts(fullNameParts.firstName, fullNameParts.lastName);
       if (fullNameKey) byName.set(fullNameKey, user);
-      if (shortNameKey) byShortName.set(shortNameKey, user);
+      // Two users with the same first given name + last name are ambiguous: neither is matched by short name.
+      if (shortNameKey) byShortName.set(shortNameKey, byShortName.has(shortNameKey) ? AMBIGUOUS_NAME : user);
     }
 
     const provisionedName = normalizeName(user.provisioned_employee_name || "");
@@ -215,6 +218,12 @@ function resolveExistingUserMatch(candidate, indexes) {
 
   if (nameMatch) {
     return { user: nameMatch, match: "name" };
+  }
+
+  // Excel "Alkozai, Mohammad Mehdi" vs. ODIN "Mohammad Alkozai": first given name + last name, if unambiguous.
+  const shortNameMatch = candidate.shortNameKey ? indexes.byShortName.get(candidate.shortNameKey) : null;
+  if (shortNameMatch && shortNameMatch !== AMBIGUOUS_NAME) {
+    return { user: shortNameMatch, match: "shortName" };
   }
 
   return null;

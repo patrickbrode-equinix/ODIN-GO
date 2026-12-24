@@ -257,7 +257,7 @@ export async function fetchShiftImportReview({ schedules, client = db }) {
     : { rows: [] };
 
   const existingUsersRes = await client.query(
-    `SELECT id, email, username, first_name, last_name, approved,
+    `SELECT id, email, login_name, username, first_name, last_name, approved,
             provisioned_from_shiftplan, provisioned_employee_name,
             is_admin, is_root
      FROM users
@@ -331,7 +331,7 @@ export async function deleteMatchedUserForEmployee({
 }) {
   const normalizedEmployeeName = normalizeEmployeeName(employeeName);
   const existingUsersRes = await client.query(
-    `SELECT id, email, username, first_name, last_name, approved,
+    `SELECT id, email, login_name, username, first_name, last_name, approved,
             provisioned_from_shiftplan, provisioned_employee_name,
             is_admin, is_root
      FROM users

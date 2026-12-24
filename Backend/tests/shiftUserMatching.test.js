@@ -32,3 +32,21 @@ describe("Excel-Name zu bestehendem ODIN-Benutzer", () => {
     assert.equal(findExistingUserForEmployeeName("Mohammad Kaya", [alkozai]), null);
   });
 });
+
+describe("Excel name without the second given name (3-Monats-Datei)", () => {
+  const withoutLogin = { ...{
+    id: 2, first_name: "Mohammad", last_name: "Alkozai", email: "m.alkozai.private@example.invalid",
+    username: "malkozai", approved: true, is_admin: false, is_root: false,
+  } };
+
+  it("trifft den Benutzer auch ohne Login-Name, wenn E-Mail und Login abweichen", () => {
+    const match = findExistingUserForEmployeeName("Alkozai, Mohammad Mehdi", [withoutLogin]);
+    assert.ok(match, "matched by first given name + last name");
+    assert.equal(match.user.id, 2);
+  });
+
+  it("ist bei zwei gleichnamigen Benutzern mehrdeutig und legt keinen Treffer fest", () => {
+    const twin = { ...withoutLogin, id: 3, email: "other@example.invalid", username: "malkozai2" };
+    assert.equal(findExistingUserForEmployeeName("Alkozai, Mohammad Mehdi", [withoutLogin, twin]), null);
+  });
+});
