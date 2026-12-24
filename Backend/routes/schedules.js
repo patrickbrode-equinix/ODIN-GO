@@ -7,6 +7,7 @@ import express from "express";
 import { notifyShiftChanges } from "../lib/planNotifications.js";
 import { canSeeSickness, maskScheduleSickness } from "../lib/sicknessVisibility.js";
 import { loadDoNotPlanKeys, isDoNotPlan } from "../lib/doNotPlan.js";
+import { buildEmployeeAliasKeys } from "../lib/employeeNameResolution.js";
 import db from "../db.js";
 import { requireAuth } from "../middleware/authMiddleware.js";
 import { requirePageAccess } from "../middleware/requirePageAccess.js";
@@ -423,22 +424,28 @@ router.get(
         if (!employeeName) continue;
         if (!schedule[employeeName]) schedule[employeeName] = {};
       }
+      // One row per person: "Alkozai, Mohammad Mehdi" (Excel) and "Mohammad Alkozai" (user) share an alias key,
+      // so the user row is not added as a second, empty row next to the imported shifts.
       const scheduleEmployeeKeys = new Set(Object.keys(schedule).map(employeeIdentityKey));
+      const scheduleAliasKeys = new Set(Object.keys(schedule).flatMap((name) => buildEmployeeAliasKeys(name)));
+      const isAlreadyInSchedule = (employeeName, identityKey) => scheduleEmployeeKeys.has(identityKey)
+        || buildEmployeeAliasKeys(employeeName).some((key) => scheduleAliasKeys.has(key));
+      const addRow = (employeeName, identityKey) => {
+        schedule[employeeName] = {};
+        scheduleEmployeeKeys.add(identityKey);
+        for (const key of buildEmployeeAliasKeys(employeeName)) scheduleAliasKeys.add(key);
+      };
       for (const userEmployee of userEmployeesResult.rows) {
         const employeeName = normalizeManualEmployeeName(userEmployee.employee_name);
         const identityKey = employeeIdentityKey(employeeName);
-        if (employeeName && identityKey && !scheduleEmployeeKeys.has(identityKey)) {
-          schedule[employeeName] = {};
-          scheduleEmployeeKeys.add(identityKey);
-        }
+        if (employeeName && identityKey && !isAlreadyInSchedule(employeeName, identityKey)) addRow(employeeName, identityKey);
       }
       for (const contact of contactEmployeesResult.rows) {
         const employeeName = normalizeManualEmployeeName(contact.employee_name);
         const identityKey = employeeIdentityKey(employeeName);
         // Contacts can also be e-mail addresses (see employeeContactsSync); those are not plan rows.
-        if (!employeeName || employeeName.includes("@") || !identityKey || scheduleEmployeeKeys.has(identityKey)) continue;
-        schedule[employeeName] = {};
-        scheduleEmployeeKeys.add(identityKey);
+        if (!employeeName || employeeName.includes("@") || !identityKey || isAlreadyInSchedule(employeeName, identityKey)) continue;
+        addRow(employeeName, identityKey);
       }
 
       // "Nicht planen" employees do not appear in the plan at all.
