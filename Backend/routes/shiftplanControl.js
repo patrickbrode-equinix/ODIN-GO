@@ -792,10 +792,19 @@ async function loadManualEmployeeSummaryForYear(year, client = pool) {
 
 // buildEmployeeAliasKeys / buildEmployeeNameLookup / resolveEmployeeName live in lib/employeeNameResolution.js.
 
-function hasSubmittedEmployeePreferences(preferenceRow) {
+export function hasSubmittedEmployeePreferences(preferenceRow) {
   if (!preferenceRow || typeof preferenceRow !== 'object') return false;
 
   const hasEntries = (value) => Array.isArray(value) && value.some((entry) => String(entry || '').trim());
+  // Wishes entered for a single month (monthly_preferences: { "YYYY-MM": { preferred_shifts, unwanted_shifts, ... } })
+  // count as well, otherwise an employee who only wished for one month shows up as "keine Wünsche".
+  const monthly = preferenceRow.monthly_preferences && typeof preferenceRow.monthly_preferences === 'object'
+    ? Object.values(preferenceRow.monthly_preferences)
+    : [];
+  const hasMonthlyWish = monthly.some((entry) => entry && typeof entry === 'object' && (
+    hasEntries(entry.preferred_shifts) || hasEntries(entry.unwanted_shifts) || hasEntries(entry.preferred_holidays)
+    || hasEntries(entry.preferred_days) || hasEntries(entry.blocked_days)
+  ));
 
   return (
     hasEntries(preferenceRow.preferred_shifts)
@@ -803,7 +812,11 @@ function hasSubmittedEmployeePreferences(preferenceRow) {
     || hasEntries(preferenceRow.preferred_holidays)
     || hasEntries(preferenceRow.preferred_days)
     || hasEntries(preferenceRow.blocked_days)
-    || (Number.isInteger(Number(preferenceRow.max_nights_per_month)) && preferenceRow.max_nights_per_month !== null)
+    || hasEntries(preferenceRow.preferred_colleagues)
+    || hasEntries(preferenceRow.avoid_colleagues)
+    || hasMonthlyWish
+    || (preferenceRow.max_nights_per_month !== null && preferenceRow.max_nights_per_month !== undefined && Number.isInteger(Number(preferenceRow.max_nights_per_month)))
+    || (preferenceRow.max_weekends_per_month !== null && preferenceRow.max_weekends_per_month !== undefined && Number.isInteger(Number(preferenceRow.max_weekends_per_month)))
   );
 }
 
