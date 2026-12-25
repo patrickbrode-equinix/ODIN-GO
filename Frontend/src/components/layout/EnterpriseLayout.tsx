@@ -50,24 +50,13 @@ interface EnterpriseHeaderProps extends Omit<React.HTMLAttributes<HTMLDivElement
 
 export function EnterpriseHeader({ icon, title, subtitle, rightContent, style, className, ...props }: EnterpriseHeaderProps) {
     return (
-        <div
-            className={cn("ent-card relative flex flex-wrap items-center justify-between gap-3", className)}
-            style={{ ...ENT_CARD_BASE, padding: "14px 18px", ...style }}
-            {...props}
-        >
-            <div className="flex items-center gap-3">
-                {icon && (
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-secondary text-primary shadow-ds-1">
-                        {icon}
-                    </div>
-                )}
-                <div className="flex flex-col">
-                    <h1 className="text-base font-semibold text-foreground">{title}</h1>
-                    {subtitle && <span className="mt-0.5 max-w-3xl text-[13px] leading-5 text-muted-foreground">{subtitle}</span>}
-                </div>
+        <header className={cn("page-head", className)} style={style} {...props}>
+            <div className="page-head-text">
+                <h1>{icon ? <span className="page-head-icon" aria-hidden="true">{icon}</span> : null}{title}</h1>
+                {subtitle ? <p>{subtitle}</p> : null}
             </div>
-            {rightContent ? <div className="flex max-w-full flex-wrap items-center justify-end gap-2">{rightContent}</div> : null}
-        </div>
+            {rightContent ? <div className="page-head-actions">{rightContent}</div> : null}
+        </header>
     );
 }
 

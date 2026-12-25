@@ -26,7 +26,7 @@ type FeedbackEntry = {
 
 const COPY = {
   de: {
-    title: 'Feedback', subtitle: 'Bugs und Verbesserungsvorschläge strukturiert erfassen und nachverfolgen.',
+    title: 'Feedback', subtitle: 'Etwas funktioniert nicht oder du hast eine Idee für die App? Schreib es hier auf und verfolge, was daraus wird.',
     create: 'Neues Feedback', type: 'Art', bug: 'Bug', improvement: 'Verbesserung',
     subject: 'Titel', subjectPlaceholder: 'Kurze Zusammenfassung', description: 'Beschreibung', descriptionPlaceholder: 'Was ist passiert oder was sollte verbessert werden?',
     attachment: 'Screenshot anhängen', attachmentHint: 'PNG, JPEG, GIF oder WebP, maximal 10 MB', chooseScreenshot: 'Screenshot auswählen', removeScreenshot: 'Screenshot entfernen',
@@ -153,12 +153,12 @@ export default function FeedbackPage() {
 
   return (
     <EnterprisePageShell className="space-y-5">
-      <EnterpriseFeatureHero eyebrow={language === 'de' ? 'Produktfeedback' : 'Product feedback'} title={copy.title} description={copy.subtitle} />
+      <EnterpriseHeader title={copy.title} subtitle={copy.subtitle} />
 
       {message && <div className={`rounded-xl border px-4 py-3 text-sm ${message.error ? 'border-red-500/30 bg-red-500/10 text-red-300' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'}`}>{message.text}</div>}
 
       <EnterpriseCard>
-        <EnterpriseHeader title={copy.create} icon={<ClipboardList className="h-5 w-5 text-sky-400" />} />
+        <h2 className="page-h2">{copy.create}</h2>
         <div className="mt-4 grid gap-4 lg:grid-cols-[280px_1fr]">
           <div>
             <div className="mb-2 flex items-center gap-1 text-sm font-medium text-foreground">{copy.type}<FieldHelp text={language === 'de' ? 'Wähle „Bug“, wenn etwas nicht funktioniert, oder „Verbesserung“, wenn du einen Vorschlag für das System hast.' : 'Choose Bug if something does not work, or Improvement if you have an idea for the system.'} /></div>
@@ -192,7 +192,7 @@ export default function FeedbackPage() {
 
       <EnterpriseCard>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div><EnterpriseHeader title={archived ? copy.archive : copy.active} icon={archived ? <Archive className="h-5 w-5 text-slate-400" /> : <MessageSquare className="h-5 w-5 text-sky-400" />} /><p className="mt-1 text-xs text-muted-foreground">{canManage ? (language === 'de' ? 'Du siehst alle Feedback-Einträge.' : 'You can see all feedback entries.') : copy.ownEntries}</p></div>
+          <div><h2 className="page-h2">{archived ? copy.archive : copy.active}</h2><p className="mt-1 text-xs text-muted-foreground">{canManage ? (language === 'de' ? 'Du siehst alle Feedback-Einträge.' : 'You can see all feedback entries.') : copy.ownEntries}</p></div>
           <div className="flex rounded-lg border border-border/50 p-1"><button type="button" onClick={() => setArchived(false)} className={`rounded-md px-3 py-1.5 text-xs font-semibold ${!archived ? 'bg-sky-600 text-white' : 'text-muted-foreground'}`}>{copy.active}</button><button type="button" onClick={() => setArchived(true)} className={`rounded-md px-3 py-1.5 text-xs font-semibold ${archived ? 'bg-slate-700 text-white' : 'text-muted-foreground'}`}>{copy.archive}</button></div>
         </div>
         {loading ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-sky-400" /></div> : entries.length === 0 ? <div className="rounded-xl border border-dashed border-border/50 py-12 text-center text-sm text-muted-foreground">{copy.empty}</div> : <div className="space-y-3">{entries.map((entry) => (

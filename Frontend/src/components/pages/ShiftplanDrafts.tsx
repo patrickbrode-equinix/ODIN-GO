@@ -1,208 +1,60 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
-import {
-  BarChart3,
-  CalendarRange,
-  CheckCircle2,
-  Clock3,
-  FileSpreadsheet,
-  MessageSquarePlus,
-  Pencil,
-  RefreshCw,
-  Sparkles,
-  ThumbsDown,
-  ThumbsUp,
-} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { BarChart3, CalendarRange, FileSpreadsheet, FolderOpen, MessageSquarePlus, NotebookPen, Pencil, ThumbsDown, ThumbsUp } from "lucide-react";
 import { api } from "../../api/api";
-import { getLanguageLocale, useLanguage } from "../../context/LanguageContext";
-import { EnterprisePageShell } from "../layout/EnterpriseLayout";
-import { Button } from "../ui/button";
-import { Input } from "../ui/input";
-import { getShiftColorKind, getShiftColorStyle, getShiftKindStyle, SHIFT_COLOR_LEGEND } from "../shiftplan/shiftColors";
-import { isColoEmployee } from "../../utils/colo";
-import { buildShiftTimeMap, type ShiftTimeMap } from "../../utils/shiftTimes";
-import { ShiftTimeLegend } from "../shiftplan/ShiftTimeLegend";
-import { ColoBadge, ColoLegend } from "../shiftplan/ColoBadge";
+import { useLanguage } from "../../context/LanguageContext";
 import { DraftSettingsPanel, type DraftPlanningSettings } from "../shiftplan/DraftSettingsPanel";
 import { CostControlPanel, type CostControlData } from "../shiftplan/CostControlPanel";
-import { buildColoMarkLookup, getColoMark } from "../../utils/coloMarks";
 import { GroupedDraftList } from "../shiftplan/GroupedDraftList";
 import { ExcelExportDialog } from "../shiftplan/ExcelExportDialog";
-import { excelExportParams, updateDraftMetadata, type ExcelExportInclude, type ExcelExportVariant, type PlanningDraftGroup } from "../../api/planningPeriods";
+import { updateDraftMetadata, type ExcelExportInclude, type ExcelExportVariant, type PlanningDraftGroup } from "../../api/planningPeriods";
 import { useAuth } from "../../context/AuthContext";
 import { SearchableSelect } from "../ui/SearchableSelect";
-import { DraftShiftTable } from "./ShiftplanControlCenter";
-import DraftDayEditor from "../shiftplan/DraftDayEditor";
 import { getPlanningMonth, usePlanningDateStore } from "../../store/planningDateStore";
-import { FieldHelp } from "../ui/FieldHelp";
+import { DraftEditor } from "../drafts/DraftEditor";
+import { DraftStatistics } from "../drafts/DraftStatistics";
+import { DraftExplanation } from "../drafts/DraftExplanation";
+import { DraftHistory } from "../drafts/DraftHistory";
+import { DraftProgress } from "../drafts/DraftProgress";
+import { downloadExcel, excelReasonOf } from "../drafts/draftsApi";
+import { OpsButton, OpsDialog, OpsEmpty, OpsField, OpsIntro, OpsNotice, OpsPill, OpsSkeleton, OpsSwitch } from "../operations/OpsKit";
+import type { Tone } from "../operations/opsModel";
+import "../../styles/drafts.css";
 
 type DraftSummary = {
-  id: number;
-  month: string;
-  version: number;
-  status: string;
-  title: string | null;
-  description?: string | null;
-  note: string | null;
-  created_at: string;
-  feedback_count: number;
-  open_feedback_count: number;
-  approve_votes: number;
-  needs_changes_votes: number;
+  id: number; month: string; version: number; status: string; title: string | null; description?: string | null; note: string | null; created_at: string;
+  feedback_count: number; open_feedback_count: number; approve_votes: number; needs_changes_votes: number;
 };
 type DraftShift = { employee_name: string; day: number; shift_code: string; manual_override?: boolean };
-type DraftFairness = { targetHours?: number; actualHours?: number; deltaHours?: number };
 type Draft = DraftSummary & {
   shifts_json: DraftShift[];
-  fairness?: Record<string, DraftFairness>;
-  config_snapshot?: {
-    dispatcherConfig?: { enabled?: boolean; priorities?: string[] };
-    excludedEmployeeNames?: string[];
-    planningConfig?: { monthly_target_hours?: number };
-    planningSettings?: DraftPlanningSettings;
-    coloAssignments?: unknown;
-    planReport?: { lateOverflow?: Array<{ employee: string; day: number }>; colo?: { enabled?: boolean; assigned?: number; requiredAssignments?: number } };
-  };
+  fairness?: Record<string, { targetHours?: number; actualHours?: number; deltaHours?: number }>;
+  config_snapshot?: { planningSettings?: DraftPlanningSettings; [key: string]: unknown };
   cost_control?: CostControlData;
 };
-type DraftFeedback = {
-  id: number;
-  employee_name: string | null;
-  day: number | null;
-  suggestion: string;
-  status: string;
-  created_by_name: string;
-  created_at: string;
-};
+type DraftFeedback = { id: number; employee_name: string | null; day: number | null; suggestion: string; status: string; created_by_name: string; created_at: string };
 type VoteSummary = { approve: number; needs_changes: number; total: number };
 type ViewMode = "all" | "month" | "quarter" | "year" | "custom";
+type Tab = "plan" | "statistics" | "history" | "comments" | "costs" | "explanation";
 
-function formatMonth(value: string) {
-  const [year, month] = value.split("-").map(Number);
-  return month >= 1 && month <= 12
-    ? new Date(year, month - 1, 1).toLocaleDateString("de-DE", { month: "long", year: "numeric" })
-    : value;
-}
-
-function statusLabel(value: string) {
-  if (value === "in_review") return "In Prüfung";
-  if (value === "approved") return "Freigegeben";
-  if (value === "activated") return "Aktiviert";
-  return "Entwurf";
-}
-
-const DraftScheduleTable = memo(function DraftScheduleTable({ draft, compact = false }: { draft: Draft; compact?: boolean }) {
-  const { language } = useLanguage();
-  const locale = getLanguageLocale(language);
-  const isGerman = language === "de";
-  const { employees, days, year, month, shiftsByEmployee, dispatcherPool } = useMemo(() => {
-    const employeeNames = [...new Set((draft.shifts_json || []).map((entry) => entry.employee_name))]
-      .sort((left, right) => left.localeCompare(right, "de"));
-    const [year, month] = draft.month.split("-").map(Number);
-    const monthDays = Array.from({ length: new Date(year, month, 0).getDate() }, (_, index) => index + 1);
-    const schedule = new Map<string, Map<number, string>>();
-    for (const shift of draft.shifts_json || []) {
-      if (!schedule.has(shift.employee_name)) schedule.set(shift.employee_name, new Map());
-      schedule.get(shift.employee_name)?.set(Number(shift.day), shift.shift_code);
-    }
-    const dispatcherPool = draft.config_snapshot?.dispatcherConfig?.priorities || [];
-    return { employees: employeeNames, days: monthDays, year, month, shiftsByEmployee: schedule, dispatcherPool };
-  }, [draft]);
-  const coloMarks = useMemo(() => buildColoMarkLookup(draft.config_snapshot?.coloAssignments), [draft.config_snapshot?.coloAssignments]);
-  // Late shifts above the weekday maximum (admin option) and manually changed cells.
-  const overflowMarks = useMemo(() => new Set((draft.config_snapshot?.planReport?.lateOverflow || []).map((entry) => `${entry.employee}|${Number(entry.day)}`)), [draft.config_snapshot?.planReport?.lateOverflow]);
-  const manualMarks = useMemo(() => new Set((draft.shifts_json || []).filter((shift) => shift.manual_override === true).map((shift) => `${shift.employee_name}|${Number(shift.day)}`)), [draft.shifts_json]);
-  // Click on a name highlights the row (second click removes it), the other rows fade out.
-  const [selectedEmployee, setSelectedEmployee] = useState<string | null>(null);
-
-  return (
-    <div>
-      <table className={`min-w-max border-collapse ${compact ? "text-[10px]" : "text-xs"}`}>
-        <thead>
-          <tr>
-            <th className={`${compact ? "min-w-40 p-2" : "min-w-48 p-3"} sticky left-0 top-[var(--shiftplan-month-bar,0px)] z-30 bg-[#0a1424] text-left`}>{isGerman ? "Mitarbeiter" : "Employee"}</th>
-            {days.map((value) => {
-              const date = new Date(year, month - 1, value);
-              const weekend = date.getDay() === 0 || date.getDay() === 6;
-              const weekday = new Intl.DateTimeFormat(locale, { weekday: "short" }).format(date).replace(/\.$/, "");
-              return (
-                <th
-                  key={value}
-                  className={`${compact ? "min-w-8 p-1.5" : "min-w-11 p-2"} sticky top-[var(--shiftplan-month-bar,0px)] z-20 border-l border-white/6 text-center ${weekend ? "bg-[#1a1810] text-amber-300/90" : "bg-[#0a1424] text-muted-foreground"}`}
-                >
-                  <span className="block text-[9px] font-bold uppercase tracking-wide">{weekday}</span>
-                  <span className="mt-0.5 block text-[11px] font-black text-foreground">{value}</span>
-                </th>
-              );
-            })}
-          </tr>
-        </thead>
-        <tbody>
-          {employees.map((employee) => {
-            // Not planned (do-not-plan list): no Soll/Ist chips, they would only distort the hours.
-            const hoursHidden = Array.isArray(draft.config_snapshot?.excludedEmployeeNames) && draft.config_snapshot.excludedEmployeeNames.includes(employee);
-            const hours = draft.fairness?.[employee];
-            const targetCandidate = Number(hours?.targetHours ?? draft.config_snapshot?.planningConfig?.monthly_target_hours ?? 174);
-            const actualCandidate = Number(hours?.actualHours ?? 0);
-            const targetHours = Number.isFinite(targetCandidate) ? targetCandidate : 174;
-            const actualHours = Number.isFinite(actualCandidate) ? actualCandidate : 0;
-            const deltaCandidate = Number(hours?.deltaHours ?? actualHours - targetHours);
-            const deltaHours = Number.isFinite(deltaCandidate) ? deltaCandidate : actualHours - targetHours;
-            return (
-            <tr key={employee} className={`border-t border-white/6 transition-colors ${selectedEmployee === employee ? "bg-indigo-500/15 ring-1 ring-inset ring-indigo-400/50" : selectedEmployee ? "opacity-40" : "hover:bg-white/[0.04]"}`}>
-              <th onClick={() => setSelectedEmployee((current) => (current === employee ? null : employee))} aria-pressed={selectedEmployee === employee} className={`${compact ? "p-2" : "p-3"} sticky left-0 z-10 cursor-pointer ${selectedEmployee === employee ? "bg-[#1b2250]" : "bg-[#081321]/95"} text-left font-semibold text-foreground`}>
-                <div>{employee}{dispatcherPool.length > 0 && isColoEmployee(employee, [dispatcherPool[0]]) && Array.from(shiftsByEmployee.get(employee)?.values() || []).some((code) => String(code).startsWith("E")) ? <span className="ml-2 inline-flex rounded border border-pink-400/40 bg-pink-500/15 px-1.5 py-px text-[9px] font-black text-pink-200">DP</span> : null}</div>
-                {hoursHidden ? (
-                  <div className="mt-1 text-[9px] font-bold uppercase tracking-wide text-slate-400">{isGerman ? "nicht in der Stundenplanung" : "not in hours planning"}</div>
-                ) : (
-                <div className="mt-1 flex flex-wrap gap-1 text-[9px] font-bold uppercase tracking-wide">
-                  <span className="rounded border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 text-sky-200">{isGerman ? "Soll" : "Target"} {targetHours.toFixed(1)}h</span>
-                  <span className="rounded border border-slate-500/40 bg-slate-500/10 px-1.5 py-0.5 text-slate-200">{isGerman ? "Ist" : "Actual"} {actualHours.toFixed(1)}h</span>
-                  <span className={`rounded border px-1.5 py-0.5 ${deltaHours >= 0 ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-200" : "border-rose-400/30 bg-rose-500/10 text-rose-200"}`}>{deltaHours >= 0 ? "+" : ""}{deltaHours.toFixed(1)}h</span>
-                </div>
-                )}
-              </th>
-              {days.map((value) => {
-                const code = shiftsByEmployee.get(employee)?.get(value) || "";
-                const kind = getShiftColorKind(code);
-                const coloMark = getColoMark(coloMarks, employee, `${year}-${String(month).padStart(2, "0")}-${String(value).padStart(2, "0")}`);
-                return (
-                  <td key={value} className="border-l border-white/6 p-1 text-center">
-                    <div className="flex flex-col items-center">
-                      {code ? <span style={getShiftColorStyle(code)} className={`shift-badge shift-badge-${kind} inline-flex ${compact ? "min-h-5 min-w-6 px-1" : "min-h-7 min-w-8 px-1.5"} items-center justify-center rounded-md border font-bold`}>{code}</span> : null}
-                      {coloMark ? <ColoBadge mark={coloMark} isGerman={isGerman} className="mt-0.5" /> : null}
-                      {overflowMarks.has(`${employee}|${value}`) ? <span title="Überbesetzung Spätschicht (Do/Fr): über der Obergrenze, vom Admin erlaubt" className="mt-0.5 rounded border border-orange-400/70 bg-orange-500/30 px-1 text-[9px] font-black leading-[13px] text-orange-100">Ü</span> : null}
-                      {manualMarks.has(`${employee}|${value}`) ? <span title="Manuell geändert" className="mt-0.5 rounded border border-sky-400/60 bg-sky-500/25 px-1 text-[9px] font-black leading-[13px] text-sky-100">✎</span> : null}
-                    </div>
-                  </td>
-                );
-              })}
-            </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-});
+const STATUS: Record<string, { de: string; en: string; tone: Tone }> = {
+  draft: { de: "Entwurf", en: "Draft", tone: "info" },
+  in_review: { de: "In Prüfung", en: "In review", tone: "warning" },
+  approved: { de: "Freigegeben", en: "Approved", tone: "good" },
+  activated: { de: "Aktiver Schichtplan", en: "Active shift plan", tone: "good" },
+  failed: { de: "Fehlgeschlagen", en: "Failed", tone: "critical" },
+};
+const COMMENT_STATUS: Record<string, { de: string; en: string; tone: Tone }> = {
+  open: { de: "Offen", en: "Open", tone: "warning" }, accepted: { de: "Angenommen", en: "Accepted", tone: "good" }, declined: { de: "Abgelehnt", en: "Declined", tone: "neutral" }, resolved: { de: "Erledigt", en: "Done", tone: "good" },
+};
 
 export default function ShiftplanDrafts() {
   const { user, canWrite } = useAuth();
   const { language } = useLanguage();
   const isGerman = language === "de";
-  const canEditDrafts = canWrite("shiftplan_control");
+  const planner = canWrite("shiftplan_control");
+  const formatMonth = (value: string, long = true) => new Date(Number(value.slice(0, 4)), Number(value.slice(5)) - 1, 1).toLocaleDateString(isGerman ? "de-DE" : "en-GB", long ? { month: "long", year: "numeric" } : { month: "long" });
   const initialParams = new URLSearchParams(window.location.search);
-  // Height of the sticky shift-time bar: the sticky date row of the tables starts right below it.
-  const stickyBarRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const element = stickyBarRef.current;
-    const root = document.documentElement;
-    if (!element) return undefined;
-    const apply = () => root.style.setProperty("--shiftplan-month-bar", `${Math.ceil(element.getBoundingClientRect().height)}px`);
-    apply();
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(apply) : null;
-    observer?.observe(element);
-    return () => { observer?.disconnect(); root.style.removeProperty("--shiftplan-month-bar"); };
-  }, []);
   const [drafts, setDrafts] = useState<DraftSummary[]>([]);
   const [draftGroups, setDraftGroups] = useState<PlanningDraftGroup<DraftSummary>[]>([]);
   const draftListLoaded = useRef(false);
@@ -210,14 +62,15 @@ export default function ShiftplanDrafts() {
   // The month of the opened draft travels along to the other planning views.
   const setSharedPlanningMonth = usePlanningDateStore((state) => state.setMonth);
   useEffect(() => { if (activeDraft?.month) setSharedPlanningMonth(Number(activeDraft.month.slice(0, 4)), Number(activeDraft.month.slice(5))); }, [activeDraft?.month, setSharedPlanningMonth]);
-  const [viewMode, setViewMode] = useState<ViewMode>(
-    (["year", "quarter", "month", "custom"] as const).find((mode) => initialParams.get("view") === mode) || "all"
-  );
+  const [viewMode, setViewMode] = useState<ViewMode>((["year", "quarter", "month", "custom"] as const).find((mode) => initialParams.get("view") === mode) || "all");
+  const [tab, setTab] = useState<Tab>("plan");
+  const [chooserOpen, setChooserOpen] = useState(false);
+  const [commenting, setCommenting] = useState(false);
   const [editingMeta, setEditingMeta] = useState(false);
   const [metaTitle, setMetaTitle] = useState("");
   const [metaDescription, setMetaDescription] = useState("");
   const [metaSaving, setMetaSaving] = useState(false);
-  const [selectedQuarter, setSelectedQuarter] = useState(Math.min(4, Math.max(1, Number(initialParams.get('quarter')) || 1)));
+  const [selectedQuarter, setSelectedQuarter] = useState(Math.min(4, Math.max(1, Number(initialParams.get("quarter")) || 1)));
   const [selectedYear, setSelectedYear] = useState(Number(initialParams.get("year")) || getPlanningMonth().year);
   const [feedback, setFeedback] = useState<DraftFeedback[]>([]);
   const [votes, setVotes] = useState<VoteSummary>({ approve: 0, needs_changes: 0, total: 0 });
@@ -231,49 +84,8 @@ export default function ShiftplanDrafts() {
   const [employeeName, setEmployeeName] = useState("");
   const [day, setDay] = useState("");
   const [suggestion, setSuggestion] = useState("");
-  const [shiftTimes, setShiftTimes] = useState<ShiftTimeMap>({});
 
-  useEffect(() => {
-    api.get('/shift-config/definitions')
-      .then(({ data }) => setShiftTimes(buildShiftTimeMap(data?.definitions)))
-      .catch(() => setShiftTimes({}));
-  }, []);
-
-  // Manual changes of a draft (same endpoints as the generator page): set a shift, swap two cells, mark Colo.
-  const applyEditedDraft = (edited: any) => { if (edited?.id) draftCache.current.delete(edited.id); setActiveDraft((current) => (current ? { ...current, ...edited } : edited)); };
-  const editDraftCell = async (employeeName: string, day: number, shiftCode: string) => {
-    if (!activeDraft) return;
-    try {
-      const response = await api.patch(`/shiftplan-control/drafts/${activeDraft.id}/shifts`, { employeeName, day, shiftCode });
-      applyEditedDraft(response.data.draft);
-    } catch (requestError: any) {
-      setError(requestError?.response?.data?.error || requestError.message);
-      throw requestError;
-    }
-  };
-  const swapDraftCells = async (a: { employeeName: string; day: number }, b: { employeeName: string; day: number }) => {
-    if (!activeDraft) return;
-    try {
-      const response = await api.patch(`/shiftplan-control/drafts/${activeDraft.id}/swap`, { a, b });
-      applyEditedDraft(response.data.draft);
-    } catch (requestError: any) {
-      setError(requestError?.response?.data?.error || requestError.message);
-      throw requestError;
-    }
-  };
-  const editDraftColo = async (employeeName: string, day: number, assigned: boolean) => {
-    if (!activeDraft) return;
-    try {
-      const response = await api.patch(`/shiftplan-control/drafts/${activeDraft.id}/colo`, { employeeName, day, assigned });
-      setActiveDraft((current) => {
-        const base: any = current ? { ...current, ...response.data.draft } : response.data.draft;
-        const coloAssignments = Array.isArray(response.data.coloAssignments) ? response.data.coloAssignments : base.config_snapshot?.coloAssignments;
-        return { ...base, config_snapshot: { ...(base.config_snapshot || {}), coloAssignments } };
-      });
-    } catch (requestError: any) {
-      setError(requestError?.response?.data?.error || requestError.message);
-    }
-  };
+  const applyEditedDraft = (edited: any) => { if (edited?.id) draftCache.current.delete(edited.id); setActiveDraft((current) => (current && edited?.id !== current.id ? current : { ...current, ...edited })); };
 
   // Already opened drafts are shown at once (and refreshed in the background); only the latest click counts.
   const draftCache = useRef(new Map<number, Draft>());
@@ -301,7 +113,7 @@ export default function ShiftplanDrafts() {
       setVotes(voteResult.data.votes || { approve: 0, needs_changes: 0, total: 0 });
       setCurrentVote(voteResult.data.currentVote || null);
     } catch (requestError: any) {
-      if (request === latestDraftRequest.current) setError(requestError.response?.data?.error || "Der Draft konnte nicht geladen werden.");
+      if (request === latestDraftRequest.current) setError(requestError.response?.data?.error || "Der Entwurf konnte nicht geladen werden.");
     } finally {
       if (request === latestDraftRequest.current) setLoading(false);
     }
@@ -324,7 +136,7 @@ export default function ShiftplanDrafts() {
         await loadDraft(preferredId);
       } else { setActiveDraft(null); setLoading(false); }
     } catch (requestError: any) {
-      setError(requestError.response?.data?.error || "Drafts konnten nicht geladen werden.");
+      setError(requestError.response?.data?.error || "Die Entwürfe konnten nicht geladen werden.");
       setLoading(false);
     }
   };
@@ -352,12 +164,12 @@ export default function ShiftplanDrafts() {
     return [...values].sort((left, right) => left - right);
   }, [drafts, selectedYear]);
 
-  const selectYear = async (year: number) => {
-    setSelectedYear(year);
-    if (!activeDraft || Number(activeDraft.month.slice(0, 4)) !== year) {
-      const first = drafts.find(draft => Number(draft.month.slice(0, 4)) === year);
-      if (first) await loadDraft(first.id); else setActiveDraft(null);
-    }
+  const reviewFeedback = async (entry: DraftFeedback, status: string) => {
+    if (!activeDraft) return;
+    try {
+      await api.patch(`/shiftplan-control/drafts/${activeDraft.id}/feedback/${entry.id}`, { status });
+      setFeedback((current) => current.map((item) => (item.id === entry.id ? { ...item, status } : item)));
+    } catch (requestError: any) { setError(requestError.response?.data?.error || (isGerman ? "Der Kommentar konnte nicht geändert werden." : "The comment could not be changed.")); }
   };
 
   const visibleGroups = draftGroups.filter(group => group.year === selectedYear
@@ -403,6 +215,7 @@ export default function ShiftplanDrafts() {
       setDay("");
       setEmployeeName("");
       setFeedback((current) => [result.data.feedback, ...current]);
+      setCommenting(false);
       setDrafts((current) => current.map((draft) => draft.id === activeDraft.id
         ? { ...draft, feedback_count: Number(draft.feedback_count || 0) + 1, open_feedback_count: Number(draft.open_feedback_count || 0) + 1 }
         : draft));
@@ -432,167 +245,124 @@ export default function ShiftplanDrafts() {
     setExportingId(draft.id);
     setError("");
     try {
-      const response = await api.get(`/shiftplan-control/drafts/${draft.id}/excel`, { responseType: "blob", params: excelExportParams(variant, include) });
-      const disposition = String(response.headers?.["content-disposition"] || "");
-      const match = disposition.match(/filename="?([^";]+)"?/i);
-      const filename = match?.[1] || `Dienstplan_${draft.month}_v${draft.version}.xlsx`;
-      const url = URL.createObjectURL(response.data);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
+      await downloadExcel(draft, variant, include);
     } catch (requestError: any) {
-      setError(requestError.response?.data?.message || "Der Excel-Export konnte nicht erstellt werden.");
+      setError(await excelReasonOf(requestError, isGerman ? "Die Excel-Datei konnte nicht erstellt werden." : "The Excel file could not be created.", isGerman));
     } finally {
       setExportingId(null);
     }
   };
 
+  const batch = activeDraft ? draftGroups.find((group) => group.type !== "month" && group.drafts.some((draft) => draft.id === activeDraft.id)) : undefined;
+  const batchMonths = batch && activeDraft ? [...new Map(batch.drafts.filter((draft) => draft.id === activeDraft.id || draft.month !== activeDraft.month).sort((left, right) => left.version - right.version).map((draft) => [draft.month, draft])).values()].sort((left, right) => left.month.localeCompare(right.month)) : [];
+  const openComments = feedback.filter((entry) => entry.status === "open").length;
+  const status = activeDraft ? STATUS[activeDraft.status] || STATUS.draft : STATUS.draft;
+  const closeLabel = isGerman ? "Schließen" : "Close";
+  const t = (de: string, en: string) => (isGerman ? de : en);
+
   return (
-    <EnterprisePageShell className="drafts-enterprise pb-16 overflow-visible">
-      <ExcelExportDialog
-        open={managementExportOpen && activeDraft !== null}
-        subject={activeDraft ? `${formatMonth(activeDraft.month)} v${activeDraft.version}` : undefined}
-        busy={exportingId !== null}
-        onCancel={() => setManagementExportOpen(false)}
-        onConfirm={(include) => {
-          setManagementExportOpen(false);
-          if (activeDraft) void exportDraft(activeDraft, "management", include);
-        }}
-      />
-      <div ref={stickyBarRef} className="sticky top-0 z-[60] rounded-xl border border-slate-700 bg-slate-900/95 px-4 py-2 backdrop-blur-md"><ShiftTimeLegend shiftTimes={shiftTimes} showTitle /></div>
-      <section className="rounded-xl border border-slate-700 bg-slate-900 p-6 md:p-8">
-        <div className="flex flex-wrap items-start justify-between gap-5">
-          <div className="max-w-3xl">
-            <div className="liquid-eyebrow"><Sparkles className="h-3.5 w-3.5" /> Gemeinsam planen</div>
-            <h1 className="mt-4 text-3xl font-black tracking-tight text-foreground md:text-5xl">Dienstplan-Drafts</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground md:text-base">Monate, Quartale und Jahresplanungen ausklappen, prüfen und mit einem Excel-Reiter je Monat exportieren.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select value={selectedYear} onChange={(event) => void selectYear(Number(event.target.value))} className="rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm">
-              {availableYears.map((year) => <option key={year} value={year}>{year}</option>)}
-            </select>
-            <FieldHelp text={isGerman ? "Wählt das Jahr, dessen Dienstplan-Entwürfe angezeigt werden." : "Chooses the year whose shift plan drafts are shown."} />
-            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter">
-              {([["all", "Alle"], ["month", "Monat"], ["quarter", "Quartal"], ["year", "Jahr"], ["custom", "Monatsauswahl"]] as [ViewMode, string][]).map(([mode, label]) => (
-                <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)}
-                  className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${viewMode === mode ? "border-blue-400 bg-blue-500/20 text-blue-100" : "border-slate-600 bg-slate-950 text-muted-foreground hover:text-foreground"}`}>{label}</button>
-              ))}
+    <div className="ops-page drafts-page">
+      <ExcelExportDialog open={managementExportOpen && activeDraft !== null} subject={activeDraft ? `${formatMonth(activeDraft.month)} v${activeDraft.version}` : undefined} busy={exportingId !== null}
+        onCancel={() => setManagementExportOpen(false)} onConfirm={(include) => { setManagementExportOpen(false); if (activeDraft) void exportDraft(activeDraft, "management", include); }} />
+      <OpsIntro area="plan" icon={NotebookPen} title={t("Entwürfe", "Drafts")}
+        text={planner
+          ? t("Hier wird der nächste Schichtplan gemeinsam verbessert. Alle können Schichten ändern. Gültig wird der Plan erst, wenn du ihn aktivierst.", "The next shift plan is improved here together. Everybody can change shifts. The plan becomes valid only when you activate it.")
+          : t("Hier entsteht der nächste Schichtplan, und du kannst mithelfen: Schau dir den Entwurf an und ändere Schichten, die besser passen. Gültig wird der Plan erst, wenn die Planung ihn freigibt.", "The next shift plan is prepared here and you can help: look at the draft and change shifts that fit better. The plan becomes valid only when the planners activate it.")}
+        action={drafts.length > 0 ? <OpsButton kind="plain" icon={FolderOpen} onClick={() => setChooserOpen(true)}>{t("Anderen Entwurf öffnen", "Open another draft")}</OpsButton> : undefined} />
+
+      {error ? <OpsNotice tone="critical" onRetry={() => { setError(""); void loadDrafts(); }} retryLabel={t("Neu laden", "Reload")}>{error}</OpsNotice> : null}
+
+      {!activeDraft ? (loading ? <OpsSkeleton rows={6} /> : (
+        <OpsEmpty icon={CalendarRange} title={t(`Für ${selectedYear} gibt es noch keinen Entwurf`, `There is no draft for ${selectedYear} yet`)} text={planner ? t("Erstelle im Bereich „Admin“ unter „Plan erstellen“ einen Plan, dann erscheint er hier.", "Create a plan in the area “Admin” under “Create plan” and it will appear here.") : t("Sobald die Planung einen Entwurf erstellt, kannst du ihn hier ansehen und verbessern.", "As soon as the planners create a draft, you can view and improve it here.")}
+          action={drafts.length > 0 ? <OpsButton onClick={() => setChooserOpen(true)}>{t("Entwurf auswählen", "Choose a draft")}</OpsButton> : undefined} />
+      )) : (
+        <>
+          <section className="ops-card ops-card-pad draft-head">
+            <div className="draft-head-main">
+              <div className="draft-head-title">
+                <h2>{formatMonth(activeDraft.month)}</h2>
+                <OpsPill tone={status.tone}>{isGerman ? status.de : status.en}</OpsPill>
+                <span className="ops-muted">{t("Fassung", "Version")} {activeDraft.version}</span>
+              </div>
+              {activeDraft.title || activeDraft.description || planner ? <p className="ops-muted">{[activeDraft.title, activeDraft.description].filter(Boolean).join(" · ")}
+                {planner && activeDraft.status !== "activated" ? <button type="button" className="draft-edit" onClick={startEditMeta}><Pencil aria-hidden="true" />{t("Titel ändern", "Change title")}</button> : null}</p> : null}
+              <DraftProgress status={activeDraft.status} isGerman={isGerman} />
+              {batchMonths.length > 1 ? <OpsSwitch label={t("Monat", "Month")} value={String(activeDraft.id)} onChange={(id) => void loadDraft(Number(id))} options={batchMonths.map((draft) => ({ id: String(draft.id), label: formatMonth(draft.month, false) }))} /> : null}
             </div>
-            <FieldHelp text={isGerman ? "Filtert die Entwürfe nach Zeitraum: alle, ein einzelner Monat, ein Quartal, das Jahr oder eine eigene Monatsauswahl." : "Filters the drafts by period: all, a single month, a quarter, the year or a custom selection of months."} />
-            {viewMode === 'quarter' && <><select aria-label="Quartal" value={selectedQuarter} onChange={event => setSelectedQuarter(Number(event.target.value))} className="rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm">
-              {[1, 2, 3, 4].map(quarter => <option key={quarter} value={quarter}>Q{quarter}</option>)}
-            </select><FieldHelp text={isGerman ? "Wählt das Quartal aus, dessen Entwürfe angezeigt werden. Nur sichtbar, wenn der Filter „Quartal“ aktiv ist." : "Chooses the quarter whose drafts are shown. Only visible when the 'Quarter' filter is active."} /></>}
-            <Button onClick={loadDrafts} disabled={loading} className="liquid-button"><RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Aktualisieren</Button>
-            <FieldHelp text={isGerman ? "Lädt die Entwürfe und Pläne neu, damit du den aktuellen Stand siehst." : "Reloads the drafts and plans so you see the current status."} />
-          </div>
-        </div>
-      </section>
-
-      {error ? <div className="mt-4 rounded-xl border border-red-400/20 bg-red-500/10 p-3 text-sm text-red-200">{error}</div> : null}
-
-      <div className="mt-5 grid gap-5 xl:grid-cols-[360px_minmax(0,1fr)]">
-          <aside className="liquid-panel h-fit rounded-[26px] p-3">
-            <div className="px-3 pb-3 pt-2 text-xs font-bold uppercase tracking-[0.2em] text-cyan-300/80">Verfügbare Drafts</div>
-            <div className="space-y-2">
-              <GroupedDraftList groups={visibleGroups} activeId={activeDraft?.id}
-                onOpen={draft => void loadDraft(draft.id)} onExportMonth={(draft, variant, include) => void exportDraft(draft, variant, include)} onError={setError}
-                onMetadataSaved={refreshList} onDeleted={async (ids) => { if (activeDraft && ids.includes(activeDraft.id)) setActiveDraft(null); await refreshList(); }} />
-              {!visibleGroups.length && !loading && <p className="px-3 py-8 text-center text-sm text-muted-foreground">Für diesen Filter sind noch keine Drafts vorhanden.</p>}
+            <div className="draft-head-side">
+              <div className="draft-vote" role="group" aria-label={t("Passt der Plan für dich?", "Does the plan work for you?")}>
+                <b>{t("Passt der Plan für dich?", "Does the plan work for you?")}</b>
+                <OpsButton kind="plain" icon={ThumbsUp} aria-pressed={currentVote === "approve"} disabled={voting} onClick={() => void submitVote("approve")}>{t("Ja", "Yes")} ({votes.approve || 0})</OpsButton>
+                <OpsButton kind="plain" icon={ThumbsDown} aria-pressed={currentVote === "needs_changes"} disabled={voting} onClick={() => void submitVote("needs_changes")}>{t("Noch nicht", "Not yet")} ({votes.needs_changes || 0})</OpsButton>
+              </div>
+              <div className="ops-intro-action">
+                <OpsButton kind="quiet" icon={FileSpreadsheet} busy={exportingId === activeDraft.id} onClick={() => void exportDraft(activeDraft, "team")}>{t("Als Excel laden", "Download Excel")}</OpsButton>
+                {user.isAdmin ? <OpsButton kind="quiet" icon={BarChart3} disabled={exportingId !== null} onClick={() => setManagementExportOpen(true)}>{t("Excel für die Leitung", "Excel for management")}</OpsButton> : null}
+                {planner && activeDraft.status !== "activated" ? <Link className="ops-btn is-primary" to={`/odin-go/generator?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(window.location.search)), draft: String(activeDraft.id) })}`}><span>{t("Prüfen und aktivieren", "Review and activate")}</span></Link> : null}
+              </div>
             </div>
-          </aside>
+          </section>
 
-          <div className="min-w-0 space-y-5">
-            {activeDraft ? (
-              <>
-                <section className="liquid-panel rounded-[26px] p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="min-w-0 max-w-2xl flex-1">
-                      <div className="liquid-eyebrow"><CalendarRange className="h-3.5 w-3.5" /> {statusLabel(activeDraft.status)} · {formatMonth(activeDraft.month)} v{activeDraft.version}</div>
-                      {editingMeta ? (
-                        <div className="mt-3 space-y-2">
-                          <Input value={metaTitle} maxLength={200} onChange={(event) => setMetaTitle(event.target.value)} placeholder="Titel" />
-                          <FieldHelp text={isGerman ? "Der Titel des Entwurfs, zum Beispiel „Plan Mai 2026 Frühschicht“. Er hilft dem Team, den Entwurf wiederzufinden." : "The title of the draft, for example 'Plan May 2026 early shift'. It helps the team find the draft."} />
-                          <textarea value={metaDescription} maxLength={2000} rows={3} onChange={(event) => setMetaDescription(event.target.value)} className="w-full rounded-xl p-3 text-sm" placeholder="Beschreibung" />
-                          <FieldHelp text={isGerman ? "Kurze Beschreibung des Entwurfs, etwa was geändert wurde oder worauf es ankommt." : "Short description of the draft, for example what changed or what matters most."} />
-                          <div className="flex gap-2">
-                            <Button type="button" onClick={() => void saveMeta()} disabled={metaSaving}>{metaSaving ? "Speichert..." : "Speichern"}</Button>
-                            <FieldHelp text={isGerman ? "Übernimmt Titel und Beschreibung für diesen Entwurf." : "Applies the title and description to this draft."} />
-                            <Button type="button" variant="outline" onClick={() => setEditingMeta(false)} disabled={metaSaving}>Abbrechen</Button>
-                            <FieldHelp text={isGerman ? "Verwirft die Änderungen an Titel und Beschreibung." : "Discards the changes to title and description."} />
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="mt-3 flex items-start gap-2">
-                            <h2 className="text-2xl font-black text-foreground break-words">{activeDraft.title || formatMonth(activeDraft.month)}</h2>
-                            {activeDraft.status !== "activated" && <><Button type="button" size="icon" variant="ghost" aria-label="Titel und Beschreibung bearbeiten" onClick={startEditMeta}><Pencil className="h-4 w-4" /></Button><FieldHelp text={isGerman ? "Öffnet Titel und Beschreibung zum Bearbeiten. Nicht verfügbar, sobald der Plan aktiviert wurde." : "Opens title and description for editing. Not available once the plan has been activated."} /></>}
-                          </div>
-                          {activeDraft.description && <p className="mt-2 whitespace-pre-line text-sm text-muted-foreground">{activeDraft.description}</p>}
-                          {activeDraft.note && <p className="mt-2 text-xs text-muted-foreground">{activeDraft.note}</p>}
-                        </>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button type="button" variant="outline" onClick={() => void submitVote("approve")} disabled={voting} className={currentVote === "approve" ? "border-emerald-400 bg-emerald-500/15 text-emerald-200" : "border-slate-600"}><ThumbsUp className="mr-2 h-4 w-4" />Passt für mich ({votes.approve || 0})</Button>
-                      <FieldHelp text={isGerman ? "Du bestätigst, dass der Plan für dich passt. Deine Stimme wird gezählt und zeigt die Zustimmung im Team." : "You confirm the plan works for you. Your vote is counted and shows team agreement."} />
-                      <Button type="button" variant="outline" onClick={() => void submitVote("needs_changes")} disabled={voting} className={currentVote === "needs_changes" ? "border-amber-400 bg-amber-500/15 text-amber-100" : "border-slate-600"}><ThumbsDown className="mr-2 h-4 w-4" />Änderung nötig ({votes.needs_changes || 0})</Button>
-                      <FieldHelp text={isGerman ? "Du meldest, dass am Plan noch etwas geändert werden sollte. Schreibe danach unten einen Kommentar, was angepasst werden soll." : "You report that the plan still needs changes. Then write a comment below describing what should be adjusted."} />
-                      <Button type="button" variant="outline" onClick={() => void exportDraft(activeDraft, "team")} disabled={exportingId === activeDraft.id} className="border-slate-600 bg-slate-950/40"><FileSpreadsheet className="mr-2 h-4 w-4" />{exportingId === activeDraft.id ? "Excel wird erstellt..." : "Excel fürs Team"}</Button>
-                      <FieldHelp text={isGerman ? "Erstellt eine Excel-Datei des Plans, die du für das Team herunterladen kannst." : "Creates an Excel file of the plan that you can download for the team."} />
-                      {user.isAdmin ? <><Button type="button" variant="outline" onClick={() => setManagementExportOpen(true)} disabled={exportingId === activeDraft.id} className="border-slate-600 bg-slate-950/40"><BarChart3 className="mr-2 h-4 w-4" />Excel für die Leitung</Button><FieldHelp text={isGerman ? "Erstellt eine Excel-Datei mit Auswertungen für die Leitung. Diese Schaltfläche ist nur für Administratoren sichtbar." : "Creates an Excel file with evaluations for management. This button is only visible to administrators."} /></> : null}
-                    </div>
-                  </div>
-                  <div className="mt-4 flex flex-wrap gap-2" aria-label="Farblegende Schichten">{SHIFT_COLOR_LEGEND.map((item) => <span key={item.kind} style={getShiftKindStyle(item.kind)} className="inline-flex items-center gap-2 rounded-md border px-2.5 py-1 text-xs font-bold"><strong>{item.code}</strong>{item.label}</span>)}<ColoLegend isGerman />{activeDraft.config_snapshot?.planReport?.colo?.enabled ? <span className="inline-flex items-center gap-2 rounded-md border border-cyan-400/40 bg-cyan-500/10 px-2.5 py-1 text-xs font-bold text-cyan-100"><strong>Colo</strong>{activeDraft.config_snapshot.planReport.colo.assigned}/{activeDraft.config_snapshot.planReport.colo.requiredAssignments} besetzt</span> : (activeDraft.config_snapshot?.planReport?.colo ? <span className="inline-flex items-center gap-2 rounded-md border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-100"><strong>Colo</strong>Colo-Planung ist in den Admin-Einstellungen ausgeschaltet, deshalb gibt es keine COLO-Markierungen</span> : null)}<span className="inline-flex items-center gap-2 rounded-md border border-orange-400/40 bg-orange-500/10 px-2.5 py-1 text-xs font-bold text-orange-100"><strong>Ü</strong>= Überbesetzung Spätschicht (Do/Fr)</span><span className="inline-flex items-center gap-2 rounded-md border border-sky-400/40 bg-sky-500/10 px-2.5 py-1 text-xs font-bold text-sky-100"><strong>✎</strong>= manuell geändert</span></div>
-                  <DraftSettingsPanel settings={activeDraft.config_snapshot?.planningSettings} isGerman />
-                </section>
+          <OpsSwitch<Tab> label={t("Bereich", "Section")} value={tab} onChange={setTab} options={[
+            { id: "plan", label: t("Plan", "Plan") }, { id: "statistics", label: t("Statistik", "Statistics") }, { id: "comments", label: t("Kommentare", "Comments"), count: openComments || undefined },
+            { id: "history", label: t("Änderungen", "Changes") }, { id: "costs", label: t("Zuschläge", "Supplements") },
+            ...(user.isAdmin ? [{ id: "explanation" as const, label: t("So entstand der Plan", "How it was created") }] : []),
+          ]} />
 
-                {canEditDrafts && activeDraft.status !== "activated" ? (
-                  // Same editor as in the generator: pick a cell, swap two shifts or set a shift by hand.
-                  <section className="liquid-panel rounded-[26px] p-3">
-                    <DraftDayEditor draft={activeDraft as any} onCellChange={editDraftCell} isGerman={isGerman} />
-                    <div className="my-5 border-t border-border/30" />
-                    <DraftShiftTable
-                      draft={activeDraft as any}
-                      onCellChange={editDraftCell}
-                      onSwap={swapDraftCells}
-                      onColoChange={editDraftColo}
-                    />
-                  </section>
-                ) : (
-                  <section className="liquid-panel rounded-[26px]"><DraftScheduleTable draft={activeDraft} /></section>
-                )}
-                <CostControlPanel costControl={activeDraft.cost_control} isGerman />
+          {tab === "plan" ? <DraftEditor draft={activeDraft as any} isGerman={isGerman} userName={user.displayName} planner={planner} onSaved={applyEditedDraft} onReload={() => loadDraft(activeDraft.id)} /> : null}
+          {tab === "statistics" ? <DraftStatistics draft={activeDraft} isGerman={isGerman} userName={user.displayName} /> : null}
+          {tab === "history" ? <DraftHistory draftId={activeDraft.id} month={activeDraft.month} revision={activeDraft.shifts_json} isGerman={isGerman} /> : null}
+          {tab === "explanation" && user.isAdmin ? <DraftExplanation draftId={activeDraft.id} month={activeDraft.month} revision={activeDraft.shifts_json} isGerman={isGerman} /> : null}
+          {tab === "costs" ? <div className="ops-stack"><CostControlPanel costControl={activeDraft.cost_control} isGerman={isGerman} /><DraftSettingsPanel settings={activeDraft.config_snapshot?.planningSettings} isGerman={isGerman} /></div> : null}
+          {tab === "comments" ? (
+            <div className="ops-stack">
+              <div className="ops-bar"><div><h2 className="ops-h2">{t("Kommentare zum Entwurf", "Comments on the draft")}</h2><p className="ops-muted">{t("Für alles, was du nicht selbst ändern möchtest oder was die Planung wissen soll.", "For everything you do not want to change yourself or that the planners should know.")}</p></div>
+                <OpsButton icon={MessageSquarePlus} onClick={() => setCommenting(true)}>{t("Kommentar schreiben", "Write a comment")}</OpsButton></div>
+              {feedback.length === 0 ? <OpsEmpty icon={MessageSquarePlus} title={t("Noch keine Kommentare", "No comments yet")} /> : <div className="ops-items">{feedback.map((entry) => {
+                const word = COMMENT_STATUS[entry.status] || COMMENT_STATUS.open;
+                return <article key={entry.id} className={`ops-item ${entry.status === "open" ? "" : "is-done"}`}><div><h3>{entry.employee_name || t("Ganzer Plan", "Whole plan")}{entry.day ? `, ${entry.day}. ${formatMonth(activeDraft.month, false)}` : ""}</h3><p>{entry.suggestion}</p><div className="ops-item-facts"><OpsPill tone={word.tone}>{isGerman ? word.de : word.en}</OpsPill><span>{entry.created_by_name} · {new Date(entry.created_at).toLocaleString(isGerman ? "de-DE" : "en-GB", { dateStyle: "medium", timeStyle: "short" })}</span></div></div>
+                  {planner ? <div className="ops-item-side"><OpsButton kind="quiet" onClick={() => void reviewFeedback(entry, entry.status === "open" ? "resolved" : "open")}>{entry.status === "open" ? t("Als erledigt markieren", "Mark as done") : t("Wieder öffnen", "Reopen")}</OpsButton></div> : null}</article>;
+              })}</div>}
+            </div>
+          ) : null}
+        </>
+      )}
 
-                <section className="grid gap-5 lg:grid-cols-2">
-                  <div className="liquid-panel rounded-[26px] p-5">
-                    <div className="flex items-center gap-3"><MessageSquarePlus className="h-5 w-5 text-cyan-300" /><h3 className="text-lg font-bold">Kommentar oder Verbesserung</h3></div>
-                    <p className="mt-2 text-xs text-muted-foreground">Dein Name wird automatisch aus dem verifizierten Jarvis-Profil übernommen.</p>
-                    <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_110px]">
-                      <div className="flex min-w-0 items-center gap-1.5"><div className="min-w-0 flex-1"><SearchableSelect value={employeeName} onChange={setEmployeeName} emptyLabel="Allgemeiner Kommentar" searchPlaceholder="Mitarbeiter suchen…" options={employees.map((employee) => ({ value: employee, label: `Bezug: ${employee}` }))} /></div><FieldHelp text={isGerman ? "Optional: Wähle einen Mitarbeiter, auf den sich dein Kommentar bezieht. Ohne Auswahl gilt er für den ganzen Plan." : "Optional: choose an employee your comment refers to. Without a choice it applies to the whole plan."} /></div>
-                      <div className="flex min-w-0 items-center gap-1.5"><Input type="number" min="1" max={daysInActiveMonth} value={day} onChange={(event) => setDay(event.target.value)} placeholder="Tag (optional)" /><FieldHelp text={isGerman ? "Optional: der Tag im Monat, auf den sich der Kommentar bezieht, zum Beispiel 14 für den 14. des Monats." : "Optional: the day of the month the comment refers to, for example 14 for the 14th."} /></div>
-                    </div>
-                    <textarea value={suggestion} onChange={(event) => setSuggestion(event.target.value)} rows={4} className="mt-3 w-full rounded-xl p-3 text-sm" placeholder="Was sollte angepasst werden und warum?" />
-                    <FieldHelp text={isGerman ? "Beschreibe kurz, was am Plan angepasst werden sollte und warum. Mindestens fünf Zeichen sind nötig." : "Briefly describe what should change in the plan and why. At least five characters are needed."} />
-                    <Button onClick={submitFeedback} disabled={saving || suggestion.trim().length < 5} className="liquid-button mt-3 w-full">{saving ? "Wird gespeichert..." : "Kommentar senden"}</Button>
-                    <FieldHelp text={isGerman ? "Sendet deinen Kommentar an die Planer. Der Button ist erst aktiv, wenn du mindestens fünf Zeichen eingegeben hast." : "Sends your comment to the planners. The button becomes active once you have entered at least five characters."} />
-                  </div>
-
-                  <div className="liquid-panel rounded-[26px] p-5">
-                    <div className="flex items-center gap-3"><Clock3 className="h-5 w-5 text-violet-300" /><h3 className="text-lg font-bold">Kommentare & Verbesserungen</h3></div>
-                    <div className="mt-4 max-h-80 space-y-3 overflow-y-auto pr-1">
-                      {feedback.map((entry) => <article key={entry.id} className="rounded-2xl border border-white/8 bg-white/[0.035] p-3"><div className="flex items-center justify-between gap-3"><div className="font-semibold text-foreground">{entry.employee_name ? `Bezug: ${entry.employee_name}` : "Allgemeiner Kommentar"}{entry.day ? `, Tag ${entry.day}` : ""}</div><span className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-emerald-300"><CheckCircle2 className="h-3 w-3" />{entry.status}</span></div><p className="mt-2 text-sm leading-5 text-muted-foreground">{entry.suggestion}</p><div className="mt-2 text-[10px] text-muted-foreground">{entry.created_by_name} · {new Date(entry.created_at).toLocaleString("de-DE")}</div></article>)}
-                      {!feedback.length ? <div className="py-10 text-center text-sm text-muted-foreground">Noch keine Einwände oder Verbesserungen.</div> : null}
-                    </div>
-                  </div>
-                </section>
-              </>
-            ) : <div className="liquid-panel rounded-[26px] p-12 text-center text-muted-foreground">{loading ? "Drafts werden geladen..." : "Noch kein Generator-Draft vorhanden."}</div>}
+      {chooserOpen ? (
+        <OpsDialog wide title={t("Entwurf auswählen", "Choose a draft")} text={t("Der neueste Entwurf steht oben. Ein Klick öffnet ihn.", "The newest draft is at the top. A click opens it.")} closeLabel={closeLabel} onClose={() => setChooserOpen(false)}>
+          <div className="ops-stack">
+            <div className="ops-bar">
+              <OpsSwitch<ViewMode> label={t("Art", "Type")} value={viewMode} onChange={setViewMode} options={[{ id: "all", label: t("Alle", "All") }, { id: "month", label: t("Monat", "Month") }, { id: "quarter", label: t("Quartal", "Quarter") }, { id: "year", label: t("Jahr", "Year") }, { id: "custom", label: t("Eigene Auswahl", "Custom") }]} />
+              <div className="ops-intro-action">
+                {viewMode === "quarter" ? <select className="ops-input is-small" aria-label={t("Quartal", "Quarter")} value={selectedQuarter} onChange={(event) => setSelectedQuarter(Number(event.target.value))}>{[1, 2, 3, 4].map((quarter) => <option key={quarter} value={quarter}>{t("Quartal", "Quarter")} {quarter}</option>)}</select> : null}
+                <select className="ops-input is-small" aria-label={t("Jahr", "Year")} value={selectedYear} onChange={(event) => setSelectedYear(Number(event.target.value))}>{availableYears.map((year) => <option key={year} value={year}>{year}</option>)}</select>
+              </div>
+            </div>
+            <GroupedDraftList groups={visibleGroups} activeId={activeDraft?.id} canManage={planner} onOpen={(draft) => { setChooserOpen(false); setTab("plan"); void loadDraft(draft.id); }} onExportMonth={(draft, variant, include) => void exportDraft(draft, variant, include)} onError={setError}
+              onMetadataSaved={refreshList} onDeleted={planner ? async (ids) => { if (activeDraft && ids.includes(activeDraft.id)) setActiveDraft(null); await refreshList(); } : undefined} />
+            {visibleGroups.length === 0 ? <p className="ops-muted">{t("Für diese Auswahl gibt es keine Entwürfe.", "There are no drafts for this selection.")}</p> : null}
           </div>
-        </div>
-    </EnterprisePageShell>
+        </OpsDialog>
+      ) : null}
+      {editingMeta ? (
+        <OpsDialog title={t("Titel und Beschreibung", "Title and description")} closeLabel={closeLabel} onClose={() => setEditingMeta(false)}
+          footer={<><OpsButton kind="plain" onClick={() => setEditingMeta(false)}>{t("Abbrechen", "Cancel")}</OpsButton><OpsButton busy={metaSaving} onClick={() => void saveMeta()}>{t("Speichern", "Save")}</OpsButton></>}>
+          <div className="ops-stack">
+            <OpsField label={t("Titel", "Title")} optional={t("freiwillig", "optional")}><input className="ops-input" value={metaTitle} maxLength={200} onChange={(event) => setMetaTitle(event.target.value)} /></OpsField>
+            <OpsField label={t("Beschreibung", "Description")} optional={t("freiwillig", "optional")} hint={t("Zum Beispiel, was an diesem Entwurf besonders ist.", "For example what is special about this draft.")}><textarea className="ops-input" value={metaDescription} maxLength={2000} rows={3} onChange={(event) => setMetaDescription(event.target.value)} /></OpsField>
+          </div>
+        </OpsDialog>
+      ) : null}
+      {commenting && activeDraft ? (
+        <OpsDialog title={t("Kommentar schreiben", "Write a comment")} text={t("Dein Name wird automatisch dazugeschrieben.", "Your name is added automatically.")} closeLabel={closeLabel} onClose={() => setCommenting(false)}
+          footer={<><OpsButton kind="plain" onClick={() => setCommenting(false)}>{t("Abbrechen", "Cancel")}</OpsButton><OpsButton busy={saving} disabled={suggestion.trim().length < 5} onClick={() => void submitFeedback()}>{t("Kommentar senden", "Send comment")}</OpsButton></>}>
+          <div className="ops-form">
+            <OpsField wide label={t("Was möchtest du sagen?", "What would you like to say?")}><textarea className="ops-input" data-autofocus rows={4} value={suggestion} onChange={(event) => setSuggestion(event.target.value)} /></OpsField>
+            <div className="ops-field"><span className="ops-field-label">{t("Um wen geht es?", "Who is it about?")}<small>{t("freiwillig", "optional")}</small></span><SearchableSelect value={employeeName} onChange={setEmployeeName} emptyLabel={t("Ganzer Plan", "Whole plan")} searchPlaceholder={t("Person suchen", "Find a person")} options={employees.map((employee) => ({ value: employee, label: employee }))} /></div>
+            <OpsField label={t("An welchem Tag?", "On which day?")} optional={t("freiwillig", "optional")}><select className="ops-input" value={day} onChange={(event) => setDay(event.target.value)}><option value="">{t("Kein bestimmter Tag", "No particular day")}</option>{Array.from({ length: daysInActiveMonth }, (_, index) => <option key={index} value={index + 1}>{index + 1}. {formatMonth(activeDraft.month, false)}</option>)}</select></OpsField>
+          </div>
+        </OpsDialog>
+      ) : null}
+    </div>
   );
 }

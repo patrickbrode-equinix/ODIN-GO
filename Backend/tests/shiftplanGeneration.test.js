@@ -12,7 +12,6 @@ import {
   getDeterministicRotationRank,
   getExclusivePreferredShiftType,
   getMonthBoundarySeriesRemaining,
-  getNightSeriesDaysForModel,
   isDbsRosterWeekday,
   getPreferenceShiftCode,
   isShiftPreferredByEmployeePreference,
@@ -22,11 +21,6 @@ import {
   isShiftBlockedByEmployeePreference,
   isNightShiftRefused,
   keepsShiftTypeCohesion,
-  NIGHT_MODELS,
-  NIGHT_PLANNING_MODES,
-  normalizeNightModel,
-  normalizeNightPlanningMode,
-  resolveEmployeeNightModel,
   normalizePreferenceDayValues,
   normalizePlanningShiftTypeKey,
   rankSafeSubstituteCandidates,
@@ -38,8 +32,8 @@ describe('shiftplanGeneration helpers', () => {
     assert.equal(isShiftBlockedByEmployeePreference(prefs, 'L1'), true);
     assert.equal(isShiftBlockedByEmployeePreference(prefs, 'E2'), true);
     assert.equal(isShiftBlockedByEmployeePreference(prefs, 'E1WE'), false);
-    assert.equal(isShiftBlockedByEmployeePreference({ preferred_shifts: ['N'] }, 'NK'), false);
-    assert.equal(isShiftBlockedByEmployeePreference({ preferred_shifts: [], unwanted_shifts: ['N'] }, 'NK'), true);
+    assert.equal(isShiftBlockedByEmployeePreference({ preferred_shifts: ['N'] }, 'NS'), false);
+    assert.equal(isShiftBlockedByEmployeePreference({ preferred_shifts: [], unwanted_shifts: ['N'] }, 'NS'), true);
     assert.equal(isShiftBlockedByEmployeePreference({ preferred_shifts: ['E1'], unwanted_shifts: ['E1'] }, 'E1'), true);
     assert.equal(isShiftBlockedByEmployeePreference(prefs, 'L1', false), false);
     assert.equal(isShiftBlockedByEmployeePreference({ preferred_shifts: ['COLO'] }, 'E1'), false);
@@ -59,20 +53,6 @@ describe('shiftplanGeneration helpers', () => {
     }).map(entry => entry.employee), ['Late Wish']);
   });
 
-  it('never suggests a seven-night substitute block for the short-night model', () => {
-    assert.deepEqual(rankSafeSubstituteCandidates({
-      shiftType: 'night', shiftCode: 'N', coverageDays: [1, 2, 3, 4, 5, 6, 7],
-      candidates: [{ employee: 'Short Nights', preferences: { preferred_shifts: ['N'], night_model: 'SHORT' } }],
-    }), []);
-  });
-  it('uses the configured short-night series length for substitutes', () => {
-    const options = {
-      shiftType: 'night', shiftCode: 'NK', coverageDays: [1, 2, 3, 4],
-      candidates: [{ employee: 'Short Nights', preferences: { night_model: 'SHORT' } }],
-    };
-    assert.deepEqual(rankSafeSubstituteCandidates(options), []);
-    assert.deepEqual(rankSafeSubstituteCandidates({ ...options, rules: { shortNightSeriesDays: 4 } }).map((entry) => entry.employee), ['Short Nights']);
-  });
   it('normalizes staffing rule keys from legacy E/L/N format', () => {
     assert.equal(normalizePlanningShiftTypeKey('E'), 'early');
     assert.equal(normalizePlanningShiftTypeKey('L'), 'late');
@@ -277,23 +257,6 @@ describe('shiftplanGeneration helpers', () => {
   it('treats an explicit no-night wish as a hard exclusion', () => {
     assert.equal(isNightShiftRefused({ unwanted_shifts: ['N'] }), true);
     assert.equal(isNightShiftRefused({ unwanted_shifts: ['E1'] }), false);
-  });
-
-  it('uses the legacy seven-day model by default and caps short night blocks at three days', () => {
-    assert.equal(normalizeNightModel(), NIGHT_MODELS.SEVEN_DAY);
-    assert.equal(normalizeNightModel('invalid'), NIGHT_MODELS.SEVEN_DAY);
-    assert.equal(normalizeNightModel('short'), NIGHT_MODELS.SHORT);
-    assert.equal(getNightSeriesDaysForModel({ nightModel: NIGHT_MODELS.SEVEN_DAY, remainingDays: 12 }), 7);
-    assert.equal(getNightSeriesDaysForModel({ nightModel: NIGHT_MODELS.SHORT, remainingDays: 12 }), 3);
-    assert.equal(getNightSeriesDaysForModel({ nightModel: NIGHT_MODELS.SHORT, remainingDays: 2 }), 2);
-  });
-
-  it('resolves global night planning modes without overriding mixed employee wishes', () => {
-    assert.equal(normalizeNightPlanningMode('invalid'), NIGHT_PLANNING_MODES.MIXED);
-    assert.equal(resolveEmployeeNightModel({ planningMode: NIGHT_PLANNING_MODES.SEVEN_DAY_ONLY, employeeNightModel: NIGHT_MODELS.SHORT }), NIGHT_MODELS.SEVEN_DAY);
-    assert.equal(resolveEmployeeNightModel({ planningMode: NIGHT_PLANNING_MODES.SHORT_ONLY, employeeNightModel: NIGHT_MODELS.SEVEN_DAY }), NIGHT_MODELS.SHORT);
-    assert.equal(resolveEmployeeNightModel({ planningMode: NIGHT_PLANNING_MODES.MIXED, employeeNightModel: NIGHT_MODELS.SHORT }), NIGHT_MODELS.SHORT);
-    assert.equal(resolveEmployeeNightModel({ planningMode: NIGHT_PLANNING_MODES.MIXED, employeeNightModel: NIGHT_MODELS.SEVEN_DAY }), NIGHT_MODELS.SEVEN_DAY);
   });
 
   it('leaves a DBS weekday unplanned when the weekly owner does not work that day', () => {

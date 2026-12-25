@@ -56,8 +56,8 @@ export function PayrollYearChart({ year, points, selectedMonth, onSelect, loadin
           <svg viewBox={`0 0 ${W} ${H}`} className="mt-3 h-auto w-full" role="img" aria-label={`Netto- und Bruttogehalt pro Monat ${year}`}>
             {[0, 0.25, 0.5, 0.75, 1].map((fraction) => (
               <g key={fraction}>
-                <line x1={PAD.left} x2={W - PAD.right} y1={y(max * fraction)} y2={y(max * fraction)} stroke="rgba(148,163,184,0.18)" strokeDasharray={fraction === 0 ? undefined : "3 4"} />
-                <text x={PAD.left - 8} y={y(max * fraction) + 3} textAnchor="end" fontSize="10" fill="rgb(148,163,184)">{euro(max * fraction)}</text>
+                <line x1={PAD.left} x2={W - PAD.right} y1={y(max * fraction)} y2={y(max * fraction)} stroke="currentColor" strokeOpacity={0.16} strokeDasharray={fraction === 0 ? undefined : "3 4"} />
+                <text x={PAD.left - 8} y={y(max * fraction) + 3} textAnchor="end" fontSize="10" fill="var(--ds-text-3)">{euro(max * fraction)}</text>
               </g>
             ))}
             {SHORT.map((label, index) => {
@@ -69,26 +69,26 @@ export function PayrollYearChart({ year, points, selectedMonth, onSelect, loadin
                 <g key={label} onMouseEnter={() => setHover(month)} onMouseLeave={() => setHover(null)} onClick={() => point && onSelect(month)} style={{ cursor: point ? "pointer" : "default" }}>
                   <rect x={cx - slot / 2} y={PAD.top} width={slot} height={innerH + PAD.bottom} fill="transparent" />
                   {point ? (
-                    <rect x={cx - barW / 2} y={y(point.net)} width={barW} height={Math.max(1, y(0) - y(point.net))} rx="4" fill={selected ? "rgb(52,211,153)" : "rgba(52,211,153,0.55)"} />
+                    <rect x={cx - barW / 2} y={y(point.net)} width={barW} height={Math.max(1, y(0) - y(point.net))} rx="4" fill="var(--sh-special)" fillOpacity={selected ? 1 : 0.55} />
                   ) : null}
-                  <text x={cx} y={H - 9} textAnchor="middle" fontSize="11" fontWeight={selected ? 700 : 400} fill={selected ? "rgb(241,245,249)" : "rgb(148,163,184)"}>{label}</text>
+                  <text x={cx} y={H - 9} textAnchor="middle" fontSize="11" fontWeight={selected ? 700 : 400} fill={selected ? "var(--ds-text)" : "var(--ds-text-3)"}>{label}</text>
                 </g>
               );
             })}
             <polyline
               fill="none"
-              stroke="rgb(96,165,250)"
+              stroke="var(--sh-night)"
               strokeWidth="2"
               strokeLinejoin="round"
               points={points.map((point) => `${PAD.left + slot * (point.month - 1) + slot / 2},${y(point.gross)}`).join(" ")}
             />
             {points.map((point) => (
-              <circle key={point.month} cx={PAD.left + slot * (point.month - 1) + slot / 2} cy={y(point.gross)} r="3.5" fill="rgb(96,165,250)" />
+              <circle key={point.month} cx={PAD.left + slot * (point.month - 1) + slot / 2} cy={y(point.gross)} r="4" fill="var(--sh-night)" />
             ))}
           </svg>
           <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-300" aria-live="polite">
-            <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-emerald-400" />Netto</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 bg-blue-400" />Brutto</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: "var(--sh-special)" }} />Netto</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4" style={{ background: "var(--sh-night)" }} />Brutto</span>
             {active ? <span className="ml-auto font-semibold text-slate-100">{SHORT[shown - 1]}: netto {euro(active.net)} · brutto {euro(active.gross)}</span> : null}
           </div>
         </>

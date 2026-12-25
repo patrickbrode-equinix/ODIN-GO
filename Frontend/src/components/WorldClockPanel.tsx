@@ -93,7 +93,7 @@ export default function WorldClockPanel({ now }: Props) {
       </div>
 
       <div className="relative h-[320px] overflow-hidden border-b border-slate-800 bg-slate-950">
-        <img src="/odin-assets/odin_worldmap.png" alt="Weltkarte mit internationalen Standorten" className="absolute inset-0 h-full w-full object-cover object-[center_60%] opacity-70" />
+        <img src="/odin-assets/odin_worldmap.webp" alt="Weltkarte mit internationalen Standorten" className="absolute inset-0 h-full w-full object-cover object-[center_60%] opacity-70" />
         <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(2,6,23,0.22),rgba(2,6,23,0.04)_45%,rgba(2,6,23,0.68))]" />
         <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_70px_rgba(2,6,23,0.9)]" />
 

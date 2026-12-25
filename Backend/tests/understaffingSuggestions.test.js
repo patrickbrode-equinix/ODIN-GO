@@ -19,7 +19,6 @@ const DEFINITIONS = [
   { code: 'E1', shift_type: 'early', min_staff: 1, max_staff: 2, is_active: true, applicable_days: [0, 1, 2, 3, 4, 5, 6] },
   { code: 'L1', shift_type: 'late', min_staff: 1, max_staff: 2, is_active: true, applicable_days: [0, 1, 2, 3, 4, 5, 6] },
   { code: 'N', shift_type: 'night', min_staff: 2, max_staff: 5, is_active: true, applicable_days: [0, 1, 2, 3, 4, 5, 6] },
-  { code: 'NK', shift_type: 'night', min_staff: 0, max_staff: 3, is_active: true, applicable_days: [0, 1, 2, 3, 4, 5, 6] },
 ];
 
 function buildInput(overrides = {}) {
@@ -81,13 +80,13 @@ describe('classifyShiftCodeToType', () => {
 });
 
 describe('getTypeMaximum / getTypeMinimum', () => {
-  it('uses the N definition for nights (N and NK are not double counted)', () => {
+  it('uses the N definition for nights (other night definitions are not added)', () => {
     assert.equal(getTypeMaximum({ definitions: DEFINITIONS, shiftType: 'night', dayOfWeek: 2 }), 5);
     assert.equal(getTypeMinimum({ definitions: DEFINITIONS, shiftType: 'night', dayOfWeek: 2 }), 2);
   });
 
   it('falls back to the largest night definition without N', () => {
-    const definitions = DEFINITIONS.filter((definition) => definition.code !== 'N');
+    const definitions = [...DEFINITIONS.filter((definition) => definition.code !== 'N'), { code: 'NX', shift_type: 'night', min_staff: 0, max_staff: 3, is_active: true, applicable_days: [0, 1, 2, 3, 4, 5, 6] }];
     assert.equal(getTypeMaximum({ definitions, shiftType: 'night', dayOfWeek: 2 }), 3);
   });
 
@@ -156,7 +155,7 @@ describe('computeUnderstaffingSuggestions - warnings', () => {
     assert.equal(findItem(items, DATE, 'night'), undefined);
   });
 
-  it('does not double count N and NK', () => {
+  it('counts the retired short night code of old plans as a night shift', () => {
     // 3 x N + 2 x NK = 5 distinct night workers = max 5 (not 8).
     const full = computeUnderstaffingSuggestions(buildInput({
       schedule: nightSchedule(['N', 'N', 'N', 'NK', 'NK']),
@@ -320,35 +319,21 @@ describe('computeUnderstaffingSuggestions - candidates', () => {
     assert.deepEqual(levels, ['Clara:ok', 'Berta:elevated', 'Anna:high']);
   });
 
-  it('respects admin exclusions, fixed shift types and the SHORT night model', () => {
+  it('respects admin exclusions and fixed shift types', () => {
     const items = computeUnderstaffingSuggestions(buildInput({
       schedule: {
         Ausgeschlossen: {},
         NurFrueh: {},
-        Kurz: { [DAY - 3]: 'NK', [DAY - 2]: 'NK', [DAY - 1]: 'NK' },
         Normal: {},
       },
       exclusions: { excluded: ['Ausgeschlossen'], blockedWeekdaysByEmployee: {} },
       fixedShiftTypeByEmployee: { NurFrueh: 'early' },
-      preferencesByEmployee: { Kurz: { night_model: 'SHORT' } },
       rotationRules: { free_days_after_night: 0, free_days_after_weekend: 0 },
     }));
     const names = candidateNames(findItem(items, DATE, 'night'));
     assert.deepEqual(names, ['Normal']);
     assert.ok(candidateNames(findItem(items, DATE, 'early')).includes('NurFrueh'));
     assert.ok(!candidateNames(findItem(items, DATE, 'early')).includes('Ausgeschlossen'));
-  });
-
-  it('uses the configurable short night series length', () => {
-    const input = {
-      schedule: { Kurz: { [DAY - 3]: 'NK', [DAY - 2]: 'NK', [DAY - 1]: 'NK' } },
-      preferencesByEmployee: { Kurz: { night_model: 'SHORT' } },
-      rotationRules: { free_days_after_night: 0, free_days_after_weekend: 0 },
-    };
-    const defaultItems = computeUnderstaffingSuggestions(buildInput(input));
-    assert.ok(!candidateNames(findItem(defaultItems, DATE, 'night')).includes('Kurz'));
-    const longer = computeUnderstaffingSuggestions(buildInput({ ...input, shortNightSeriesDays: 4 }));
-    assert.ok(candidateNames(findItem(longer, DATE, 'night')).includes('Kurz'));
   });
 
   it('weights wishes: strength 100 excludes, below 100 keeps and ranks last with a reason, 0 ignores', () => {

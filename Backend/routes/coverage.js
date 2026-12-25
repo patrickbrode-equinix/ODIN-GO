@@ -6,6 +6,7 @@
 import express from "express";
 import db from "../db.js";
 import { requireAuth } from "../middleware/authMiddleware.js";
+import { currentShiftCode } from "../lib/legacyShiftCodes.js";
 import { requirePageAccess } from "../middleware/requirePageAccess.js";
 
 const router = express.Router();
@@ -188,7 +189,7 @@ router.post("/compute", requireAuth, async (req, res) => {
             let type = null;
             if (s.startsWith('E')) type = 'E';
             if (s.startsWith('L')) type = 'L';
-            if (s === 'N' || s === 'NK') type = 'N';
+            if (currentShiftCode(s) === 'N') type = 'N';
 
             if (type && days[d][type]) {
                 days[d][type].push(row.employee_name);

@@ -1,256 +1,166 @@
-import { useEffect, useMemo, useState } from "react";
-import type { TvStatusBarConfig } from "../../api/operationsDisplayClient";
-import { FieldHelp } from "./OpsUi";
-import TvScreenMockup from "./TvScreenMockup";
-import { Plus, Loader2 } from "lucide-react";
-import TvAccessAdmin from "./TvAccessAdmin";
-import TvLayoutEditor from "./TvLayoutEditor";
-import { countItems, resolveLayout, type TvLayoutNode } from "./tvLayout";
-import { EnterpriseCard } from "../layout/EnterpriseLayout";
+import { useState } from "react";
+import { Pencil, Plus } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
+import type { TvStatusBarConfig } from "../../api/operationsDisplayClient";
 import {
-  adminListDisplayProfiles, adminCreateDisplayProfile, adminUpdateDisplayProfile,
-  readKpis, readHandovers, readEscalations, readIdeas, readWeeklyActions, readShiftOverview,
+  adminCreateDisplayProfile, adminGetTvAccess, adminListDisplayProfiles, adminUpdateDisplayProfile, adminUpdateTvAccess,
   type DisplayProfile, type ScreensaverMode,
 } from "../../api/operations";
+import { LoadFailed } from "./TodayBoard";
+import { OpsButton, OpsField, OpsIntro, OpsMore, OpsNotice, OpsPill, OpsSkeleton, OpsToggle } from "./OpsKit";
+import TvAccessAdmin from "./TvAccessAdmin";
+import TvLayoutEditor, { TvLayoutPicture } from "./TvLayoutEditor";
+import { countItems, resolveLayout, type TvLayoutNode } from "./tvLayout";
+import { errorText, useOpsData } from "./useOpsData";
 
-const SLIDE_CATEGORIES = [
-  { key: "shift_overview", label: "Shift Overview", defaultDuration: 20 },
-  { key: "operational_performance", label: "Operational Performance", defaultDuration: 25 },
-  { key: "workforce_performance", label: "Workforce Performance", defaultDuration: 25 },
-  { key: "shift_handover", label: "Shift Handover", defaultDuration: 30 },
-  { key: "escalations", label: "Escalations", defaultDuration: 30 },
-  { key: "continuous_improvement", label: "Continuous Improvement", defaultDuration: 25 },
-  { key: "weekly_actions", label: "Weekly Actions", defaultDuration: 20 },
-];
+type Draft = Partial<DisplayProfile>;
+const NEW_PROFILE: Draft = {
+  name: "", refreshIntervalSeconds: 60, maxEntriesPerSlide: 4, maxKpisPerSlide: 6, maxNamesPerSlide: 8, nameDisplayMode: "first_last_initial",
+  showClock: true, showLastUpdated: true, showCompletedEntries: false, showHistoricalInfo: false, emptySlideBehavior: "skip", screensaverMode: "off", statusBarConfig: {},
+};
 
-type SlideRow = { category: string; enabled: boolean; order: number; durationSeconds: number };
+/** The TV page of the administration: start a screen, choose the view, change a view. */
+export default function DisplayConfigAdmin() {
+  const isGerman = useLanguage().language === "de";
+  const say = (de: string, en: string) => (isGerman ? de : en);
+  const { data, failed, reload } = useOpsData(async () => {
+    const [profiles, tv] = await Promise.all([adminListDisplayProfiles(), adminGetTvAccess()]);
+    return { profiles, tv };
+  }, "tv");
+  const [editing, setEditing] = useState<Draft | null>(null);
+  const [notice, setNotice] = useState<{ tone: "good" | "critical"; text: string } | null>(null);
 
-function defaultSlideConfig(): SlideRow[] {
-  return SLIDE_CATEGORIES.map((c, i) => ({ category: c.key, enabled: true, order: i, durationSeconds: c.defaultDuration }));
-}
+  if (editing) return <ProfileEditor draft={editing} isGerman={isGerman} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice({ tone: "good", text: say("Gespeichert. Der Bildschirm zeigt die Änderung in etwa 10 Sekunden.", "Saved. The screen shows the change in about 10 seconds.") }); reload(); }} />;
 
-const inputCls = "rounded-md border border-border/40 bg-background/80 px-2 py-1.5 text-sm text-foreground w-full";
+  const shownId = data ? data.tv.profileId ?? data.profiles[0]?.id ?? null : null;
+  async function show(id: number) {
+    try {
+      await adminUpdateTvAccess({ profileId: id });
+      setNotice({ tone: "good", text: say("Der Bildschirm wechselt in etwa 10 Sekunden.", "The screen changes in about 10 seconds.") });
+      reload();
+    } catch (error) { setNotice({ tone: "critical", text: errorText(error, say("Das konnte nicht gespeichert werden.", "This could not be saved.")) }); }
+  }
 
-/** Persistente Oberleiste am TV: an/aus und welche Teile (Uhrzeit, Wetter, EQIX-Kurs) gezeigt werden. */
-function StatusBarSettings({ value, onChange, isGerman }: {
-  value: Partial<TvStatusBarConfig> | undefined;
-  onChange: (next: Partial<TvStatusBarConfig>) => void;
-  isGerman: boolean;
-}) {
-  const bar = value ?? {};
-  const items: Array<{ key: "showClock" | "showWeather" | "showStock"; de: string; en: string; helpDe: string; helpEn: string }> = [
-    { key: "showClock", de: "Uhrzeit & Datum", en: "Clock & date", helpDe: "Blendet Uhrzeit und Datum in der Oberleiste ein oder aus.", helpEn: "Shows or hides the clock and date in the top bar." },
-    { key: "showWeather", de: "Wetter (Frankfurt)", en: "Weather (Frankfurt)", helpDe: "Blendet das aktuelle Wetter für Frankfurt in der Oberleiste ein oder aus.", helpEn: "Shows or hides the current weather for Frankfurt in the top bar." },
-    { key: "showStock", de: "EQIX-Aktie", en: "EQIX stock", helpDe: "Blendet den aktuellen Kurs der EQIX-Aktie in der Oberleiste ein oder aus.", helpEn: "Shows or hides the current EQIX share price in the top bar." },
-  ];
   return (
-    <div className="mt-4 space-y-2 rounded-xl border border-border/40 p-3">
-      <label className="flex items-center gap-2 text-xs font-semibold text-foreground">
-        <input type="checkbox" checked={Boolean(bar.enabled)} onChange={(e) => onChange({ ...bar, enabled: e.target.checked })} />
-        {isGerman ? "Dauerhafte Oberleiste am TV anzeigen" : "Show a persistent top bar on the TV"}
-        <FieldHelp text={isGerman
-          ? "Eine feste Leiste oben am TV mit Uhrzeit, Wetter (Frankfurt) und EQIX-Aktie. Die drei Haken schalten einzelne Teile ab. Die Daten kommen aus dem Backend und werden alle paar Minuten neu geladen."
-          : "A fixed bar at the top of the TV with clock, weather (Frankfurt) and EQIX stock. The three checkboxes hide single parts. Data comes from the backend and refreshes every few minutes."} />
-      </label>
-      <div className="flex flex-wrap gap-4 pl-6">
-        {items.map((item) => (
-          <label key={item.key} className={`flex items-center gap-2 text-xs ${bar.enabled ? "text-muted-foreground" : "text-muted-foreground/50"}`}>
-            <input type="checkbox" disabled={!bar.enabled} checked={bar[item.key] ?? true}
-              onChange={(e) => onChange({ ...bar, [item.key]: e.target.checked })} />
-            {isGerman ? item.de : item.en}
-            <FieldHelp text={isGerman ? item.helpDe : item.helpEn} />
-          </label>
-        ))}
-      </div>
-      <p className="pl-6 text-[11px] text-muted-foreground">
-        {isGerman
-          ? "Die Leiste steht oben über allen Zonen und bleibt beim Wechsel der Slides stehen."
-          : "The bar sits above all zones and stays in place while slides rotate."}
-      </p>
+    <div className="ops-stack is-wide-gap">
+      <OpsIntro title={say("TV-Bildschirm einrichten", "Set up the TV screen")} text={say("So kommt ODIN GO auf den Fernseher, und das wird dort gezeigt.", "How to bring ODIN GO to the TV, and what it shows there.")} />
+      {failed && !data ? <LoadFailed isGerman={isGerman} onRetry={reload} /> : !data ? <OpsSkeleton rows={2} tall /> : (
+        <>
+          <TvAccessAdmin tv={data.tv} onChanged={reload} isGerman={isGerman} />
+          <section className="ops-card ops-card-pad ops-stack">
+            <div className="tvp-title"><h2 className="ops-h2">{say("Was zeigt der Bildschirm?", "What does the screen show?")}</h2>
+              <OpsButton kind="plain" icon={Plus} onClick={() => { setNotice(null); setEditing(NEW_PROFILE); }}>{say("Neue Ansicht", "New view")}</OpsButton></div>
+            {notice ? <OpsNotice tone={notice.tone}>{notice.text}</OpsNotice> : null}
+            <div className="tvp-views">
+              {data.profiles.length === 0 ? (
+                <article className="is-shown">
+                  <div className="tvp-screen"><TvLayoutPicture node={resolveLayout(null, null)} isGerman={isGerman} /></div>
+                  <b>{say("Tägliche Präsentation", "Daily presentation")}</b><OpsPill tone="good">{say("Läuft gerade", "Showing now")}</OpsPill>
+                  <p>{say("Die fertige Standardansicht. Du musst nichts einstellen. Für eigene Themen lege eine neue Ansicht an.", "The ready-made standard view. Nothing to set up. Create a new view for your own topics.")}</p>
+                </article>
+              ) : data.profiles.map((profile) => (
+                <article key={profile.id} className={profile.id === shownId ? "is-shown" : ""}>
+                  <div className="tvp-screen"><TvLayoutPicture node={resolveLayout(profile.layoutConfig, profile.slideConfig)} isGerman={isGerman} /></div>
+                  <b>{profile.name}</b>{profile.id === shownId ? <OpsPill tone="good">{say("Läuft gerade", "Showing now")}</OpsPill> : null}
+                  <div className="ops-inline">
+                    {profile.id === shownId ? null : <OpsButton onClick={() => void show(profile.id)}>{say("Diese zeigen", "Show this one")}</OpsButton>}
+                    <OpsButton kind="plain" icon={Pencil} onClick={() => { setNotice(null); setEditing(profile); }}>{say("Ändern", "Change")}</OpsButton>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+          {data.tv.refreshIntervalSeconds ? (
+            <OpsNotice tone="info" retryLabel={say("Aufheben", "Remove")} onRetry={() => void adminUpdateTvAccess({ refreshIntervalSeconds: null }).then(reload)}>
+              {say(`Für alle Bildschirme gilt: neue Daten alle ${data.tv.refreshIntervalSeconds} Sekunden. Das geht vor der Einstellung in der Ansicht.`, `For all screens: new data every ${data.tv.refreshIntervalSeconds} seconds. This overrides the setting of the view.`)}
+            </OpsNotice>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }
 
-export default function DisplayConfigAdmin() {
-  const { language } = useLanguage();
-  const isGerman = language === "de";
-  const [profiles, setProfiles] = useState<DisplayProfile[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [editingProfile, setEditingProfile] = useState<Partial<DisplayProfile> | null>(null);
-  const [liveCounts, setLiveCounts] = useState<Record<string, number> | null>(null);
-
-  // Live preview: how many real entries each slide category currently holds, so the total
-  // rotation duration accounts for the extra slides large entry counts auto-generate.
-  useEffect(() => {
-    if (!editingProfile) { setLiveCounts(null); return; }
-    let active = true;
-    Promise.all([
-      readKpis("web", "operational"),
-      readKpis("web", "workforce"),
-      readShiftOverview(),
-      readHandovers("web"),
-      readEscalations("web"),
-      readIdeas("web"),
-      readWeeklyActions("web"),
-    ]).then(([operational, workforce, shiftOverview, handovers, escalations, ideas, weeklyActions]) => {
-      if (!active) return;
-      setLiveCounts({
-        shift_overview: shiftOverview.active.length + shiftOverview.upcoming.length,
-        operational_performance: operational.length,
-        workforce_performance: workforce.length,
-        shift_handover: handovers.length,
-        escalations: escalations.length,
-        continuous_improvement: ideas.length,
-        weekly_actions: weeklyActions.length,
-      });
-    }).catch(() => { if (active) setLiveCounts(null); });
-    return () => { active = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Boolean(editingProfile)]);
-
-  function pageSizeFor(category: string): number {
-    if (category === "shift_overview") return editingProfile?.maxNamesPerSlide || 8;
-    if (category === "operational_performance" || category === "workforce_performance") return editingProfile?.maxKpisPerSlide || 6;
-    return editingProfile?.maxEntriesPerSlide || 4;
-  }
-
-  async function reload() {
-    setLoading(true);
-    const p = await adminListDisplayProfiles();
-    setProfiles(p);
-    setLoading(false);
-  }
-  useEffect(() => { void reload(); }, []);
-
-  // The TV layout shown in the editor: the stored layout, or the classic full-screen rotation.
-  const layout = useMemo<TvLayoutNode>(
-    () => resolveLayout(editingProfile?.layoutConfig ?? null, editingProfile?.slideConfig as any),
-    [editingProfile],
+function ProfileEditor({ draft: initial, isGerman, onClose, onSaved }: { draft: Draft; isGerman: boolean; onClose: () => void; onSaved: () => void }) {
+  const say = (de: string, en: string) => (isGerman ? de : en);
+  const [draft, setDraft] = useState<Draft>(() => ({ ...initial, layoutConfig: resolveLayout(initial.layoutConfig, initial.slideConfig as never) }));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (part: Draft) => setDraft((old) => ({ ...old, ...part }));
+  const layout = draft.layoutConfig as TvLayoutNode;
+  const bar = (draft.statusBarConfig ?? {}) as Partial<TvStatusBarConfig>;
+  // The stored bar needs "enabled"; the page only asks what should be visible.
+  const setBar = (part: Partial<TvStatusBarConfig>) => {
+    const next = { enabled: true, showClock: true, showWeather: Boolean(bar.enabled && (bar.showWeather ?? true)), showStock: Boolean(bar.enabled && (bar.showStock ?? true)), ...part };
+    set({ statusBarConfig: { ...bar, ...next, enabled: next.showWeather || next.showStock } });
+  };
+  const count = (key: "maxEntriesPerSlide" | "maxKpisPerSlide", fallback: number, max: number) => (
+    <select className="ops-input" value={draft[key] ?? fallback} onChange={(e) => set({ [key]: Number(e.target.value) })}>
+      {[...new Set([...Array.from({ length: max }, (_, i) => i + 1), draft[key] ?? fallback])].map((n) => <option key={n} value={n}>{n}</option>)}
+    </select>
   );
-  const hasContent = countItems(layout) > 0;
 
-  async function saveProfile() {
-    if (!editingProfile?.name) return;
-    const payload = { ...editingProfile, layoutConfig: layout };
-    if (editingProfile.id) await adminUpdateDisplayProfile(editingProfile.id, payload);
-    else await adminCreateDisplayProfile(payload);
-    setEditingProfile(null);
-    await reload();
+  async function save() {
+    const name = draft.name?.trim();
+    if (!name) { setError(say("Bitte gib der Ansicht einen Namen.", "Please give the view a name.")); return; }
+    if (countItems(layout) === 0) { setError(say("Bitte wähle mindestens ein Thema.", "Please choose at least one topic.")); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      const payload = { ...draft, name, layoutConfig: layout };
+      if (draft.id) await adminUpdateDisplayProfile(draft.id, payload);
+      else await adminCreateDisplayProfile(payload);
+      onSaved();
+    } catch (err) {
+      setError(errorText(err, say("Die Ansicht konnte nicht gespeichert werden.", "The view could not be saved.")));
+      setBusy(false);
+    }
   }
-
-  if (loading) return <div className="flex items-center justify-center py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /></div>;
 
   return (
-    <div className="space-y-6">
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-foreground">{isGerman ? "Display-Profile" : "Display profiles"}</h3>
-          <button type="button" onClick={() => setEditingProfile({ name: "", refreshIntervalSeconds: 60, maxEntriesPerSlide: 4, maxKpisPerSlide: 6, maxNamesPerSlide: 8, nameDisplayMode: "first_last_initial", showClock: true, showLastUpdated: true, emptySlideBehavior: "skip", screensaverMode: "off", slideConfig: defaultSlideConfig() as any })}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500">
-            <Plus className="h-3.5 w-3.5" /> {isGerman ? "Neues Profil" : "New profile"}
-          </button>
-          <FieldHelp text={isGerman ? "Legt ein neues Anzeigeprofil an. Ein Profil beschreibt, was auf einem TV-Bildschirm zu sehen ist und wie oft es aktualisiert wird." : "Creates a new display profile. A profile describes what is shown on a TV screen and how often it refreshes."} />
-        </div>
-
-        {editingProfile && (
-          <EnterpriseCard>
-            <div className="grid gap-3 md:grid-cols-3">
-              <input className={inputCls} placeholder={isGerman ? "Profilname" : "Profile name"} value={editingProfile.name || ""} onChange={(e) => setEditingProfile({ ...editingProfile, name: e.target.value })} />
-              <FieldHelp text={isGerman ? "Der Name des Profils, z. B. „Schichtleitung Frankfurt“. Pflichtfeld, ohne Namen kann nicht gespeichert werden." : "The name of the profile, e.g. „Shift lead Frankfurt“. Required, the profile cannot be saved without a name."} />
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                {isGerman ? "Aktualisierung (s)" : "Refresh (s)"}
-                <FieldHelp text={isGerman ? "Wie oft der TV neue Daten nachlädt, in Sekunden. 60 bedeutet eine Minute." : "How often the TV reloads new data, in seconds. 60 means one minute."} />
-                <input type="number" className={inputCls} value={editingProfile.refreshIntervalSeconds ?? 60} onChange={(e) => setEditingProfile({ ...editingProfile, refreshIntervalSeconds: Number(e.target.value) })} />
-              </label>
-              <select className={inputCls} value={editingProfile.nameDisplayMode || "first_last_initial"} onChange={(e) => setEditingProfile({ ...editingProfile, nameDisplayMode: e.target.value as any })}>
-                <option value="full">{isGerman ? "Voller Name" : "Full name"}</option>
-                <option value="first_last_initial">{isGerman ? "Vorname + Initial" : "First name + initial"}</option>
-                <option value="initials">{isGerman ? "Initialen" : "Initials"}</option>
-                <option value="hidden">{isGerman ? "Ausgeblendet" : "Hidden"}</option>
+    <div className="ops-stack is-wide-gap">
+      <OpsIntro title={initial.id ? say("Ansicht ändern", "Change view") : say("Neue Ansicht", "New view")} text={say("Wähle die Themen. Alles Weitere ist schon sinnvoll eingestellt.", "Choose the topics. Everything else is already set sensibly.")} />
+      <section className="ops-card ops-card-pad ops-stack is-wide-gap">
+        <OpsField label={say("Name der Ansicht", "Name of the view")} hint={say("Zum Beispiel „Besprechung am Morgen“ oder „Flur“.", "For example “Morning meeting” or “Hallway”.")}>
+          <input className="ops-input" value={draft.name || ""} maxLength={120} onChange={(e) => set({ name: e.target.value })} />
+        </OpsField>
+        <TvLayoutEditor value={layout} onChange={(next) => set({ layoutConfig: next })} isGerman={isGerman} />
+        <OpsMore label={say("Weitere Einstellungen", "More settings")}>
+          <div className="tvp-settings">
+            <OpsField label={say("Namen von Personen", "Names of people")}>
+              <select className="ops-input" value={draft.nameDisplayMode} onChange={(e) => set({ nameDisplayMode: e.target.value as DisplayProfile["nameDisplayMode"] })}>
+                <option value="full">{say("Vor- und Nachname", "First and last name")}</option>
+                <option value="first_last_initial">{say("Vorname und Anfangsbuchstabe", "First name and initial")}</option>
+                <option value="initials">{say("Nur Anfangsbuchstaben", "Initials only")}</option>
+                <option value="hidden">{say("Keine Namen", "No names")}</option>
               </select>
-              <FieldHelp text={isGerman ? "Legt fest, wie Namen auf dem TV erscheinen: voll, nur Vorname mit Initial, nur Initialen oder gar nicht. Bei Datenschutz-Fragen lieber Initialen oder ausblenden." : "Decides how names appear on the TV: full, first name with initial, initials only, or hidden. For privacy reasons, initials or hidden are the safer choice."} />
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Bildschirmschoner (Logo)" : "Screensaver (logo)"}<FieldHelp text={isGerman ? "Zeigt ein Logo statt der Slides. „Nur wenn keine Daten“ wechselt nur, wenn nichts anliegt. „Immer“ dient nur zum Testen." : "Shows a logo instead of the slides. „Only when no data“ switches only when nothing is available. „Always“ is for testing only."} />
-                <select className={inputCls} value={editingProfile.screensaverMode || "off"} onChange={(e) => setEditingProfile({ ...editingProfile, screensaverMode: e.target.value as ScreensaverMode })}>
-                  <option value="off">{isGerman ? "Aus" : "Off"}</option>
-                  <option value="when_empty">{isGerman ? "Nur wenn keine Daten" : "Only when no data"}</option>
-                  <option value="always">{isGerman ? "Immer (Test)" : "Always (test)"}</option>
-                </select></label>
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Max. Einträge/Slide" : "Max entries/slide"}<FieldHelp text={isGerman ? "Wie viele Einträge (z. B. Übergaben, Eskalationen) höchstens auf einer Folie stehen. Mehr Einträge werden auf weitere Folien verteilt." : "How many entries (e.g. handovers, escalations) may appear on one slide at most. More entries are spread across further slides."} />
-                <input type="number" className={inputCls} value={editingProfile.maxEntriesPerSlide ?? 4} onChange={(e) => setEditingProfile({ ...editingProfile, maxEntriesPerSlide: Number(e.target.value) })} /></label>
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Max. KPIs/Slide" : "Max KPIs/slide"}<FieldHelp text={isGerman ? "Wie viele KPIs höchstens auf einer Performance-Folie stehen. Mehr KPIs werden auf weitere Folien verteilt." : "How many KPIs may appear on one performance slide at most. More KPIs are spread across further slides."} />
-                <input type="number" className={inputCls} value={editingProfile.maxKpisPerSlide ?? 6} onChange={(e) => setEditingProfile({ ...editingProfile, maxKpisPerSlide: Number(e.target.value) })} /></label>
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">{isGerman ? "Max. Namen/Slide" : "Max names/slide"}<FieldHelp text={isGerman ? "Wie viele Namen höchstens auf einer Schichtübersicht stehen. Mehr Namen werden auf weitere Folien verteilt." : "How many names may appear on one shift overview at most. More names are spread across further slides."} />
-                <input type="number" className={inputCls} value={editingProfile.maxNamesPerSlide ?? 8} onChange={(e) => setEditingProfile({ ...editingProfile, maxNamesPerSlide: Number(e.target.value) })} /></label>
-            </div>
-
-            <div className="mt-3 flex flex-wrap gap-4">
-              {(["showClock", "showLastUpdated", "showCompletedEntries", "showHistoricalInfo"] as const).map((key) => (
-                <label key={key} className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <input type="checkbox" checked={Boolean((editingProfile as any)[key])} onChange={(e) => setEditingProfile({ ...editingProfile, [key]: e.target.checked })} />
-                  {({
-                    showClock: isGerman ? "Uhrzeit & Datum" : "Clock & date",
-                    showLastUpdated: isGerman ? "Stand der Daten" : "Last updated",
-                    showCompletedEntries: isGerman ? "Erledigte Einträge" : "Completed entries",
-                    showHistoricalInfo: isGerman ? "Historische Infos" : "Historical info",
-                  } as Record<string, string>)[key]}
-                  <FieldHelp text={
-                    key === "showClock" ? (isGerman ? "Blendet Uhrzeit und Datum auf dem TV ein oder aus." : "Shows or hides the clock and date on the TV.")
-                      : key === "showLastUpdated" ? (isGerman ? "Zeigt an, wann die Daten zuletzt aktualisiert wurden. Damit erkennt man, ob der Stand aktuell ist." : "Shows when the data was last updated, so you can see whether it is current.")
-                      : key === "showCompletedEntries" ? (isGerman ? "Blendet auch bereits erledigte Einträge auf dem TV ein. Ohne Haken werden nur offene gezeigt." : "Also shows entries that are already completed. Without the tick only open entries are shown.")
-                        : (isGerman ? "Blendet zusätzliche historische Informationen ein, z. B. Vergleiche zu früheren Zeiträumen." : "Adds extra historical information, e.g. comparisons to earlier periods.")
-                  } />
-                </label>
-              ))}
-            </div>
-
-            <StatusBarSettings
-              value={editingProfile.statusBarConfig as Partial<TvStatusBarConfig> | undefined}
-              onChange={(next) => setEditingProfile({ ...editingProfile, statusBarConfig: next })}
-              isGerman={isGerman}
-            />
-
-            <div className="mt-4">
-              <TvScreenMockup layout={layout} statusBar={editingProfile.statusBarConfig as any} isGerman={isGerman} />
-            </div>
-
-            <div className="mt-4">
-              <TvLayoutEditor
-                value={layout}
-                onChange={(next) => setEditingProfile((prev) => ({ ...prev, layoutConfig: next }))}
-                isGerman={isGerman}
-                pageSizeFor={pageSizeFor}
-                liveCounts={liveCounts}
-              />
-            </div>
-
-            <div className="mt-3 flex gap-2">
-              <button type="button" onClick={() => void saveProfile()} disabled={!hasContent}
-                className="rounded-lg border border-emerald-500/40 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50">{isGerman ? "Speichern" : "Save"}</button>
-              <FieldHelp text={isGerman ? "Speichert das Profil für die TV-Anzeige. Das geht nur, wenn mindestens ein Inhalt in einer Zone platziert ist." : "Saves the profile for the TV display. This only works if at least one item is placed in a zone."} />
-              <button type="button" onClick={() => setEditingProfile(null)} className="rounded-lg border border-border/40 bg-background/80 px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground">{isGerman ? "Abbrechen" : "Cancel"}</button>
-              <FieldHelp text={isGerman ? "Schließt das Formular, ohne die Änderungen am Profil zu speichern." : "Closes the form without saving changes to the profile."} />
-              {!hasContent && <span className="self-center text-xs text-rose-400">{isGerman ? "Mindestens ein Inhalt muss in einer Zone stehen" : "At least one item must be placed in a zone"}</span>}
-            </div>
-          </EnterpriseCard>
-        )}
-
-        <EnterpriseCard noPadding>
-          <div className="divide-y divide-border/30">
-            {profiles.map((p) => (
-              <button key={p.id} type="button" onClick={() => setEditingProfile(p)} className="flex w-full items-center justify-between p-3 text-left hover:bg-background/40">
-                <span className="text-sm font-semibold text-foreground">{p.name}</span>
-                <span className="text-[11px] text-muted-foreground">{p.refreshIntervalSeconds}s {isGerman ? "Aktualisierung" : "refresh"}</span>
-              </button>
-            ))}
-            {profiles.length === 0 && <p className="p-4 text-sm text-muted-foreground">{isGerman ? "Noch keine Profile." : "No profiles yet."}</p>}
+            </OpsField>
+            <OpsField label={say("Neue Daten laden", "Load new data")}>
+              <select className="ops-input" value={draft.refreshIntervalSeconds} onChange={(e) => set({ refreshIntervalSeconds: Number(e.target.value) })}>
+                {[...new Set([30, 60, 120, 300, 600, draft.refreshIntervalSeconds ?? 60])].sort((a, b) => a - b).map((s) => <option key={s} value={s}>{s < 60 ? say(`alle ${s} Sekunden`, `every ${s} seconds`) : s === 60 ? say("jede Minute", "every minute") : say(`alle ${Math.round(s / 6) / 10} Minuten`.replace(".", ","), `every ${Math.round(s / 6) / 10} minutes`)}</option>)}
+              </select>
+            </OpsField>
+            <OpsField label={say("Einträge pro Seite", "Entries per page")} hint={say("Probleme, Aufgaben, Hinweise und Ideen", "Problems, tasks, notes and ideas")}>{count("maxEntriesPerSlide", 4, 6)}</OpsField>
+            <OpsField label={say("Kennzahlen pro Seite", "Key figures per page")}>{count("maxKpisPerSlide", 6, 6)}</OpsField>
+            <OpsField label={say("Bildschirmschoner", "Screensaver")}>
+              <select className="ops-input" value={draft.screensaverMode || "off"} onChange={(e) => set({ screensaverMode: e.target.value as ScreensaverMode })}>
+                <option value="off">{say("Aus", "Off")}</option>
+                <option value="when_empty">{say("Wenn es nichts zu zeigen gibt", "When there is nothing to show")}</option>
+                <option value="always">{say("Immer, zum Testen", "Always, for testing")}</option>
+              </select>
+            </OpsField>
           </div>
-        </EnterpriseCard>
-      </section>
-
-      <section className="space-y-3">
-        <h3 className="text-sm font-bold text-foreground">{isGerman ? "TV-Zugang & Steuerung" : "TV access & control"}</h3>
-        <TvAccessAdmin profiles={profiles} isGerman={isGerman} />
+          <div className="tvp-toggles">
+            <OpsToggle checked={Boolean(draft.showClock)} onChange={(next) => set({ showClock: next, ...(next ? {} : { statusBarConfig: { ...bar, showClock: false } }) })} title={say("Uhrzeit und Datum", "Time and date")} />
+            <OpsToggle checked={Boolean(bar.enabled && (bar.showWeather ?? true))} onChange={(next) => setBar({ showWeather: next, showClock: bar.showClock ?? true })} title={say("Wetter in Frankfurt", "Weather in Frankfurt")} />
+            <OpsToggle checked={Boolean(bar.enabled && (bar.showStock ?? true))} onChange={(next) => setBar({ showStock: next, showClock: bar.showClock ?? true })} title={say("Aktienkurs von Equinix", "Equinix share price")} />
+            <OpsToggle checked={Boolean(draft.showLastUpdated)} onChange={(next) => set({ showLastUpdated: next })} title={say("Zeitpunkt der letzten Aktualisierung", "Time of the last update")} />
+            <OpsToggle checked={Boolean(draft.showCompletedEntries)} onChange={(next) => set({ showCompletedEntries: next })} title={say("Auch Erledigtes zeigen", "Also show what is done")} />
+            <OpsToggle checked={draft.emptySlideBehavior === "show_message"} onChange={(next) => set({ emptySlideBehavior: next ? "show_message" : "skip" })} title={say("Themen ohne Inhalt trotzdem zeigen", "Show topics without content")} text={say("Zum Beispiel „Zurzeit gibt es keine offenen Probleme“.", "For example “No open problems at the moment”.")} />
+          </div>
+        </OpsMore>
+        {error ? <OpsNotice tone="critical">{error}</OpsNotice> : null}
+        <div className="ops-inline"><OpsButton busy={busy} onClick={() => void save()}>{say("Ansicht speichern", "Save view")}</OpsButton><OpsButton kind="plain" onClick={onClose}>{say("Abbrechen", "Cancel")}</OpsButton></div>
       </section>
     </div>
   );

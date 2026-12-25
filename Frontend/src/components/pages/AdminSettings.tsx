@@ -1,159 +1,97 @@
 /* ------------------------------------------------ */
 /* ADMIN SETTINGS PAGE                              */
-/* Shiftplan, Wellbeing, Security, Audit            */
+/* One grouped menu for all planning settings       */
 /* ------------------------------------------------ */
 
-import { useCallback, useEffect, useMemo, useState, type ElementType, type FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
-import { EnterprisePageShell, EnterpriseCard, EnterpriseFeatureHero, EnterpriseHeader } from "../layout/EnterpriseLayout";
+import { useMemo, useState, type FormEvent } from "react";
+import { Navigate, useSearchParams } from "react-router-dom";
+import { BellRing, Building2, CalendarClock, KeyRound, LayoutDashboard, MoonStar, Search, Settings, Sliders, UserCog, Users, Scale, type LucideIcon } from "lucide-react";
+import { EnterpriseCard } from "../layout/EnterpriseLayout";
 import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
-import { fetchSettingsAudit, type SettingsAuditEntry } from "../../api/settingsAudit";
-import { fetchShiftHistory, type ShiftChangeLog } from "../../api/history";
 import { api } from "../../api/api";
+import { OpsIntro } from "../operations/OpsKit";
 import { ShiftPlanningSettingsPanel } from "./ShiftAdminSettings";
-import WellbeingStatistics from "./WellbeingStatistics";
 import StaffingLimitsTab from "./StaffingLimitsTab";
 import AccessDenied from "./AccessDenied";
 import { FieldHelp } from "../ui/FieldHelp";
-import {
-  Loader2, History, CalendarClock, KeyRound, HeartPulse, Users,
-} from "lucide-react";
+import { findPages, resolveSection, SETTINGS_PAGES, SETTINGS_SECTIONS, type SettingsPageId } from "../settings/settingsMenu";
+import "../../styles/settings.css";
 
-type TabId = "shiftplan" | "staffing" | "wellbeing" | "audit" | "security";
-
-const TAB_SPECS: { id: TabId; icon: ElementType; accent: string }[] = [
-  { id: "shiftplan", icon: CalendarClock, accent: "from-sky-500/25 via-cyan-500/10 to-transparent" },
-  { id: "staffing", icon: Users, accent: "from-emerald-500/25 via-teal-500/10 to-transparent" },
-  { id: "wellbeing", icon: HeartPulse, accent: "from-violet-500/25 via-fuchsia-500/10 to-transparent" },
-  { id: "security", icon: KeyRound, accent: "from-slate-500/25 via-zinc-500/10 to-transparent" },
-  { id: "audit", icon: History, accent: "from-zinc-500/25 via-slate-500/10 to-transparent" },
-];
-
-function getTabs(t: (key: any) => string, language: string) {
-  const isGerman = language === "de";
-  return TAB_SPECS.map((tab) => {
-    switch (tab.id) {
-      case "shiftplan":
-        return { ...tab, label: t('admin.tabShiftplan'), description: t('admin.tabShiftplanDesc') };
-      case "staffing":
-        return { ...tab, label: isGerman ? "Besetzung" : "Staffing", description: isGerman ? "Minimum und Maximum je Früh, Spät, Nacht und Tagesart" : "Minimum and maximum per early, late, night and day type" };
-      case "wellbeing":
-        return { ...tab, label: "Wellbeing", description: isGerman ? "Belastung und Erholung im Team" : "Team workload and recovery" };
-      case "audit":
-        return { ...tab, label: t('admin.tabAudit'), description: t('admin.tabAuditDesc') };
-      case "security":
-        return { ...tab, label: isGerman ? 'Sicherheit' : 'Security', description: isGerman ? 'Admin-Passwort ändern' : 'Change admin password' };
-      default:
-        return { ...tab, label: (tab as { id: string }).id, description: (tab as { id: string }).id };
-    }
-  });
-}
-
-const TAB_ACCESS: Record<TabId, Array<{ pageKey: string; min?: "view" | "write" }>> = {
-  shiftplan: [{ pageKey: "shiftplan_control", min: "view" }],
-  staffing: [{ pageKey: "shiftplan_control", min: "view" }],
-  wellbeing: [{ pageKey: "admin_settings", min: "view" }],
-  audit: [{ pageKey: "admin_settings", min: "view" }, { pageKey: "protokoll", min: "view" }],
-  security: [{ pageKey: "admin_settings", min: "view" }],
+const ICONS: Record<SettingsPageId, LucideIcon> = {
+  start: LayoutDashboard, shifts: CalendarClock, staffing: Users, rules: MoonStar, wishes: Scale, generator: Sliders,
+  people: UserCog, exceptions: BellRing, special: Building2, password: KeyRound,
 };
 
-function isTabId(value: string | null): value is TabId {
-  return TAB_SPECS.some((tab) => tab.id === value);
-}
-
 export default function AdminSettings() {
-  const { language, t } = useLanguage();
+  const { language } = useLanguage();
   const isGerman = language === "de";
-  const tabs = useMemo(() => getTabs(t, language), [language, t]);
   const { canAccess } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const accessibleTabs = useMemo(
-    () => tabs.filter((tab) =>
-      TAB_ACCESS[tab.id].some((requirement) => canAccess(requirement.pageKey, requirement.min || "view"))
-    ),
-    [canAccess, tabs]
-  );
-  const [activeTab, setActiveTab] = useState<TabId | null>(null);
-  useEffect(() => {
-    const section = searchParams.get("section");
-    const fallbackTab = accessibleTabs[0]?.id ?? null;
-    const requestedTab = isTabId(section) && accessibleTabs.some((tab) => tab.id === section)
-      ? section
-      : fallbackTab;
+  const [query, setQuery] = useState("");
+  const pages = useMemo(() => SETTINGS_PAGES.filter((page) => canAccess(page.access, "view")), [canAccess]);
 
-    if (requestedTab && requestedTab !== activeTab) {
-      setActiveTab(requestedTab);
-    }
+  const target = resolveSection(searchParams.get("section"));
+  if (target.route) {
+    // Team workload and logs have their own pages now; old links still lead there.
+    const rest = new URLSearchParams(searchParams);
+    rest.delete("section");
+    const text = rest.toString();
+    return <Navigate to={`/odin-go/${target.route}${text ? `?${text}` : ""}`} replace />;
+  }
+  if (pages.length === 0) return <AccessDenied />;
 
-    if (requestedTab && section !== requestedTab) {
-      setSearchParams((current) => {
-        const next = new URLSearchParams(current);
-        next.set("section", requestedTab);
-        return next;
-      }, { replace: true });
-    }
-  }, [activeTab, accessibleTabs, searchParams, setSearchParams]);
-
-  const selectTab = (tabId: TabId) => {
-    if (!accessibleTabs.some((tab) => tab.id === tabId)) return;
-    if (activeTab === tabId) return;
-
-    setActiveTab(tabId);
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      next.set("section", tabId);
-      return next;
-    });
-
-    api.post("/activity/log", {
-      action: "TAB_SELECT",
-      module: "ADMIN_SETTINGS",
-      details: {
-        tab: tabId,
-        location: "/admin-settings",
-      },
-    }).catch(() => {});
+  const active = pages.find((page) => page.id === target.page) ?? pages[0];
+  const open = (id: SettingsPageId) => {
+    setQuery("");
+    if (id === active.id) return;
+    setSearchParams((current) => { const next = new URLSearchParams(current); next.set("section", id); return next; });
+    api.post("/activity/log", { action: "TAB_SELECT", module: "ADMIN_SETTINGS", details: { tab: id, location: "/admin-settings" } }).catch(() => {});
   };
-
-  if (accessibleTabs.length === 0) {
-    return <AccessDenied />;
-  }
-
-  if (!activeTab) {
-    return null;
-  }
-
-  const activeMeta = accessibleTabs.find((tab) => tab.id === activeTab) || accessibleTabs[0];
+  const found = findPages(pages, query);
+  const planning = pages.some((page) => page.group);
 
   return (
-    <EnterprisePageShell className="admin-enterprise-surface">
-      <EnterpriseHeader title={t('admin.title')} subtitle={t('admin.subtitle')} />
-
-      <div role="tablist" aria-label={isGerman ? "Einstellungsbereiche" : "Settings areas"} className="liquid-tabbar flex flex-wrap gap-2 rounded-xl border border-border p-2">
-        {accessibleTabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            onClick={() => selectTab(tab.id)}
-            title={tab.description}
-            className={`liquid-tab inline-flex items-center gap-2 px-4 py-2 text-sm font-medium ${activeTab === tab.id ? "is-active" : ""}`}
-          >
-            <tab.icon className="h-4 w-4" />
-            {tab.label}
-          </button>
-        ))}
+    <div className="ops-page">
+      <OpsIntro icon={Settings} area="admin" title={isGerman ? "Einstellungen" : "Settings"} text={isGerman ? "Hier legst du fest, wie ODIN den Dienstplan erstellt. Wähle links ein Thema oder suche danach." : "This is where you decide how ODIN creates the shift plan. Choose a topic on the left or search for it."} />
+      <div className="set-layout">
+        <aside className="set-menu">
+          <label className="plan-search">
+            <Search aria-hidden="true" />
+            <input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && query.trim() && found[0]) open(found[0].id); }} placeholder={isGerman ? "Suchen, z. B. Nacht" : "Search, e.g. night"} aria-label={isGerman ? "Einstellung suchen" : "Search settings"} />
+          </label>
+          <select className="ops-input set-menu-select" aria-label={isGerman ? "Thema wählen" : "Choose a topic"} value={active.id} onChange={(event) => open(event.target.value as SettingsPageId)}>
+            {pages.map((page) => <option key={page.id} value={page.id}>{isGerman ? page.de : page.en}</option>)}
+          </select>
+          <nav aria-label={isGerman ? "Einstellungsbereiche" : "Settings areas"} data-searching={query.trim() ? "" : undefined}>
+            {SETTINGS_SECTIONS.map((section) => {
+              const items = found.filter((page) => page.section === section.id);
+              return items.length === 0 ? null : (
+                <div key={section.id}>
+                  <h2>{isGerman ? section.de : section.en}</h2>
+                  {items.map((page) => {
+                    const Icon = ICONS[page.id];
+                    return (
+                      <button key={page.id} type="button" aria-current={page.id === active.id ? "page" : undefined} onClick={() => open(page.id)}>
+                        <Icon aria-hidden="true" />
+                        <span><b>{isGerman ? page.de : page.en}</b><small>{isGerman ? page.textDe : page.textEn}</small></span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })}
+            {found.length === 0 ? <p>{isGerman ? "Nichts gefunden. Versuche ein anderes Wort." : "Nothing found. Try another word."}</p> : null}
+          </nav>
+        </aside>
+        <main className="set-content">
+          {/* Pages stay mounted, so that unsaved changes survive a change of the topic. */}
+          {planning ? <div hidden={!active.group}><ShiftPlanningSettingsPanel embedded group={active.group ?? "overview"} /></div> : null}
+          {planning ? <div hidden={active.id !== "staffing"}><StaffingLimitsTab /></div> : null}
+          {active.id === "password" ? <AdminPasswordTab /> : null}
+        </main>
       </div>
-      <p className="text-sm text-muted-foreground">{activeMeta.description}</p>
-
-      {activeTab === "shiftplan" && <ShiftPlanningSettingsPanel embedded />}
-      {activeTab === "staffing" && <StaffingLimitsTab />}
-      {activeTab === "wellbeing" && <WellbeingStatistics embedded />}
-      {activeTab === "audit" && <AuditTab />}
-      {activeTab === "security" && <AdminPasswordTab />}
-    </EnterprisePageShell>
+    </div>
   );
 }
 
@@ -205,132 +143,8 @@ function AdminPasswordTab() {
         <label className="block text-sm text-muted-foreground">{isGerman ? "Neues Passwort" : "New password"}<FieldHelp text={isGerman ? "Das neue Admin-Passwort. Wähle ein sicheres Passwort, das du sonst nirgends verwendest." : "The new admin password. Choose a strong password that you do not use anywhere else."} /><input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" /></label>
         <label className="block text-sm text-muted-foreground">{isGerman ? "Neues Passwort wiederholen" : "Repeat new password"}<FieldHelp text={isGerman ? "Gib das neue Passwort noch einmal ein. Beide Eingaben müssen gleich sein, sonst wird nichts gespeichert." : "Type the new password again. Both entries must match, otherwise nothing is saved."} /><input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" /></label>
         {message && <div className={`rounded-lg border px-3 py-2 text-sm ${message.ok ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : "border-red-500/40 bg-red-500/10 text-red-300"}`}>{message.text}</div>}
-        <button type="submit" disabled={busy} className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-60">{busy ? (isGerman ? "Wird gespeichert..." : "Saving...") : (isGerman ? "Passwort speichern" : "Save password")}</button><FieldHelp label={isGerman ? "Hilfe zu Passwort speichern" : "Help for save password"} text={isGerman ? "Speichert das neue Admin-Passwort. Danach gilt es sofort beim nächsten Admin-Login." : "Saves the new admin password. It applies right away at the next admin login."} />
+        <button type="submit" disabled={busy} className="min-h-10 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-60">{busy ? (isGerman ? "Wird gespeichert..." : "Saving...") : (isGerman ? "Passwort speichern" : "Save password")}</button><FieldHelp label={isGerman ? "Hilfe zu Passwort speichern" : "Help for save password"} text={isGerman ? "Speichert das neue Admin-Passwort. Danach gilt es sofort beim nächsten Admin-Login." : "Saves the new admin password. It applies right away at the next admin login."} />
       </form>
     </EnterpriseCard>
-  );
-}
-
-/* ================================================ */
-/* AUDIT TAB                                         */
-/* ================================================ */
-
-function AuditTab() {
-  const { language } = useLanguage();
-  const isGerman = language === "de";
-  const [entries, setEntries] = useState<SettingsAuditEntry[]>([]);
-  const [shiftChanges, setShiftChanges] = useState<ShiftChangeLog[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [settingsEntries, scheduleEntries] = await Promise.all([
-        fetchSettingsAudit({ limit: 100 }),
-        fetchShiftHistory({ limit: 100 }),
-      ]);
-      setEntries(settingsEntries);
-      setShiftChanges(scheduleEntries.filter((entry) => entry.source === "MANUAL_SHIFT_CHANGE"));
-    } catch (e) { console.error(e); }
-    setLoading(false);
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  return (
-    <div className="space-y-6">
-      <EnterpriseCard className="border-white/10 bg-[radial-gradient(circle_at_top,#1f2937_0%,#020617_100%)]">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-sky-300/75">
-              {isGerman ? "Änderungsprotokoll" : "Change log"}
-            </div>
-            <div className="mt-2 text-lg font-semibold text-slate-100">
-              {isGerman ? "Wer hat wann was geändert?" : "Who changed what and when?"}
-            </div>
-            <div className="mt-1 text-sm text-slate-400">
-              {isGerman ? "Es werden nur Zeitpunkt, Person und die geänderte Einstellung angezeigt." : "Only the time, person, and changed setting are shown."}
-            </div>
-          </div>
-
-        </div>
-
-        {loading ? <LoadingSpinner /> : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-white/10 text-left text-[11px] uppercase tracking-[0.22em] text-slate-400">
-                    <th className="px-3 py-2">{isGerman ? "Zeitpunkt" : "Time"}</th>
-                    <th className="px-3 py-2">{isGerman ? "Person" : "Person"}</th>
-                    <th className="px-3 py-2">{isGerman ? "Änderung" : "Change"}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {entries.map((entry) => (
-                    <tr key={entry.id} className="border-b border-white/5 text-slate-200 hover:bg-white/5">
-                      <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-400">{new Date(entry.created_at).toLocaleString(isGerman ? "de-DE" : "en-GB", { timeZone: 'Europe/Berlin' })}</td>
-                      <td className="px-3 py-3 text-xs">{entry.changed_by}</td>
-                      <td className="px-3 py-3 font-mono text-xs text-sky-200">{entry.domain} · {entry.setting_key}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {entries.length === 0 ? <div className="py-8 text-center text-sm text-slate-400">{isGerman ? "Noch keine Änderungen protokolliert." : "No changes logged yet."}</div> : null}
-          </>
-        )}
-      </EnterpriseCard>
-
-      <EnterpriseCard className="border-sky-500/20 bg-[radial-gradient(circle_at_top_right,#0c4a6e22_0%,#020617_65%)]">
-        <div className="mb-4">
-          <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-sky-300/75">
-            {isGerman ? "Dienstplan" : "Schedule"}
-          </div>
-          <div className="mt-2 text-lg font-semibold text-slate-100">
-            {isGerman ? "Manuelle Schichtänderungen" : "Manual shift changes"}
-          </div>
-          <div className="mt-1 text-sm text-slate-400">
-            {isGerman
-              ? "Direkt im Dienstplan bestätigte Änderungen inklusive vorheriger und neuer Schicht."
-              : "Changes confirmed directly in the schedule, including previous and new shift."}
-          </div>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-white/10 text-left text-[11px] uppercase tracking-[0.22em] text-slate-400">
-                <th className="px-3 py-2">{isGerman ? "Zeitpunkt" : "Time"}</th>
-                <th className="px-3 py-2">{isGerman ? "Person" : "Person"}</th>
-                <th className="px-3 py-2">{isGerman ? "Mitarbeiter" : "Employee"}</th>
-                <th className="px-3 py-2">{isGerman ? "Datum" : "Date"}</th>
-                <th className="px-3 py-2">{isGerman ? "Änderung" : "Change"}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shiftChanges.map((entry) => (
-                <tr key={`shift-${entry.id}`} className="border-b border-white/5 text-slate-200 hover:bg-white/5">
-                  <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-400">{new Date(entry.created_at).toLocaleString(isGerman ? "de-DE" : "en-GB", { timeZone: "Europe/Berlin" })}</td>
-                  <td className="px-3 py-3 text-xs">{entry.changed_by || "—"}</td>
-                  <td className="px-3 py-3 text-xs font-medium">{entry.employee_name}</td>
-                  <td className="whitespace-nowrap px-3 py-3 text-xs">{new Date(entry.date).toLocaleDateString(isGerman ? "de-DE" : "en-GB")}</td>
-                  <td className="px-3 py-3 text-xs"><span className="font-semibold text-rose-300">{entry.old_value || "—"}</span> <span className="text-slate-500">→</span> <span className="font-semibold text-emerald-300">{entry.new_value || "—"}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {shiftChanges.length === 0 ? <div className="py-8 text-center text-sm text-slate-400">{isGerman ? "Noch keine manuellen Schichtänderungen protokolliert." : "No manual shift changes have been logged yet."}</div> : null}
-      </EnterpriseCard>
-    </div>
-  );
-}
-
-/* ---- Shared ---- */
-function LoadingSpinner() {
-  return (
-    <div className="flex items-center justify-center py-12">
-      <Loader2 className="w-6 h-6 animate-spin text-blue-500" />
-    </div>
   );
 }

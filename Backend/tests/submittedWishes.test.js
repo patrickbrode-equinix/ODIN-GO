@@ -5,7 +5,7 @@ import { hasSubmittedEmployeePreferences } from '../routes/shiftplanControl.js';
 const empty = {
   preferred_shifts: [], unwanted_shifts: [], preferred_holidays: [], preferred_days: [], blocked_days: [],
   preferred_colleagues: [], avoid_colleagues: [], monthly_preferences: {}, max_nights_per_month: null,
-  max_weekends_per_month: null, workload_preference: 'normal', night_model: 'SEVEN_DAY',
+  max_weekends_per_month: null, workload_preference: 'normal',
 };
 
 test('an empty or missing row is not a submitted wish set', () => {
@@ -13,8 +13,8 @@ test('an empty or missing row is not a submitted wish set', () => {
   assert.equal(hasSubmittedEmployeePreferences(empty), false);
 });
 
-test('defaults such as workload "normal" or a night model do not count as wishes', () => {
-  assert.equal(hasSubmittedEmployeePreferences({ ...empty, workload_preference: 'heavy', night_model: 'TWO_DAY' }), false);
+test('defaults such as workload "normal" do not count as wishes', () => {
+  assert.equal(hasSubmittedEmployeePreferences({ ...empty, workload_preference: 'heavy' }), false);
 });
 
 test('base wishes count', () => {

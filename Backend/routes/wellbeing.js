@@ -7,6 +7,7 @@ import express from "express";
 import db from "../db.js";
 import { requireAuth } from "../middleware/authMiddleware.js";
 import { requirePageAccess } from "../middleware/requirePageAccess.js";
+import { currentShiftCode } from "../lib/legacyShiftCodes.js";
 import { parseMonthLabel } from "../lib/monthParser.js";
 
 const router = express.Router();
@@ -65,11 +66,16 @@ router.post("/config", requireAuth, requirePageAccess("settings", "write"), asyn
 /* ------------------------------------------------ */
 
 // GET /api/wellbeing/metrics?year=2026&month=2
+// Always calculated from the current shift plan, so later plan changes are never missing.
+// Stored values are only used for months whose plan no longer exists.
 router.get("/metrics", requireAuth, async (req, res) => {
-    const { year, month } = req.query;
+    const year = Number(req.query.year);
+    const month = Number(req.query.month);
     if (!year || !month) return res.status(400).json({ error: "Missing year/month" });
 
     try {
+        const live = await calculateMetrics(db, year, month);
+        if (live.length > 0) return res.json(live);
         const result = await db.query(
             `SELECT * FROM wellbeing_metrics WHERE year = $1 AND month = $2`,
             [year, month]
@@ -81,11 +87,54 @@ router.get("/metrics", requireAuth, async (req, res) => {
     }
 });
 
-/**
- * COMPUTE Logic
- * Iterates over the Shifts for the given month (and potentially prev/next for streaks)
- * and calculates scores.
- */
+const DEFAULT_THRESHOLDS = { night_threshold: 4, weekend_threshold: 2, streak_threshold: 7 };
+const NOT_WORKING = new Set(["FS", "ABW", "K", "U", "OFF", "URLAUB", "KRANK", "VACATION", "SICK", "S", "SEMINAR"]);
+
+/** Values of one employee for one month; `days` maps the day of the month to the shift code. */
+export function metricsOfMonth(days, year, month, config = DEFAULT_THRESHOLDS) {
+    let nightCount = 0, weekendCount = 0, earlyCount = 0, lateCount = 0, currentStreak = 0, maxStreak = 0;
+    const daysInMonth = new Date(year, month, 0).getDate();
+    for (let day = 1; day <= daysInMonth; day++) {
+        const shift = currentShiftCode(String(days[day] || "").trim().toUpperCase());
+        const isWork = Boolean(shift) && !NOT_WORKING.has(shift);
+        currentStreak = isWork ? currentStreak + 1 : 0;
+        maxStreak = Math.max(maxStreak, currentStreak);
+        if (!isWork) continue;
+        if (shift === "N") nightCount++;
+        if (shift.startsWith("E")) earlyCount++;
+        if (shift.startsWith("L")) lateCount++;
+        if ([0, 6].includes(new Date(year, month - 1, day).getDay())) weekendCount++;
+    }
+    let score = 0;
+    if (nightCount > config.night_threshold) score += (nightCount - config.night_threshold) * 10;
+    if (weekendCount > config.weekend_threshold) score += (weekendCount - config.weekend_threshold) * 5;
+    if (maxStreak > config.streak_threshold) score += (maxStreak - config.streak_threshold) * 5;
+    return { night_count: nightCount, weekend_count: weekendCount, early_count: earlyCount, late_count: lateCount, max_streak: maxStreak, score };
+}
+
+async function calculateMetrics(client, year, month) {
+    const configRes = await client.query(`SELECT * FROM wellbeing_config WHERE scope = 'global'`);
+    const config = configRes.rows[0] || DEFAULT_THRESHOLDS;
+    const monthRows = await client.query(`SELECT DISTINCT month FROM shifts WHERE month LIKE $1`, [`%${year}`]);
+    const labels = monthRows.rows.map((row) => String(row.month || "")).filter((label) => {
+        const parsed = parseMonthLabel(label);
+        return parsed?.year === year && parsed?.month === month;
+    });
+    if (labels.length === 0) return [];
+    const { rows } = await client.query(`SELECT employee_name, day, shift_code FROM shifts WHERE month = ANY($1::text[])`, [labels]);
+    const byEmployee = new Map();
+    for (const row of rows) {
+        if (!byEmployee.has(row.employee_name)) byEmployee.set(row.employee_name, {});
+        byEmployee.get(row.employee_name)[row.day] = row.shift_code;
+    }
+    return [...byEmployee].map(([employee_name, days]) => ({
+        employee_name, year, month,
+        ...metricsOfMonth(days, year, month, config),
+        details: { nightThreshold: config.night_threshold },
+    }));
+}
+
+/** Stores the calculated values (history for months whose plan is removed later). */
 router.post("/compute", requireAuth, async (req, res) => {
     const { year, month } = req.body;
     const yearNum = Number(year);
@@ -95,108 +144,9 @@ router.post("/compute", requireAuth, async (req, res) => {
 
     const client = await db.connect();
     try {
-        // 1. Get Config
-        const configRes = await client.query(`SELECT * FROM wellbeing_config WHERE scope='global'`);
-        const config = configRes.rows[0] || { night_threshold: 4, weekend_threshold: 2, streak_threshold: 7 };
-
-        // 2. Get Shifts for this month
-        // We need the month label e.g. "Februar 2026" or "February 2026"
-        // Since 'shifts' table stores string labels, we might need a helper or just query by LIKE if standard format isn't guaranteed.
-        // However, existing backend uses a specific format.
-        // Let's rely on the frontend sending the correct month label OR try to construct it.
-        // Ideally, we move to separate year/month columns in 'shifts', but for now we query by standard parsing or just ask frontend to computed per-employee?
-        // No, requirement is "Calculation MUST be server-side".
-
-        // HACK: Reconstruct label or query based on parsed logic.
-        // For now, let's look for any month label that matches the year/month.
-        // This is expensive but safe.
-
-        // Better: We query ALL shifts, parse them in memory? No. 
-        // Let's assume standard German format names for now or use the helper from schedules.js if we could import it.
-        // Simplified: We simply assume the user triggers this for the *current view*, so maybe we can pass the label too?
-
-        // Let's query shifts by date logic if possible? No, 'shifts' has 'month' (text) and 'day' (int).
-        // We will select rows where the month text contains the year.
-        // Then we parse the text to filter for the correct month index.
-
-        const monthRows = await client.query(
-            `SELECT DISTINCT month FROM shifts WHERE month LIKE $1`,
-            [`%${yearNum}`],
-        );
-        const matchingLabels = monthRows.rows
-            .map((row) => String(row.month || ""))
-            .filter((label) => {
-                const parsed = parseMonthLabel(label);
-                return parsed?.year === yearNum && parsed?.month === monthNum;
-            });
-        const shiftsRes = matchingLabels.length > 0
-            ? await client.query(
-                `SELECT employee_name, day, shift_code, month FROM shifts WHERE month = ANY($1::text[])`,
-                [matchingLabels],
-            )
-            : { rows: [] };
-        const relevantShifts = shiftsRes.rows;
-
-        // Group by Employee
-        const empData = {};
-        for (const row of relevantShifts) {
-            if (!empData[row.employee_name]) empData[row.employee_name] = {};
-            empData[row.employee_name][row.day] = row.shift_code;
-        }
-
-        // 3. Calculate Metrics
+        const metrics = await calculateMetrics(client, yearNum, monthNum);
         await client.query("BEGIN");
-
-        for (const [emp, days] of Object.entries(empData)) {
-            let nightCount = 0;
-            let weekendCount = 0;
-            let earlyCount = 0; // [NEW]
-            let lateCount = 0;  // [NEW]
-            let currentStreak = 0;
-            let maxStreak = 0;
-
-            const date = new Date(yearNum, monthNum - 1, 1);
-            const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
-
-            for (let d = 1; d <= daysInMonth; d++) {
-                const shift = days[d];
-                const isWork = shift && !['FS', 'ABW', 'K', 'U', 'OFF'].includes(shift);
-
-                // Streak
-                if (isWork) {
-                    currentStreak++;
-                    maxStreak = Math.max(maxStreak, currentStreak);
-                } else {
-                    currentStreak = 0;
-                }
-
-                // Night
-                if (shift === 'N' || shift === 'NK') nightCount++;
-
-                // Early (starts with E)
-                if (shift && shift.startsWith('E')) earlyCount++;
-
-                // Late (starts with L)
-                if (shift && shift.startsWith('L')) lateCount++;
-
-                // Weekend
-                const dayDate = new Date(yearNum, monthNum - 1, d);
-                const dow = dayDate.getDay();
-                if ((dow === 0 || dow === 6) && isWork) {
-                    weekendCount++;
-                }
-            }
-
-            // Score Calculation (Simple)
-            let score = 0;
-            if (nightCount > config.night_threshold) score += (nightCount - config.night_threshold) * 10;
-            if (weekendCount > config.weekend_threshold) score += (weekendCount - config.weekend_threshold) * 5;
-            if (maxStreak > config.streak_threshold) score += (maxStreak - config.streak_threshold) * 5;
-
-            // [NEW] Balance Factor (Example: high variance between E/L adds to score?)
-            // For now, E/L are just metrics, score not impacted unless configured.
-
-            // Persist
+        for (const entry of metrics) {
             await client.query(
                 `
             INSERT INTO wellbeing_metrics
@@ -213,12 +163,12 @@ router.post("/compute", requireAuth, async (req, res) => {
               details = EXCLUDED.details,
               updated_at = NOW()
             `,
-                [emp, yearNum, monthNum, nightCount, weekendCount, earlyCount, lateCount, maxStreak, score, JSON.stringify({ nightThreshold: config.night_threshold })]
+                [entry.employee_name, yearNum, monthNum, entry.night_count, entry.weekend_count, entry.early_count, entry.late_count, entry.max_streak, entry.score, JSON.stringify(entry.details)]
             );
         }
 
         await client.query("COMMIT");
-        res.json({ success: true, count: Object.keys(empData).length });
+        res.json({ success: true, count: metrics.length });
 
     } catch (err) {
         await client.query("ROLLBACK").catch(() => {});

@@ -231,14 +231,10 @@ export default function PayrollPage() {
     } catch { setError("Das Profil konnte nicht gelöscht werden."); }
   };
 
-  const shell = "mx-auto w-full max-w-6xl space-y-5 px-4 py-5 lg:px-6";
+  const shell = "w-full max-w-6xl space-y-5 px-4 py-5 lg:px-6";
   const header = (
-    <div className="flex flex-wrap items-center gap-3">
-      <span className="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-emerald-400/30 to-blue-500/30 text-emerald-200"><Wallet className="h-5 w-5" /></span>
-      <div>
-        <h1 className="text-xl font-bold text-white">Abrechnung</h1>
-        <p className="text-xs text-slate-400">Dein voraussichtliches Gehalt, live aus deinem Dienstplan</p>
-      </div>
+    <div className="page-head">
+      <div className="page-head-text"><h1>Abrechnung</h1><p>Dein voraussichtliches Gehalt, berechnet aus deinem Dienstplan.</p></div>
     </div>
   );
 
@@ -250,7 +246,7 @@ export default function PayrollPage() {
     return (
       <div className={shell}>
         {header}
-        <div className="mx-auto max-w-xl space-y-4 rounded-3xl border border-white/10 bg-white/[0.05] p-6">
+        <div className="max-w-xl space-y-4 rounded-3xl border border-white/10 bg-white/[0.05] p-6">
           <div className="flex items-center gap-3">
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/10 text-slate-100">{creating ? <Lock className="h-5 w-5" /> : <LockKeyhole className="h-5 w-5" />}</span>
             <h2 className="text-lg font-bold text-white">{creating ? "Abrechnungs-Passwort festlegen" : "Abrechnung entsperren"}</h2>
@@ -269,7 +265,7 @@ export default function PayrollPage() {
           {error ? <p role="alert" className="text-sm text-red-300">{error}</p> : null}
           <div className="flex flex-wrap items-center justify-between gap-3">
             {!creating ? <button type="button" onClick={() => void resetProfile()} className="text-xs text-slate-400 underline-offset-2 hover:text-red-300 hover:underline">Passwort vergessen? Profil löschen und neu anlegen</button> : <span />}
-            <button type="button" disabled={busy || password.length === 0} onClick={() => void (creating ? createPassword() : unlock())} className="h-11 rounded-xl bg-gradient-to-b from-blue-400 to-blue-600 px-6 text-sm font-bold text-white shadow-lg shadow-blue-900/40 disabled:opacity-50">{busy ? "Bitte warten …" : creating ? "Weiter" : "Entsperren"}</button><FieldHelp text="Entsperrt deine Abrechnung mit dem eingegebenen Passwort. Danach siehst du Monatsabrechnung und Jahresübersicht." />
+            <button type="button" disabled={busy || password.length === 0} onClick={() => void (creating ? createPassword() : unlock())} className="h-11 rounded-xl bg-blue-600 px-6 text-sm font-bold text-white  disabled:opacity-50">{busy ? "Bitte warten …" : creating ? "Weiter" : "Entsperren"}</button><FieldHelp text="Entsperrt deine Abrechnung mit dem eingegebenen Passwort. Danach siehst du Monatsabrechnung und Jahresübersicht." />
           </div>
         </div>
       </div>
@@ -284,7 +280,7 @@ export default function PayrollPage() {
       aria-selected={tab === id}
       disabled={disabled}
       onClick={() => setTab(id)}
-      className={`inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-bold transition ${tab === id ? "bg-gradient-to-b from-blue-400 to-blue-600 text-white shadow-lg shadow-blue-900/40" : "border border-white/10 bg-white/[0.05] text-slate-200 hover:bg-white/10"} disabled:cursor-not-allowed disabled:opacity-40`}
+      className={`inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-bold transition ${tab === id ? "bg-blue-600 text-white " : "border border-white/10 bg-white/[0.05] text-slate-200 hover:bg-white/10"} disabled:cursor-not-allowed disabled:opacity-40`}
     >{icon}{label}</button>
   );
 

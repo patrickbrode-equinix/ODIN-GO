@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { FileSpreadsheet } from "lucide-react";
 import { api } from "../../api/api";
 import { getLanguageLocale, useLanguage } from "../../context/LanguageContext";
 
@@ -27,10 +26,8 @@ export function ShiftplanUploadStatus({ className = "" }: { className?: string }
     : null;
 
   return (
-    <div className={`inline-flex max-w-full items-center gap-1.5 rounded-md border border-sky-400/20 bg-sky-500/10 px-2 py-1 text-[10px] font-semibold text-sky-100 ${className}`} title={dateLabel || undefined}>
-      <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-sky-300" />
-      <span className="whitespace-nowrap text-sky-100/80">{isGerman ? "Letzter Excel-Upload:" : "Last Excel upload:"}</span>
-      {dateLabel ? <span className="truncate text-sky-50">{dateLabel}{upload?.uploaded_by ? ` · ${upload.uploaded_by}` : ""}</span> : <span className="text-sky-100/65">{isGerman ? "noch keiner" : "none yet"}</span>}
-    </div>
+    <span className={className} title={dateLabel || undefined}>
+      {isGerman ? "Excel zuletzt hochgeladen: " : "Last Excel upload: "}{dateLabel ? `${dateLabel}${upload?.uploaded_by ? `, ${upload.uploaded_by}` : ""}` : isGerman ? "noch nie" : "never"}
+    </span>
   );
 }

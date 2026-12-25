@@ -3,6 +3,7 @@
 /* ------------------------------------------------ */
 
 import { create } from "zustand";
+import { currentShiftCode } from "../utils/legacyShiftCodes";
 import { persist } from "zustand/middleware";
 
 /* ------------------------------------------------ */
@@ -55,7 +56,7 @@ export const shiftTypes: Record<string, ShiftTypeInfo> = {
   L1WE: { label: "L1 SA/SO", color: "bg-amber-500", name: "Spätschicht mit Wochenende (Sa/So)", time: "13:00-22:00" },
 
   N: { label: "N", color: "bg-blue-600", name: "Nachtschicht", time: "21:15-06:45" },
-  NK: { label: "NK", color: "bg-blue-500", name: "Kurze Nachtschicht", time: "21:45-06:45" },
+
 
   /* Halbe Schichten */
   HE1: { label: "HE1", color: "bg-orange-400", name: "Halbe Frühschicht (E1)", time: "06:30-10:30" },
@@ -175,7 +176,7 @@ export const useShiftStore = create<ShiftStoreState>()(
         const night: Employee[] = [];
 
         Object.entries(schedule).forEach(([employeeRaw, days]) => {
-          const shiftCode = days?.[day];
+          const shiftCode = currentShiftCode(days?.[day]);
           if (!shiftCode) return;
 
           const info = shiftTypes[shiftCode];
@@ -193,7 +194,7 @@ export const useShiftStore = create<ShiftStoreState>()(
 
           if (EARLY_SHIFT_CODES.includes(shiftCode as (typeof EARLY_SHIFT_CODES)[number])) early.push(entry);
           if (LATE_SHIFT_CODES.includes(shiftCode as (typeof LATE_SHIFT_CODES)[number])) late.push(entry);
-          if (shiftCode === "N" || shiftCode === "NK") night.push(entry);
+          if (shiftCode === "N") night.push(entry);
         });
 
         return { early, late, night };

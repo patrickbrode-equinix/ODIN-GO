@@ -220,9 +220,11 @@ app.use("/api/polls", pollsRoutes);
 // general /api/operations employee-read router.
 import operationsAdminRoutes from "./routes/operationsAdmin.js";
 import operationsDisplayRoutes from "./routes/operationsDisplay.js";
+import operationsMeetingsRoutes from "./routes/operationsMeetings.js";
 import operationsRoutes from "./routes/operations.js";
 app.use("/api/operations/admin", operationsAdminRoutes);
 app.use("/api/operations/display", operationsDisplayRoutes);
+app.use("/api/operations/meetings", operationsMeetingsRoutes);
 app.use("/api/operations", operationsRoutes);
 
 /* ------------------------------------------------ */

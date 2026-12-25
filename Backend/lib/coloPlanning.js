@@ -310,7 +310,7 @@ export function buildColoRolePlan({
       shift: 'COLO',
       severity: 'warning',
       type: 'colo_pool_empty',
-      message: 'Colo-Planung ist aktiv, aber es wurden keine Mitarbeiter fuer den Colo-Kompetenzpool ausgewaehlt.',
+      message: 'Colo-Planung ist aktiv, aber es wurden keine Mitarbeiter für den Colo-Kompetenzpool ausgewählt.',
     });
     return { assignments, conflicts, summary, config };
   }

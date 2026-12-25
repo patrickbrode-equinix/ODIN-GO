@@ -289,6 +289,7 @@ export function ShiftplanTable({
   const today = new Date();
   const isCurrentMonth = today.getFullYear() === year && today.getMonth() + 1 === monthIndex1;
   const currentDay = today.getDate();
+  const hoursText = (value: number) => `${value.toLocaleString(isGerman ? "de-DE" : "en-GB", { maximumFractionDigits: 1 })} h`;
 
   return (
     <Card className="rounded-2xl flex-1 overflow-visible border-0 shadow-none bg-transparent flex flex-col min-h-0">
@@ -309,7 +310,7 @@ export function ShiftplanTable({
                   {isGerman ? "Mitarbeiter" : "Employee"}
                 </th>
                 <th className="sticky bg-[#0f111a] border-r border-white/5 p-2 w-8" rowSpan={2}>
-                  <span className="sr-only">Stats</span>
+                  <span className="sr-only">{isGerman ? "Jahresübersicht" : "Yearly overview"}</span>
                 </th>
                 {(Array.isArray(weekGroups) ? weekGroups : []).map((g, idx) => (
                   <th
@@ -368,7 +369,7 @@ export function ShiftplanTable({
                   else if (isOk) dotColor = "bg-green-500";
 
                   const staffingTooltip = Array.isArray(staffingResults) && staffingResults.length > 0
-                    ? "\n\nStaffing:\n" + staffingResults.filter(r => r.date.startsWith(dateStr)).map(r => `${r.shift_type}: ${r.actual}/${r.min} (${r.status})`).join("\n")
+                    ? (isGerman ? "\n\nBesetzung:\n" : "\n\nStaffing:\n") + staffingResults.filter(r => r.date.startsWith(dateStr)).map(r => `${r.shift_type}: ${r.actual}/${r.min} (${r.status})`).join("\n")
                     : "";
 
                   const thContent = (
@@ -404,7 +405,7 @@ export function ShiftplanTable({
                       data-day-header={day}
                       title={titleParts.join("\n") + staffingTooltip}
                       className={`border-r border-white/5 p-2 min-w-[50px] select-none relative group transition-colors
-                        ${isWeekend ? "bg-white/[0.015]" : ""}
+                        ${isWeekend ? "is-weekend" : ""}
                         ${holidayName ? "bg-red-500/10 hover:bg-red-500/20" : ""}
                         ${isDayEmpty ? "border-x border-red-500/30 bg-red-500/[0.04] shadow-[inset_0_0_12px_rgba(239,68,68,0.2)]" : ""}
                         ${hasWarning && hasCriticalWarning ? "bg-red-600/25 ring-2 ring-red-300/70 shadow-[inset_0_0_0_1px_rgba(248,113,113,0.25)]" : ""}
@@ -520,13 +521,13 @@ export function ShiftplanTable({
                           {monthlyStats ? (
                             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.18em]">
                               <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-slate-300">
-                                {isGerman ? "Soll" : "Target"} {monthlyStats.soll.toFixed(1)}h
+                                {isGerman ? "Soll" : "Target"} {hoursText(monthlyStats.soll)}
                               </span>
                               <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-2 py-0.5 text-cyan-100">
-                                {isGerman ? "Ist" : "Actual"} {monthlyStats.ist.toFixed(1)}h
+                                {isGerman ? "Ist" : "Actual"} {hoursText(monthlyStats.ist)}
                               </span>
                               <span className={`rounded-full border px-2 py-0.5 ${monthlyStats.diff > 0 ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-100' : 'border-amber-500/20 bg-amber-500/10 text-amber-100'}`}>
-                                {monthlyStats.diff > 0 ? '+' : ''}{monthlyStats.diff.toFixed(1)}h
+                                {monthlyStats.diff > 0 ? '+' : ''}{hoursText(monthlyStats.diff)}
                               </span>
                             </div>
                           ) : null}
@@ -639,6 +640,7 @@ export function ShiftplanTable({
                             data-day={day}
                             tabIndex={canNav ? 0 : -1}
                             className={`border-r border-white/5 p-1 text-center relative transition-colors group-hover:bg-white/[0.02] 
+                              ${[0, 6].includes(new Date(year, monthIndex1 - 1, day).getDay()) ? "is-weekend" : ""}
                               ${hasWarning ? (hasCriticalWarning ? "bg-red-600/10" : "bg-amber-500/10") : ""}
                               ${hasViolation ? "ring-2 ring-red-500/50 shadow-[inset_0_0_0_1px_rgba(239,68,68,0.5)] bg-red-500/5" : ""} 
                               ${hasCoverageIssue ? "bg-orange-500/10" : ""}
@@ -793,7 +795,7 @@ export function ShiftplanTable({
                               stats={employeeYearProgress?.get(name) ?? null}
                               loading={employeeYearProgressLoading}
                               monthStats={monthlyStats}
-                              monthLabel={`${String(monthIndex1).padStart(2, '0')}/${year}`}
+                              monthLabel={new Date(year, monthIndex1 - 1, 1).toLocaleDateString(isGerman ? "de-DE" : "en-GB", { month: "long", year: "numeric" })}
                             />
                           </td>
                         </tr>

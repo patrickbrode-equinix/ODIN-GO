@@ -11,6 +11,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { ShiftCombinations } from "./ShiftCombinations";
 import { ShiftDistributionChart, type DistributionValues } from "./ShiftDistributionChart";
 import { FieldHelp } from "../ui/FieldHelp";
+import { compareWithPlannedMonths, plannedMonthsOf } from "./plannedMonths";
 
 interface MonthStat { month: number; actual_hours: number; target_hours: number; diff_hours: number }
 interface EmployeeStat {
@@ -43,12 +44,15 @@ interface Overview {
 
 type SortKey = "name" | "hours" | "diff" | "night" | "weekend" | "holiday" | "absence";
 
-const EARLY = "#e6b445";
-const LATE = "#4a86e8";
-const NIGHT = "#8b6bd6";
-const GOOD = "#3fbf79";
-const WARN = "#e0a43a";
-const BAD = "#ef6a6a";
+// The same shift colours as in every plan (styles/ops.css).
+const EARLY = "var(--sh-early)";
+const LATE = "var(--sh-late)";
+const NIGHT = "var(--sh-night)";
+const GOOD = "var(--tone-good)";
+const WARN = "var(--tone-warning)";
+const BAD = "var(--tone-critical)";
+const PLAIN = "var(--ds-accent)";
+const soft = (color: string, percent = 14) => `color-mix(in srgb, ${color} ${percent}%, transparent)`;
 
 const MONTH_SHORT_DE = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
 const MONTH_SHORT_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -59,10 +63,9 @@ const diffColor = (diff: number) => (diff >= -20 ? (diff > 60 ? WARN : GOOD) : d
 
 function Kpi({ icon, label, value, sub, accent }: { icon: React.ReactNode; label: string; value: string; sub?: string; accent: string }) {
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.06] to-white/[0.02] p-4">
-      <div className="absolute -right-6 -top-6 h-20 w-20 rounded-full opacity-20 blur-2xl" style={{ background: accent }} />
+    <div className="rounded-2xl border border-border bg-card p-4">
       <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-        <span className="grid h-6 w-6 place-items-center rounded-lg" style={{ background: `${accent}26`, color: accent }}>{icon}</span>
+        <span className="grid h-6 w-6 place-items-center rounded-lg" style={{ background: soft(accent), color: accent }}>{icon}</span>
         {label}
       </div>
       <div className="mt-3 text-3xl font-bold tabular-nums text-white">{value}</div>
@@ -83,7 +86,7 @@ function ShiftDonut({ early, late, night, label }: { early: number; late: number
   ];
   return (
     <svg viewBox="0 0 110 110" className="h-28 w-28 shrink-0" role="img" aria-label={label}>
-      <circle cx="55" cy="55" r={radius} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth="14" />
+      <circle cx="55" cy="55" r={radius} fill="none" stroke="var(--ds-border)" strokeWidth="14" />
       {parts.map((part, index) => {
         const length = (part.value / total) * circumference;
         const circle = (
@@ -104,7 +107,7 @@ function MonthBars({ months, height = 36, labels }: { months: MonthStat[]; heigh
     <div className="flex items-end gap-[3px]" style={{ height }} aria-hidden="true">
       {months.map((month) => {
         const ratio = month.target_hours > 0 ? month.actual_hours / month.target_hours : 0;
-        const color = month.actual_hours === 0 ? "rgba(255,255,255,0.12)" : ratio >= 0.97 ? GOOD : ratio >= 0.9 ? WARN : BAD;
+        const color = month.actual_hours === 0 ? "var(--ds-border-strong)" : ratio >= 0.97 ? GOOD : ratio >= 0.9 ? WARN : BAD;
         return (
           <div key={month.month} className="flex flex-1 flex-col items-center justify-end gap-1" style={{ height: "100%" }} title={`${labels?.[month.month - 1] ?? month.month}: ${fmt(month.actual_hours, 1)} / ${fmt(month.target_hours, 1)} h`}>
             <div className="w-full rounded-[3px]" style={{ height: `${Math.max((month.actual_hours / max) * 100, 4)}%`, background: color, opacity: month.actual_hours === 0 ? 1 : 0.9 }} />
@@ -186,9 +189,11 @@ export function EmployeeStatistics() {
 
   useEffect(() => { void load(year); }, [year]);
 
+  const planned = useMemo(() => plannedMonthsOf(data?.employees ?? []), [data]);
+  const all = useMemo(() => compareWithPlannedMonths(data?.employees ?? [], planned), [data, planned]);
   const people = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("de");
-    const list = (data?.employees ?? []).filter((entry) => entry.total_shifts > 0 || entry.actual_hours > 0 || entry.absence_days.total > 0);
+    const list = all.filter((entry) => entry.total_shifts > 0 || entry.actual_hours > 0 || entry.absence_days.total > 0);
     const filtered = term ? list.filter((entry) => entry.employee_name.toLocaleLowerCase("de").includes(term)) : list;
     const value = (entry: EmployeeStat) => {
       switch (sort) {
@@ -201,9 +206,8 @@ export function EmployeeStatistics() {
       }
     };
     return [...filtered].sort((left, right) => (sort === "name" ? left.employee_name.localeCompare(right.employee_name, "de") : value(right) - value(left)));
-  }, [data, search, sort]);
+  }, [all, search, sort]);
 
-  const all = data?.employees ?? [];
   const top = (pick: (entry: EmployeeStat) => number, descending = true, count = 3) => [...all]
     .filter((entry) => entry.total_shifts > 0)
     .sort((left, right) => (descending ? pick(right) - pick(left) : pick(left) - pick(right)))
@@ -211,7 +215,7 @@ export function EmployeeStatistics() {
     .map((entry) => ({ name: entry.employee_name, value: pick(entry) }));
 
   const maxHours = Math.max(...all.map((entry) => Math.max(entry.actual_hours, entry.target_hours)), 1);
-  const t = data?.totals;
+  const t = data ? { ...data.totals, target_hours: all.reduce((sum, entry) => sum + entry.target_hours, 0), avg_diff_hours: all.length ? all.reduce((sum, entry) => sum + entry.diff_hours, 0) / all.length : 0 } : undefined;
   const sortOptions: Array<[SortKey, string]> = [
     ["hours", de ? "Stunden" : "Hours"], ["diff", de ? "Differenz" : "Difference"], ["night", de ? "Nachtschichten" : "Night shifts"],
     ["weekend", de ? "Wochenenden" : "Weekends"], ["holiday", de ? "Feiertage" : "Holidays"], ["absence", de ? "Abwesenheit" : "Absence"], ["name", "Name"],
@@ -249,12 +253,13 @@ export function EmployeeStatistics() {
 
       {t ? (
         <>
+          {planned.length > 0 && planned.length < 12 ? <p className="text-sm text-muted-foreground">{de ? `Für ${year} gibt es bisher ${planned.length === 1 ? "einen Monat" : `${planned.length} Monate`} mit Dienstplan (${planned.map((month) => monthLabels[month - 1]).join(", ")}). Verglichen wird mit dem Soll dieser ${planned.length === 1 ? "Zeit" : "Monate"}.` : `${year} has ${planned.length} month${planned.length === 1 ? "" : "s"} with a shift plan so far (${planned.map((month) => monthLabels[month - 1]).join(", ")}). Hours are compared with the target of this period.`}</p> : null}
           {/* KPI strip + shift mix */}
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto]">
-            <Kpi icon={<Clock className="h-3.5 w-3.5" />} label={de ? "Geleistete Stunden" : "Hours worked"} value={fmt(t.actual_hours)} sub={`${de ? "Soll" : "Target"} ${fmt(t.target_hours)} h · Ø ${fmt(t.avg_actual_hours)} h`} accent="#5b8def" />
+            <Kpi icon={<Clock className="h-3.5 w-3.5" />} label={de ? "Stunden laut Dienstplan" : "Hours in the shift plan"} value={fmt(t.actual_hours)} sub={`${de ? "Soll" : "Target"} ${fmt(t.target_hours)} h · Ø ${fmt(t.avg_actual_hours)} h`} accent={PLAIN} />
             <Kpi icon={<Activity className="h-3.5 w-3.5" />} label={de ? "Ø Differenz" : "Avg. difference"} value={`${signed(t.avg_diff_hours)} h`} sub={de ? "je Mitarbeiter zum Soll" : "per employee vs. target"} accent={diffColor(t.avg_diff_hours)} />
             <Kpi icon={<Moon className="h-3.5 w-3.5" />} label={de ? "Nachtschichten" : "Night shifts"} value={fmt(t.night_shifts)} sub={`${de ? "Wochenendtage" : "Weekend days"} ${fmt(t.weekend_days)}`} accent={NIGHT} />
-            <Kpi icon={<CalendarDays className="h-3.5 w-3.5" />} label={de ? "Feiertagseinsätze" : "Holiday shifts"} value={fmt(t.holiday_days)} sub={de ? "nationale + internationale Bankfeiertage" : "national + international bank holidays"} accent={EARLY} />
+            <Kpi icon={<CalendarDays className="h-3.5 w-3.5" />} label={de ? "Feiertagseinsätze" : "Holiday shifts"} value={fmt(t.holiday_days)} sub={de ? "nationale und internationale Feiertage" : "national and international holidays"} accent={PLAIN} />
             <Kpi icon={<Palmtree className="h-3.5 w-3.5" />} label={de ? "Abwesenheitstage" : "Absence days"} value={fmt(t.absence_days)} sub={de ? "Urlaub, Krank, Seminar" : "vacation, sick, training"} accent={GOOD} />
             <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
               <ShiftDonut early={t.early_shifts} late={t.late_shifts} night={t.night_shifts} label={de ? "Schichten" : "Shifts"} />
@@ -268,10 +273,10 @@ export function EmployeeStatistics() {
 
           {/* highlights */}
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <Leader title={de ? "Am weitesten über dem Soll" : "Furthest above target"} icon={<TrendingUp className="h-4 w-4" />} color={WARN} unit="±h" rows={top((entry) => entry.diff_hours)} />
-            <Leader title={de ? "Am weitesten unter dem Soll" : "Furthest below target"} icon={<TrendingDown className="h-4 w-4" />} color={BAD} unit="±h" rows={top((entry) => entry.diff_hours, false)} />
+            <Leader title={de ? "Am weitesten über dem Soll" : "Furthest above target"} icon={<TrendingUp className="h-4 w-4" />} color={WARN} unit="±h" rows={top((entry) => entry.diff_hours).filter((row) => row.value > 0)} />
+            <Leader title={de ? "Am weitesten unter dem Soll" : "Furthest below target"} icon={<TrendingDown className="h-4 w-4" />} color={BAD} unit="±h" rows={top((entry) => entry.diff_hours, false).filter((row) => row.value < 0)} />
             <Leader title={de ? "Meiste Nachtschichten" : "Most night shifts"} icon={<Moon className="h-4 w-4" />} color={NIGHT} unit="" rows={top((entry) => entry.night_shifts)} />
-            <Leader title={de ? "Meiste Wochenenden" : "Most weekend days"} icon={<Sun className="h-4 w-4" />} color={LATE} unit="" rows={top((entry) => entry.weekend_days)} />
+            <Leader title={de ? "Meiste Wochenendtage" : "Most weekend days"} icon={<Sun className="h-4 w-4" />} color={PLAIN} unit="" rows={top((entry) => entry.weekend_days)} />
           </div>
 
           {/* per employee */}
@@ -294,20 +299,20 @@ export function EmployeeStatistics() {
                         <span className="tabular-nums text-slate-400">/ {fmt(entry.target_hours)} h</span>
                       </div>
                       <div className="relative mt-1.5 h-2.5 rounded-full bg-white/10">
-                        <div className="h-full rounded-full" style={{ width: `${Math.min((entry.actual_hours / maxHours) * 100, 100)}%`, background: `linear-gradient(90deg, ${diffColor(entry.diff_hours)}99, ${diffColor(entry.diff_hours)})` }} />
-                        <div className="absolute -top-1 h-4.5 w-0.5 rounded bg-white/80" style={{ left: `${Math.min((entry.target_hours / maxHours) * 100, 100)}%`, height: 18 }} title={de ? "Jahressoll" : "Yearly target"} />
+                        <div className="h-full rounded-full" style={{ width: `${Math.min((entry.actual_hours / maxHours) * 100, 100)}%`, background: diffColor(entry.diff_hours) }} />
+                        <div className="absolute -top-1 h-4.5 w-0.5 rounded bg-foreground" style={{ left: `${Math.min((entry.target_hours / maxHours) * 100, 100)}%`, height: 18 }} title={de ? "Sollstunden" : "Target hours"} />
                       </div>
                     </div>
                     <div className="lg:text-right">
-                      <span className="inline-flex min-w-[84px] items-center justify-center rounded-lg px-2.5 py-1 text-sm font-bold tabular-nums" style={{ background: `${diffColor(entry.diff_hours)}22`, color: diffColor(entry.diff_hours) }}>{signed(entry.diff_hours)} h</span>
+                      <span className="inline-flex min-w-[84px] items-center justify-center rounded-lg px-2.5 py-1 text-sm font-bold tabular-nums" style={{ background: soft(diffColor(entry.diff_hours)), color: diffColor(entry.diff_hours) }}>{signed(entry.diff_hours)} h</span>
                     </div>
                     <MonthBars months={entry.months} labels={monthLabels} />
                     <div className="flex flex-wrap gap-1.5">
                       <Chip icon={<Moon className="h-3.5 w-3.5" />} value={entry.night_shifts} label={de ? "Nacht" : "Night"} color={NIGHT} />
                       <Chip icon={<Sunset className="h-3.5 w-3.5" />} value={entry.late_shifts} label={de ? "Spät" : "Late"} color={LATE} />
                       <Chip icon={<Sunrise className="h-3.5 w-3.5" />} value={entry.early_shifts} label={de ? "Früh" : "Early"} color={EARLY} />
-                      <Chip icon={<Sun className="h-3.5 w-3.5" />} value={entry.weekend_days} label={de ? "Wochenende" : "Weekend"} color="#6fd0e8" />
-                      <Chip icon={<CalendarDays className="h-3.5 w-3.5" />} value={entry.holiday_days} label={de ? "Feiertag" : "Holiday"} color="#e08ab4" />
+                      <Chip icon={<Sun className="h-3.5 w-3.5" />} value={entry.weekend_days} label={de ? "Wochenende" : "Weekend"} color={PLAIN} />
+                      <Chip icon={<CalendarDays className="h-3.5 w-3.5" />} value={entry.holiday_days} label={de ? "Feiertag" : "Holiday"} color={PLAIN} />
                       <Chip icon={<Palmtree className="h-3.5 w-3.5" />} value={entry.absence_days.total} label={de ? "Abwesend" : "Absent"} color={GOOD} />
                     </div>
                     <ChevronDown className={`hidden h-4 w-4 text-slate-500 transition-transform lg:block ${isOpen ? "rotate-180" : ""}`} />

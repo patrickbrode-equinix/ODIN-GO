@@ -37,7 +37,7 @@ export function validateTvLayout(raw) {
         if (!TV_SLIDE_CATEGORIES.includes(item?.category)) return { error: `Unbekannte Kategorie: ${item?.category}` };
         const duration = Math.round(Number(item.durationSeconds));
         if (!Number.isFinite(duration) || duration < 3 || duration > 3600) return { error: 'Anzeigedauer muss zwischen 3 und 3600 Sekunden liegen' };
-        items.push({ category: item.category, durationSeconds: duration });
+        items.push({ category: item.category, durationSeconds: duration, ...(item.pinned === true ? { pinned: true } : {}) });
       }
       return { value: { kind: 'zone', id, items } };
     }

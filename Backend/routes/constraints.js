@@ -5,6 +5,7 @@
 import express from "express";
 import db from "../db.js";
 import { requireAuth } from "../middleware/authMiddleware.js";
+import { currentShiftCode } from "../lib/legacyShiftCodes.js";
 import { requirePageAccess } from "../middleware/requirePageAccess.js";
 
 const router = express.Router();
@@ -62,7 +63,7 @@ export async function recomputeConstraintsInternal(monthLabel) {
             // RULE: NO_NIGHT
             if (rules.no_night) {
                 for (const [day, code] of Object.entries(empShifts)) {
-                    if (code === 'N' || code === 'NK') {
+                    if (currentShiftCode(code) === 'N') {
                         violations.push({
                             employee_name: empName,
                             date: new Date(year, monthIdx, Number(day)).toISOString().split('T')[0],
@@ -111,7 +112,7 @@ export async function recomputeConstraintsInternal(monthLabel) {
             if (rules.only_early) {
                 for (const [day, code] of Object.entries(empShifts)) {
                     // Allowed: E1, E2, FS, ABW. Forbidden: L1, L2, N
-                    if (['L1', 'L2', 'N', 'NK'].includes(code)) {
+                    if (['L1', 'L2', 'N'].includes(currentShiftCode(code))) {
                         violations.push({
                             employee_name: empName,
                             date: new Date(year, monthIdx, Number(day)).toISOString().split('T')[0],

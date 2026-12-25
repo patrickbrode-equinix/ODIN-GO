@@ -57,6 +57,6 @@ describe("Excel export options", () => {
   });
 
   it("falls back to everything when nothing is stored", () => {
-    expect(loadExcelInclude()).toEqual({ hours: true, wishes: true, wishStatus: true });
+    expect(loadExcelInclude()).toEqual({ hours: true, wishes: true, wishStatus: true, explanation: false });
   });
 });

@@ -9,12 +9,17 @@ import { requireAuth, requireVerifiedIdentity } from '../middleware/authMiddlewa
 import { requirePageAccess } from '../middleware/requirePageAccess.js';
 import pool from '../db.js';
 import { PERSONAL_AVOID_KEY_PREFIX, mayKeepPersonalAvoidList } from '../lib/fixedEmployeeRules.js';
+import {
+  describePreferenceConflicts, loadPreferenceContext, loadQuotaProgress, parsePreferenceInput, readNewPreferenceFields, savePreferences,
+} from '../services/employeePreferences.js';
+import optimizationRoutes from './shiftplanOptimization.js';
 import { ensureShiftplanSchema } from '../lib/ensureShiftplanSchema.js';
 import { loadWishSettings } from '../lib/wishSettings.js';
 import { analyzePlanningHealth } from '../lib/planningHealth.js';
 import { isDateKey, vacationSummary } from '../lib/vacationDays.js';
 import { recomputeConflictsInternal } from './absences.js';
-import { normalizeFreeDaysAfter, normalizeShortNightSeriesDays, sanitizeShiftModes } from '../lib/shiftDefinitionInput.js';
+import { isLegacyShiftCode } from '../lib/legacyShiftCodes.js';
+import { normalizeFreeDaysAfter, sanitizeShiftModes } from '../lib/shiftDefinitionInput.js';
 import { DEFAULT_SHIFT_DEFINITIONS,DEFAULT_STAFFING_RULES, STAFFING_SHIFT_TYPES, getPaidShiftHours } from '../lib/shiftDefaults.js';
 
 import {
@@ -25,6 +30,7 @@ import {
 } from '../lib/staffingLimits.js';
 
 const router = express.Router();
+const query = (text, params) => pool.query(text, params);
 router.use(requireAuth);
 router.use(async (_req, _res, next) => {
   try {
@@ -34,6 +40,19 @@ router.use(async (_req, _res, next) => {
     next(error);
   }
 });
+
+router.use(optimizationRoutes);
+
+function canViewUserManagement(user) {
+  return user?.is_root === true || (user?.approved === true && ['view', 'write', 'manage'].includes(user?.accessPolicy?.user_management));
+}
+
+/** Optional target staffing between minimum and maximum. Returns null (no target) or the number, NaN when invalid. */
+function parseTargetCount(raw, minCount, maxCount) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const target = Number(raw);
+  return Number.isInteger(target) && target >= minCount && (maxCount === null || target <= maxCount) ? target : NaN;
+}
 
 function normalizeFixedShiftType(value) {
   const normalized = String(value || '').trim().toLowerCase();
@@ -134,7 +153,7 @@ router.get('/definitions', async (_req, res) => {
       GROUP BY definition.id
       ORDER BY definition.sort_order, definition.code
     `);
-    res.json({ ok: true, definitions: rows });
+    res.json({ ok: true, definitions: rows.filter((definition) => !isLegacyShiftCode(definition.code)) });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
@@ -193,77 +212,6 @@ router.delete('/definitions/:id/day-overrides/:weekday', requirePageAccess('shif
     res.json({ ok: true, deleted: rows[0] });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
-  }
-});
-
-/* ------------------------------------------------ */
-/* SHORT NIGHT OPTIONS                               */
-/* ------------------------------------------------ */
-
-router.get('/short-night-options', async (_req, res) => {
-  try {
-    const [rotationResult, definitionResult] = await Promise.all([
-      pool.query('SELECT short_night_mode_enabled, short_night_free_days_after, night_planning_mode FROM shift_rotation_rules WHERE id = 1'),
-      pool.query("SELECT id, code, name, short_name, start_time, end_time, start_day_offset, end_day_offset, duration_hours, series_days, color_hex FROM shift_definitions WHERE UPPER(code) = 'NK' LIMIT 1"),
-    ]);
-    const definition = definitionResult.rows[0] || null;
-    res.json({
-      ok: true,
-      options: {
-        mode: String(rotationResult.rows[0]?.night_planning_mode || (rotationResult.rows[0]?.short_night_mode_enabled ? 'SHORT_ONLY' : 'MIXED')),
-        enabled: String(rotationResult.rows[0]?.night_planning_mode || '') !== 'SEVEN_DAY_ONLY',
-        free_days_after: Number(rotationResult.rows[0]?.short_night_free_days_after ?? 2),
-        start_time: String(definition?.start_time || '21:45').slice(0, 5),
-        end_time: String(definition?.end_time || '06:45').slice(0, 5),
-        start_day_offset: Number(definition?.start_day_offset ?? 0),
-        end_day_offset: Number(definition?.end_day_offset ?? 1),
-        duration_hours: Number(definition?.duration_hours ?? 9),
-        series_days: normalizeShortNightSeriesDays(definition?.series_days, 3),
-      },
-    });
-  } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
-  }
-});
-
-router.put('/short-night-options', requirePageAccess('shiftplan_control', 'write'), async (req, res) => {
-  let client;
-  try {
-    const start_time = String(req.body?.start_time || '21:45').slice(0, 5);
-    const end_time = String(req.body?.end_time || '06:45').slice(0, 5);
-    const free_days_after = Math.max(0, Math.min(14, Number.parseInt(String(req.body?.free_days_after), 10) || 0));
-    const series_days = normalizeShortNightSeriesDays(req.body?.series_days, 3);
-    const requestedMode = String(req.body?.mode || '').trim().toUpperCase();
-    const mode = ['SEVEN_DAY_ONLY', 'SHORT_ONLY', 'MIXED'].includes(requestedMode)
-      ? requestedMode
-      : (req.body?.enabled === true ? 'SHORT_ONLY' : req.body?.enabled === false ? 'SEVEN_DAY_ONLY' : 'MIXED');
-    const enabled = mode !== 'SEVEN_DAY_ONLY';
-    const validationError = validateShiftDefinitionInput({
-      shift_type: 'night', start_time, end_time, duration_hours: getDurationHours({ startTime: start_time, endTime: end_time, startDayOffset: 0, endDayOffset: 1 }), min_staff: 1, max_staff: 3, applicable_days: [0, 1, 2, 3, 4, 5, 6],
-    });
-    if (validationError) return res.status(400).json({ ok: false, error: validationError });
-
-    const duration_hours = getDurationHours({ startTime: start_time, endTime: end_time, startDayOffset: 0, endDayOffset: 1 });
-    client = await pool.connect();
-    await client.query('BEGIN');
-    await client.query(
-      'UPDATE shift_rotation_rules SET short_night_mode_enabled = $1, short_night_free_days_after = $2, night_planning_mode = $3, updated_at = NOW() WHERE id = 1',
-      [mode === 'SHORT_ONLY', free_days_after, mode]
-    );
-    const { rows } = await client.query(
-      `INSERT INTO shift_definitions (code, name, short_name, shift_type, start_time, end_time, start_day_offset, end_day_offset, duration_hours, series_days, min_staff, max_staff, color_hex, is_active, sort_order, applicable_days)
-       VALUES ('NK', 'Kurze Nachtschicht', 'NK', 'night', $1, $2, 0, 1, $3, $5::smallint, 1, 3, '#2563eb', $4, 999, '[0,1,2,3,4,5,6]'::jsonb)
-       ON CONFLICT (code) DO UPDATE SET start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time, start_day_offset = 0, end_day_offset = 1, duration_hours = EXCLUDED.duration_hours, series_days = EXCLUDED.series_days, color_hex = EXCLUDED.color_hex, is_active = EXCLUDED.is_active
-       RETURNING *`,
-      [start_time, end_time, duration_hours, enabled, series_days]
-    );
-    await client.query('COMMIT');
-    res.json({ ok: true, options: { mode, enabled, free_days_after, start_time, end_time, start_day_offset: 0, end_day_offset: 1, duration_hours, series_days }, definition: rows[0] });
-  } catch (err) {
-    if (client) await client.query('ROLLBACK').catch(() => {});
-    res.status(500).json({ ok: false, error: err.message });
-  } finally {
-    client?.release();
   }
 });
 
@@ -363,7 +311,7 @@ router.delete('/definitions/:id', requirePageAccess('shiftplan_control', 'write'
 
 async function loadStaffingRuleRows(client = pool) {
   const { rows } = await client.query(
-    'SELECT shift_type, min_count, max_count FROM staffing_rules WHERE LOWER(shift_type) = ANY($1::text[])',
+    'SELECT shift_type, min_count, max_count, target_count FROM staffing_rules WHERE LOWER(shift_type) = ANY($1::text[])',
     [STAFFING_SHIFT_TYPES]
   );
   return STAFFING_SHIFT_TYPES.map((shiftType) => {
@@ -372,16 +320,18 @@ async function loadStaffingRuleRows(client = pool) {
       shift_type: shiftType,
       min_count: row ? Number(row.min_count) : 0,
       max_count: row && row.max_count !== null && row.max_count !== undefined ? Number(row.max_count) : null,
+      target_count: row && row.target_count !== null && row.target_count !== undefined ? Number(row.target_count) : null,
     };
   });
 }
 
-async function upsertStaffingRule(client, shiftType, minCount, maxCount) {
+async function upsertStaffingRule(client, shiftType, minCount, maxCount, targetCount = undefined) {
   await client.query(
-    `INSERT INTO staffing_rules (shift_type, min_count, max_count)
-     VALUES ($1, $2, $3)
-     ON CONFLICT (shift_type) DO UPDATE SET min_count = EXCLUDED.min_count, max_count = EXCLUDED.max_count`,
-    [shiftType, minCount, maxCount]
+    `INSERT INTO staffing_rules (shift_type, min_count, max_count, target_count)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (shift_type) DO UPDATE SET min_count = EXCLUDED.min_count, max_count = EXCLUDED.max_count,
+       target_count = CASE WHEN $5::boolean THEN EXCLUDED.target_count ELSE staffing_rules.target_count END`,
+    [shiftType, minCount, maxCount, targetCount ?? null, targetCount !== undefined]
   );
 }
 
@@ -389,7 +339,7 @@ async function upsertStaffingRule(client, shiftType, minCount, maxCount) {
 async function loadStaffingDayLimitRows(client = pool) {
   let rows = [];
   try {
-    ({ rows } = await client.query('SELECT day_context, shift_type, min_count, max_count FROM staffing_day_limits'));
+    ({ rows } = await client.query('SELECT day_context, shift_type, min_count, max_count, target_count FROM staffing_day_limits'));
   } catch (err) {
     console.warn('staffing_day_limits unavailable, using defaults:', err.message);
   }
@@ -399,15 +349,17 @@ async function loadStaffingDayLimitRows(client = pool) {
     shift_type: shiftType,
     min_count: map[context][shiftType].min_count,
     max_count: map[context][shiftType].max_count,
+    target_count: rows.find((row) => row.day_context === context && row.shift_type === shiftType)?.target_count ?? null,
   })));
 }
 
-async function upsertStaffingDayLimit(client, context, shiftType, minCount, maxCount) {
+async function upsertStaffingDayLimit(client, context, shiftType, minCount, maxCount, targetCount = undefined) {
   await client.query(
-    `INSERT INTO staffing_day_limits (day_context, shift_type, min_count, max_count)
-     VALUES ($1, $2, $3, $4)
-     ON CONFLICT (day_context, shift_type) DO UPDATE SET min_count = EXCLUDED.min_count, max_count = EXCLUDED.max_count`,
-    [context, shiftType, minCount, maxCount]
+    `INSERT INTO staffing_day_limits (day_context, shift_type, min_count, max_count, target_count)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (day_context, shift_type) DO UPDATE SET min_count = EXCLUDED.min_count, max_count = EXCLUDED.max_count,
+       target_count = CASE WHEN $6::boolean THEN EXCLUDED.target_count ELSE staffing_day_limits.target_count END`,
+    [context, shiftType, minCount, maxCount, targetCount ?? null, targetCount !== undefined]
   );
 }
 
@@ -442,7 +394,9 @@ router.put('/staffing-rules', requirePageAccess('shiftplan_control', 'write'), a
     if (maxCount !== null && (!Number.isInteger(maxCount) || maxCount < minCount)) {
       return res.status(400).json({ ok: false, error: 'Die Maximalbesetzung darf die Mindestbesetzung nicht unterschreiten' });
     }
-    normalized.push({ shiftType, minCount, maxCount });
+    const targetCount = rule?.target_count === undefined ? undefined : parseTargetCount(rule.target_count, minCount, maxCount);
+    if (Number.isNaN(targetCount)) return res.status(400).json({ ok: false, error: 'Die Zielbesetzung muss zwischen Mindest- und Maximalbesetzung liegen' });
+    normalized.push({ shiftType, minCount, maxCount, targetCount });
   }
   const dayLimitInput = Array.isArray(req.body?.day_limits) ? req.body.day_limits : [];
   const normalizedDayLimits = [];
@@ -459,14 +413,16 @@ router.put('/staffing-rules', requirePageAccess('shiftplan_control', 'write'), a
     if (maxCount !== null && (!Number.isInteger(maxCount) || maxCount < minCount)) {
       return res.status(400).json({ ok: false, error: 'Die Maximalbesetzung darf die Mindestbesetzung nicht unterschreiten' });
     }
-    normalizedDayLimits.push({ context, shiftType, minCount, maxCount });
+    const targetCount = limit?.target_count === undefined ? undefined : parseTargetCount(limit.target_count, minCount, maxCount);
+    if (Number.isNaN(targetCount)) return res.status(400).json({ ok: false, error: 'Die Zielbesetzung muss zwischen Mindest- und Maximalbesetzung liegen' });
+    normalizedDayLimits.push({ context, shiftType, minCount, maxCount, targetCount });
   }
   let client;
   try {
     client = await pool.connect();
     await client.query('BEGIN');
-    for (const rule of normalized) await upsertStaffingRule(client, rule.shiftType, rule.minCount, rule.maxCount);
-    for (const limit of normalizedDayLimits) await upsertStaffingDayLimit(client, limit.context, limit.shiftType, limit.minCount, limit.maxCount);
+    for (const rule of normalized) await upsertStaffingRule(client, rule.shiftType, rule.minCount, rule.maxCount, rule.targetCount);
+    for (const limit of normalizedDayLimits) await upsertStaffingDayLimit(client, limit.context, limit.shiftType, limit.minCount, limit.maxCount, limit.targetCount);
     await client.query('COMMIT');
     res.json({ ok: true, rules: await loadStaffingRuleRows(), day_limits: await loadStaffingDayLimitRows() });
   } catch (err) {
@@ -509,12 +465,12 @@ router.post('/defaults/reset', requirePageAccess('shiftplan_control', 'write'), 
     if (scope !== 'definitions' && !requestedCode) {
       for (const shiftType of STAFFING_SHIFT_TYPES) {
         const defaults = DEFAULT_STAFFING_RULES[shiftType];
-        await upsertStaffingRule(client, shiftType, defaults.min_count, defaults.max_count);
+        await upsertStaffingRule(client, shiftType, defaults.min_count, defaults.max_count, null);
       }
       for (const context of STAFFING_DAY_LIMIT_CONTEXTS) {
         for (const shiftType of STAFFING_DAY_LIMIT_TYPES) {
           const defaults = DEFAULT_STAFFING_DAY_LIMITS[context][shiftType];
-          await upsertStaffingDayLimit(client, context, shiftType, defaults.min_count, defaults.max_count);
+          await upsertStaffingDayLimit(client, context, shiftType, defaults.min_count, defaults.max_count, null);
         }
       }
     }
@@ -690,17 +646,13 @@ router.get('/rotation-rules', async (_req, res) => {
 
 router.put('/rotation-rules', requirePageAccess('shiftplan_control', 'write'), async (req, res) => {
   try {
-    const { max_consecutive_same, max_consecutive_workdays, min_free_after_streak, night_to_early_forbidden, late_to_early_forbidden, min_hours_between_shifts, max_nights_per_month, max_weekends_per_month, weekend_rule, free_days_after_night, free_days_after_weekend, stability_priority, max_shift_type_changes_per_month, min_free_weekends_per_month, min_recovery_days_after_shift_change, night_next_workday, night_next_shift_code, late_before_night_required, short_night_mode_enabled, short_night_free_days_after } = req.body;
+    const { max_consecutive_same, max_consecutive_workdays, min_free_after_streak, night_to_early_forbidden, late_to_early_forbidden, min_hours_between_shifts, max_nights_per_month, max_weekends_per_month, weekend_rule, free_days_after_night, free_days_after_weekend, stability_priority, max_shift_type_changes_per_month, min_free_weekends_per_month, min_recovery_days_after_shift_change, night_next_workday, night_next_shift_code, late_before_night_required } = req.body;
     if (Number(max_consecutive_same) < 1 || Number(max_consecutive_workdays) < 1) {
       return res.status(400).json({ ok: false, error: 'Die Grenzen für aufeinanderfolgende Schichten und Arbeitstage müssen mindestens 1 sein' });
     }
-    // 0 is a valid value (no free days) and must not fall through to the fallbacks.
-    const shortNightFreeDaysRaw = [Number.parseInt(short_night_free_days_after, 10), Number.parseInt(free_days_after_night, 10)]
-      .find((value) => Number.isFinite(value));
-    const shortNightFreeDaysAfter = Math.max(0, Math.min(14, shortNightFreeDaysRaw ?? 2));
     const { rows } = await pool.query(
-      `UPDATE shift_rotation_rules SET max_consecutive_same=$1, max_consecutive_workdays=$2, min_free_after_streak=$3, night_to_early_forbidden=$4, late_to_early_forbidden=$5, min_hours_between_shifts=$6, max_nights_per_month=$7, max_weekends_per_month=$8, weekend_rule=$9, free_days_after_night=$10, free_days_after_weekend=$11, stability_priority=$12, max_shift_type_changes_per_month=$13, min_free_weekends_per_month=$14, min_recovery_days_after_shift_change=$15, night_next_workday=$16, night_next_shift_code=$17, late_before_night_required=$18, short_night_mode_enabled=$19, short_night_free_days_after=$20, updated_at=NOW() WHERE id=1 RETURNING *`,
-      [max_consecutive_same, max_consecutive_workdays, min_free_after_streak, night_to_early_forbidden, late_to_early_forbidden, min_hours_between_shifts, max_nights_per_month, max_weekends_per_month, weekend_rule, free_days_after_night, free_days_after_weekend, stability_priority, max_shift_type_changes_per_month, min_free_weekends_per_month, min_recovery_days_after_shift_change, Math.max(0, Math.min(6, Number.parseInt(night_next_workday, 10) || 0)), night_next_shift_code || null, Boolean(late_before_night_required), Boolean(short_night_mode_enabled), shortNightFreeDaysAfter]
+      `UPDATE shift_rotation_rules SET max_consecutive_same=$1, max_consecutive_workdays=$2, min_free_after_streak=$3, night_to_early_forbidden=$4, late_to_early_forbidden=$5, min_hours_between_shifts=$6, max_nights_per_month=$7, max_weekends_per_month=$8, weekend_rule=$9, free_days_after_night=$10, free_days_after_weekend=$11, stability_priority=$12, max_shift_type_changes_per_month=$13, min_free_weekends_per_month=$14, min_recovery_days_after_shift_change=$15, night_next_workday=$16, night_next_shift_code=$17, late_before_night_required=$18, updated_at=NOW() WHERE id=1 RETURNING *`,
+      [max_consecutive_same, max_consecutive_workdays, min_free_after_streak, night_to_early_forbidden, late_to_early_forbidden, min_hours_between_shifts, max_nights_per_month, max_weekends_per_month, weekend_rule, free_days_after_night, free_days_after_weekend, stability_priority, max_shift_type_changes_per_month, min_free_weekends_per_month, min_recovery_days_after_shift_change, Math.max(0, Math.min(6, Number.parseInt(night_next_workday, 10) || 0)), night_next_shift_code || null, Boolean(late_before_night_required)]
     );
     res.json({ ok: true, rules: rows[0] });
   } catch (err) {
@@ -870,6 +822,7 @@ router.get('/employee-preferences', requireVerifiedIdentity, async (req, res) =>
     ]);
     const { blockedDaysEnabled, colleaguesEnabled: preferredColleaguesEnabled } = wishSwitches;
     const preference = preferenceResult.rows[0] || null;
+    const context = await loadPreferenceContext(query, userId);
     const [colleagueOptionsResult] = await Promise.all([
       pool.query(
         `SELECT id, first_name, last_name
@@ -889,7 +842,11 @@ router.get('/employee-preferences', requireVerifiedIdentity, async (req, res) =>
         id: row.id,
         name: [row.last_name, row.first_name].filter(Boolean).join(', '),
       })),
-      preferences: preference,
+      preferences: preference ? { ...preference, ...readNewPreferenceFields(preference) } : null,
+      specialRule: context.specialRule,
+      rules: context.rules,
+      conflicts: describePreferenceConflicts(preference, context),
+      quotaProgress: await loadQuotaProgress(query, userId, preference?.shift_quotas, { weekendCounts: context.rules.weekendLateCountsToQuota }),
     });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
@@ -962,92 +919,40 @@ router.get('/employee-preferences/all', requirePageAccess('shiftplan_control', '
   }
 });
 
+// Contradiction check without saving, used by the wish page and the user management while editing.
+router.post('/employee-preferences/check', requireVerifiedIdentity, async (req, res) => {
+  try {
+    const ownId = Number(req.user?.id);
+    const targetId = Number(req.body?.userId) || ownId;
+    if (targetId !== ownId && !canViewUserManagement(req.user)) return res.status(403).json({ ok: false, error: 'Keine Berechtigung' });
+    const parsed = parsePreferenceInput(req.body?.preferences || {}, { userId: targetId });
+    if (parsed.error) return res.json({ ok: true, error: parsed.error, conflicts: [] });
+    res.json({ ok: true, conflicts: describePreferenceConflicts(parsed.values, await loadPreferenceContext(query, targetId)) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 router.put('/employee-preferences', requireVerifiedIdentity, async (req, res) => {
   try {
     const userId = req.user?.id;
     if (!userId) return res.status(401).json({ ok: false, error: 'Nicht autorisiert' });
-    const { preferred_shifts, unwanted_shifts, preferred_holidays, max_nights_per_month, max_weekends_per_month, blocked_days, night_model } = req.body;
-    // Half shifts are operational planning details, not employee-selectable preferences.
-    // Filter them server-side as well so stale browser bundles cannot reintroduce them.
-    const employeePreferenceExcludedShiftCodes = new Set(['HE1', 'HE2', 'HL1', 'HL2']);
-    // Wishes refer to the base shift: weekend variants and NK are mapped (E1WE -> E1, L1WE -> L1, NK -> N).
-    const baseShiftCodes = { E1SA: 'E1', E1WE: 'E1', E2SA: 'E2', E2WE: 'E2', L1WE: 'L1', NK: 'N', NS: 'N' };
-    const sanitizeShiftCodes = (value) => Array.isArray(value)
-      ? [...new Set(value.map((code) => String(code || '').trim().toUpperCase())
-        .map((code) => baseShiftCodes[code] || code)
-        .filter((code) => code && !employeePreferenceExcludedShiftCodes.has(code)))]
-      : [];
-    const parsedNightBlockLimit = Number.parseInt(String(max_nights_per_month ?? ''), 10);
-    const maxNightShiftsPerMonth = Number.isInteger(parsedNightBlockLimit) && parsedNightBlockLimit > 0
-      ? Math.min(parsedNightBlockLimit, 21)
-      : null;
-    const parsedWeekendBlockLimit = Number.parseInt(String(max_weekends_per_month ?? ''), 10);
-    const maxWeekendBlocksPerMonth = Number.isInteger(parsedWeekendBlockLimit) && parsedWeekendBlockLimit > 0
-      ? Math.min(parsedWeekendBlockLimit, 3)
-      : null;
-    const normalizedNightModel = String(night_model || 'SEVEN_DAY').trim().toUpperCase();
-    if (!['SEVEN_DAY', 'SHORT'].includes(normalizedNightModel)) {
-      return res.status(400).json({ ok: false, error: 'Ungültiges Nachtschicht-Modell' });
-    }
-    const sanitizedBlockedDays = Array.isArray(blocked_days)
-      ? [...new Set(blocked_days.map((day) => Number.parseInt(String(day), 10)).filter((day) => Number.isInteger(day) && day >= 0 && day <= 6))]
-      : [];
-    const monthly_preferences = req.body.monthly_preferences && typeof req.body.monthly_preferences === 'object' && !Array.isArray(req.body.monthly_preferences)
-      ? Object.fromEntries(Object.entries(req.body.monthly_preferences).filter(([key, value]) => /^\d{4}-(0[1-9]|1[0-2])$/.test(key) && value && typeof value === 'object').map(([key, value]) => [key, {
-          preferred_shifts: sanitizeShiftCodes(value.preferred_shifts).slice(0, 20),
-          unwanted_shifts: sanitizeShiftCodes(value.unwanted_shifts).slice(0, 20),
-        }]).filter(([, entry]) => entry.preferred_shifts.length > 0 || entry.unwanted_shifts.length > 0))
-      : {};
-
-    const requestedColleagueIds = Array.isArray(req.body.preferred_colleagues)
-      ? [...new Set(req.body.preferred_colleagues.map((id) => Number.parseInt(String(id), 10)).filter((id) => Number.isInteger(id) && id > 0 && id !== userId))]
-      : [];
-    if (requestedColleagueIds.length > 4) {
-      return res.status(400).json({ ok: false, error: 'Es können maximal vier Wunschkollegen ausgewählt werden.' });
-    }
-    const existingColleagues = requestedColleagueIds.length
-      ? await pool.query('SELECT id FROM users WHERE id = ANY($1::int[]) AND is_root = FALSE', [requestedColleagueIds])
-      : { rows: [] };
-    const existingColleagueIds = new Set(existingColleagues.rows.map((row) => row.id));
-    const preferredColleagues = requestedColleagueIds.filter((id) => existingColleagueIds.has(id));
-
-    const { rows } = await pool.query(
-      `INSERT INTO employee_preferences (user_id, preferred_shifts, unwanted_shifts, preferred_holidays, max_nights_per_month, max_weekends_per_month, preferred_days, blocked_days, avoid_colleagues, workload_preference, notes, monthly_preferences, night_model, preferred_colleagues, updated_at)
-       VALUES ($1, $2::jsonb, $3::jsonb, $4::jsonb, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, $12::jsonb, $13, COALESCE($14::jsonb, '[]'::jsonb), NOW())
-       ON CONFLICT (user_id) DO UPDATE SET
-         preferred_shifts = $2::jsonb,
-         unwanted_shifts = $3::jsonb,
-         preferred_holidays = $4::jsonb,
-         max_nights_per_month = $5,
-         max_weekends_per_month = $6,
-         preferred_days = $7::jsonb,
-         blocked_days = $8::jsonb,
-         avoid_colleagues = $9::jsonb,
-          workload_preference = $10,
-          notes = employee_preferences.notes,
-          monthly_preferences = $12::jsonb,
-          night_model = $13,
-          preferred_colleagues = COALESCE($14::jsonb, employee_preferences.preferred_colleagues),
-          updated_at = NOW()
-       RETURNING *`,
-      [
-        userId,
-        JSON.stringify(sanitizeShiftCodes(preferred_shifts)),
-        JSON.stringify(sanitizeShiftCodes(unwanted_shifts)),
-        JSON.stringify(Array.isArray(preferred_holidays) ? preferred_holidays : []),
-        maxNightShiftsPerMonth,
-        maxWeekendBlocksPerMonth,
-        JSON.stringify([]),
-        JSON.stringify(sanitizedBlockedDays),
-        JSON.stringify([]),
-        'normal',
-        null,
-        JSON.stringify(monthly_preferences),
-        normalizedNightModel,
-        req.body.preferred_colleagues === undefined ? null : JSON.stringify(preferredColleagues),
-      ]
-    );
-    res.json({ ok: true, preferences: rows[0] });
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    // The page always sends the complete form, so a missing classic field means "empty" as before. The newer fields and
+    // the colleagues keep their stored value when an older browser bundle does not send them.
+    const parsed = parsePreferenceInput({
+      preferred_shifts: [], unwanted_shifts: [], preferred_holidays: [], blocked_days: [], monthly_preferences: {},
+      max_nights_per_month: null, max_weekends_per_month: null,
+      ...body,
+    }, { userId });
+    if (parsed.error) return res.status(400).json({ ok: false, error: parsed.error });
+    const { values } = parsed;
+    values.monthly_preferences = Object.fromEntries(Object.entries(values.monthly_preferences).filter(([, entry]) => entry.preferred_shifts.length > 0 || entry.unwanted_shifts.length > 0));
+    // Fields without an input on the page.
+    Object.assign(values, { preferred_days: [], avoid_colleagues: [], workload_preference: 'normal' });
+    const { row } = await savePreferences({ query, userId, values });
+    const context = await loadPreferenceContext(query, userId);
+    res.json({ ok: true, preferences: { ...row, ...readNewPreferenceFields(row) }, conflicts: describePreferenceConflicts(row, context) });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }

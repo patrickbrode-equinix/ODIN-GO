@@ -75,7 +75,7 @@ const STAFFING_RESULT_TYPES = ['early', 'late', 'night'];
 
 // POST /api/staffing/recompute
 // Body: { year, month } (month 1-12). Counts distinct employees per day and
-// shift type (early / late / night; N and NK both count as night) and compares
+// shift type (early / late / night) and compares
 // them with staffing_rules.min_count.
 router.post('/recompute', requireAuth, async (req, res) => {
     const year = Number.parseInt(String(req.body?.year ?? ''), 10);

@@ -89,6 +89,12 @@ export interface TvTopBar {
   } | null;
 }
 
+/** A topic of the meeting that somebody has put on the screen, with its latest contributions. */
+export interface TvMeetingTopic {
+  id: number; title: string; meetingDate: string; more: number;
+  entries: Array<{ kind: "statement" | "update"; speaker: string; body: string; createdAt: string }>;
+}
+
 export interface DisplayDataResponse {
   ok: boolean;
   generatedAt: string;
@@ -103,6 +109,8 @@ export interface DisplayDataResponse {
   escalations: { pages: unknown[][]; total: number };
   ideas: { pages: unknown[][]; total: number };
   weeklyActions: { pages: unknown[][]; total: number };
+  /** Missing on an older server. */
+  meeting?: { pages: TvMeetingTopic[][]; total: number };
 }
 
 export interface TvSessionStatus {

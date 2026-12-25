@@ -22,7 +22,7 @@ function codeType(code) {
   const normalized = String(code || '').trim().toUpperCase();
   if (['E1', 'E2', 'E1SA', 'E1WE', 'E2SA', 'E2WE', 'EARLY'].includes(normalized)) return 'early';
   if (['L1', 'L2', 'L1WE', 'LATE'].includes(normalized)) return 'late';
-  if (['N', 'NK', 'NS', 'NIGHT'].includes(normalized)) return 'night';
+  if (['N', 'NS', 'NIGHT'].includes(normalized)) return 'night';
   return null;
 }
 
@@ -232,8 +232,8 @@ export function analyzePlanningHealth({
       const outside = asList(entry.other_shift_codes).map((code) => String(code).toUpperCase());
       if (outside.includes('NIGHT')) {
         add(`dbs-outside-night-${entry.employee_name}`, 'info', 'special',
-          `${entry.employee_name}: Außerhalb von DBS sind keine 7-Tage-Blöcke erlaubt. Die Auswahl „Nachtschicht" gilt daher nur für kurze Nachtblöcke.`,
-          `${entry.employee_name}: no seven-day blocks outside DBS. The "night shift" choice only applies to short night blocks.`);
+          `${entry.employee_name}: Außerhalb von DBS sind keine 7-Tage-Blöcke erlaubt. Die Auswahl „Nachtschicht" bleibt daher ohne Wirkung.`,
+          `${entry.employee_name}: no seven-day blocks outside DBS. The "night shift" choice therefore has no effect.`);
       }
     }
   }

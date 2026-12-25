@@ -10,6 +10,8 @@ import express from "express";
 
 import db from "../db.js";
 import { validateTvLayout } from "../lib/tvLayout.js";
+import { isActionOverdue } from "../lib/operationsOverdue.js";
+import { hasValidPeriod, INVALID_PERIOD } from "../lib/logQuery.js";
 
 const SCREENSAVER_MODES = ["off", "when_empty", "always"];
 import { requireAuth } from "../middleware/authMiddleware.js";
@@ -46,6 +48,7 @@ const OPEN_TO_ALL_USERS = [
   { method: /^(GET|POST|PUT|DELETE)$/, path: /^\/handovers(\/\d+)?$/ },
   { method: /^(GET|POST|PUT|DELETE)$/, path: /^\/ideas(\/\d+)?$/ },
   { method: /^GET$/, path: /^\/idea-categories$/ },
+  { method: /^GET$/, path: /^\/people$/ },
 ];
 router.use((req, res, next) => {
   const open = OPEN_TO_ALL_USERS.some((rule) => rule.method.test(req.method) && rule.path.test(req.path));
@@ -53,8 +56,26 @@ router.use((req, res, next) => {
   return requirePageAccess("operations_admin", "write")(req, res, next);
 });
 
+/** Names for the person picker of ideas and notes. Only id and name, because every signed-in person may read it. */
+router.get("/people", async (_req, res) => {
+  try {
+    const { rows } = await db.query(
+      `SELECT id, COALESCE(NULLIF(TRIM(CONCAT_WS(' ', first_name, last_name)), ''), login_name) AS name
+         FROM users WHERE is_root = false ORDER BY name ASC`
+    );
+    res.json({ ok: true, people: rows });
+  } catch (error) {
+    fail(res, 500, error.message);
+  }
+});
+
 function actorOf(req) {
   return req.user?.displayName || req.user?.email || req.user?.loginName || "admin";
+}
+
+/* Optional fields can be emptied: left out = keep, empty = remove. */
+function optional(next, before) {
+  return next === undefined ? before : next || null;
 }
 
 function fail(res, status, error) {
@@ -445,9 +466,9 @@ router.put("/escalations/:id", async (req, res) => {
       [
         clampText(b.title ?? before.title, CHAR_LIMITS.escalationTitle), b.problemDescription ?? before.problemDescription,
         b.supportNeeded ?? before.supportNeeded, b.category ?? before.category,
-        PRIORITIES.includes(b.priority) ? b.priority : before.priority, b.levelId ?? before.levelId,
-        b.responsibleUserId ?? before.responsibleUserId, b.status ?? before.status,
-        b.nextUpdateDue ?? before.nextUpdateDue, b.targetDate ?? before.targetDate,
+        PRIORITIES.includes(b.priority) ? b.priority : before.priority, optional(b.levelId, before.levelId),
+        optional(b.responsibleUserId, before.responsibleUserId), b.status ?? before.status,
+        optional(b.nextUpdateDue, before.nextUpdateDue), optional(b.targetDate, before.targetDate),
         b.visibilityExtension ?? before.visibilityExtension, b.visibilityWeb ?? before.visibilityWeb,
         b.visibilityTv ?? before.visibilityTv, resolvedAt, closedAt, id,
       ]
@@ -576,8 +597,8 @@ router.put("/ideas/:id", async (req, res) => {
       [
         clampText(b.title ?? before.title, CHAR_LIMITS.ideaTitle), clampText(b.description ?? before.description, CHAR_LIMITS.ideaDescription),
         clampText(b.implementationSuggestion ?? before.implementationSuggestion, CHAR_LIMITS.ideaImplementation),
-        b.categoryId ?? before.categoryId, b.status ?? before.status, b.responsibleUserId ?? before.responsibleUserId,
-        b.targetDate ?? before.targetDate, b.comment ?? before.comment, b.visibilityExtension ?? before.visibilityExtension,
+        optional(b.categoryId, before.categoryId), b.status ?? before.status, optional(b.responsibleUserId, before.responsibleUserId),
+        optional(b.targetDate, before.targetDate), optional(b.comment, before.comment), b.visibilityExtension ?? before.visibilityExtension,
         b.visibilityWeb ?? before.visibilityWeb, b.visibilityTv ?? before.visibilityTv, id,
       ]
     );
@@ -679,7 +700,7 @@ router.put("/handovers/:id", async (req, res) => {
         clampText(b.title ?? before.title, CHAR_LIMITS.handoverTitle), clampText(b.description ?? before.description, CHAR_LIMITS.handoverDescription),
         clampText(b.nextAction ?? before.nextAction, CHAR_LIMITS.handoverNextAction), b.sourceShift ?? before.sourceShift,
         b.targetShift ?? before.targetShift, b.category ?? before.category, PRIORITIES.includes(b.priority) ? b.priority : before.priority,
-        b.responsibleUserId ?? before.responsibleUserId, b.status ?? before.status, b.validUntil ?? before.validUntil,
+        optional(b.responsibleUserId, before.responsibleUserId), b.status ?? before.status, optional(b.validUntil, before.validUntil),
         b.keepVisibleUntilResolved ?? before.keepVisibleUntilResolved, b.visibilityExtension ?? before.visibilityExtension,
         b.visibilityWeb ?? before.visibilityWeb, b.visibilityTv ?? before.visibilityTv, resolvedAt, id,
       ]
@@ -721,7 +742,7 @@ const WEEKLY_ACTION_SELECT = `
    GROUP BY a.id`;
 
 function withOverdue(row) {
-  return { ...row, overdue: row.dueDate ? new Date(row.dueDate).getTime() < Date.now() && !["completed", "cancelled"].includes(row.status) : false };
+  return { ...row, overdue: isActionOverdue(row) };
 }
 
 router.get("/weekly-actions", async (req, res) => {
@@ -983,6 +1004,7 @@ router.post("/tv-access/revoke-sessions", async (req, res) => {
 
 router.get("/audit-log", async (req, res) => {
   try {
+    if (!hasValidPeriod(req.query)) return fail(res, 400, INVALID_PERIOD.message);
     const rows = await queryOperationsAuditLog(req.query || {});
     res.json({ ok: true, entries: rows });
   } catch (error) {

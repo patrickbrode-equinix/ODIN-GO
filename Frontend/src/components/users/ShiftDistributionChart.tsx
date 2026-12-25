@@ -12,10 +12,10 @@ export interface DistributionValues {
 
 type Segment = "early" | "late" | "night" | "weekend" | "other";
 const SEGMENTS: Array<{ key: Segment; de: string; en: string; color: string }> = [
-  { key: "early", de: "Früh", en: "Early", color: "#e6b445" },
-  { key: "late", de: "Spät", en: "Late", color: "#4a86e8" },
-  { key: "night", de: "Nacht", en: "Night", color: "#8b6bd6" },
-  { key: "weekend", de: "Wochenende", en: "Weekend", color: "#6fd0e8" },
+  { key: "early", de: "Früh", en: "Early", color: "#ec6a35" },
+  { key: "late", de: "Spät", en: "Late", color: "#eda100" },
+  { key: "night", de: "Nacht", en: "Night", color: "#4a8bea" },
+  { key: "weekend", de: "Wochenende", en: "Weekend", color: "#2bb58a" },
   { key: "other", de: "Sonstige", en: "Other", color: "#9ca3af" },
 ];
 

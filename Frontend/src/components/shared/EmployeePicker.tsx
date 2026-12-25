@@ -11,16 +11,16 @@ let cachedEmployees: EmployeeOption[] | null = null;
 let inflight: Promise<EmployeeOption[]> | null = null;
 
 /** Shared across every Operations screen that needs a list of employees to pick from. */
-async function loadEmployees(): Promise<EmployeeOption[]> {
+export async function loadEmployees(): Promise<EmployeeOption[]> {
   if (cachedEmployees) return cachedEmployees;
   if (!inflight) {
-    inflight = api.get("/admin/users").then((response) => {
-      const rows = Array.isArray(response.data) ? response.data : [];
+    inflight = api.get("/operations/admin/people").then((response) => {
+      const rows = Array.isArray(response.data?.people) ? response.data.people : [];
       cachedEmployees = rows
-        .map((row: any) => ({ id: Number(row.id), name: [row.firstName, row.lastName].filter(Boolean).join(" ") || row.loginName || `#${row.id}` }))
+        .map((row: any) => ({ id: Number(row.id), name: String(row.name || `#${row.id}`) }))
         .sort((a: EmployeeOption, b: EmployeeOption) => a.name.localeCompare(b.name));
-      return cachedEmployees;
-    });
+      return cachedEmployees!;
+    }).finally(() => { inflight = null; });
   }
   return inflight;
 }
@@ -54,7 +54,7 @@ export function EmployeePicker({
     let active = true;
     loadEmployees().then((rows) => {
       if (active) setOptions(rows);
-    });
+    }).catch(() => undefined);
     return () => {
       active = false;
     };
@@ -65,7 +65,7 @@ export function EmployeePicker({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-1.5">
-        {selected.length === 0 && <span className="text-xs text-muted-foreground">{emptyLabel}</span>}
+        {selected.length === 0 && <span className="ops-field-hint">{emptyLabel}</span>}
         {selected.map((id) => (
           <button
             key={id}
@@ -73,7 +73,7 @@ export function EmployeePicker({
             disabled={disabled}
             onClick={() => onChange(selected.filter((entry) => entry !== id))}
             title="Entfernen"
-            className="inline-flex items-center gap-1 rounded-full border border-indigo-400/30 bg-indigo-500/15 px-2.5 py-1 text-xs text-indigo-100 transition hover:bg-indigo-500/25 disabled:opacity-50"
+            className="ops-person"
           >
             {nameOf(id)} <span aria-hidden="true">×</span>
           </button>

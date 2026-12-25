@@ -17,7 +17,7 @@ function buildTeam(avoidIndexes) {
   db.preferences = names.map((name, index) => ({
     user_id: 700 + index, first_name: name.split(' ')[0], last_name: name.split(' ').slice(1).join(' '), provisioned_employee_name: name,
     preferred_shifts: [], unwanted_shifts: [], blocked_days: [], preferred_holidays: [], preferred_days: [],
-    max_nights_per_month: null, max_weekends_per_month: null, night_model: 'SEVEN_DAY', monthly_preferences: {}, preferred_colleagues: [],
+    max_nights_per_month: null, max_weekends_per_month: null, monthly_preferences: {}, preferred_colleagues: [],
   }));
   db.settings.set('shiftplan.dbs_enabled', 'false');
   if (avoidIndexes) db.settings.set(`${PERSONAL_AVOID_KEY_PREFIX}700`, JSON.stringify(avoidIndexes.map((index) => 700 + index)));

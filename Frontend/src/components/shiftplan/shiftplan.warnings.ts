@@ -2,6 +2,7 @@
 /* SHIFTPLAN – UNDERSTAFFING WARNINGS (LOGIC)       */
 /* ------------------------------------------------ */
 
+import { currentShiftCode } from "../../utils/legacyShiftCodes";
 import { EARLY_SHIFT_CODES, LATE_SHIFT_CODES, type Schedule } from "../../store/shiftStore";
 
 export type UnderstaffSeverity = "warning" | "critical";
@@ -241,7 +242,7 @@ export function computeUnderstaffWarnings(
 
       if (EARLY_SHIFT_CODES.includes(code as (typeof EARLY_SHIFT_CODES)[number])) early++;
       if (LATE_SHIFT_CODES.includes(code as (typeof LATE_SHIFT_CODES)[number])) late++;
-      if (code === "N" || code === "NK") night++;
+      if (currentShiftCode(code) === "N") night++;
       if (code === "N") nightLegacy++;
     }
 

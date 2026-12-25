@@ -1,562 +1,246 @@
-/* ---------------------------------------------------- */
-/* PROJECTS MODULE                                      */
-/* Used in InfoModal (Projects tab) + TV Dashboard      */
-/* ---------------------------------------------------- */
-
-import { useEffect, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { CalendarDays, CircleCheck, FolderKanban, Gauge, Pencil, Plus, RotateCcw, Search, Trash2, TriangleAlert, UserRound, UsersRound } from "lucide-react";
 import { api } from "../../api/api";
 import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
-import { getUserDisplayName } from "../../utils/userDisplay";
-import { Button } from "../ui/button";
-import { Input } from "../ui/input";
-import { Label } from "../ui/label";
-import { Textarea } from "../ui/textarea";
-import { FieldHelp } from "../ui/FieldHelp";
-import { matchesSearch } from "../ui/SearchableSelect";
-import { Plus, Pencil, Check, X, FolderKanban, Calendar, User } from "lucide-react";
+import { SearchableSelect, matchesSearch } from "../ui/SearchableSelect";
+import { OpsButton, OpsDialog, OpsEmpty, OpsField, OpsIntro, OpsMore, OpsNotice, OpsPill, OpsSkeleton, OpsSwitch } from "../operations/OpsKit";
+import { useQuestion } from "../operations/OpsConfirm";
+import { spokenName } from "../operations/meetingModel";
+import { useOpsData } from "../operations/useOpsData";
+import { dayKey, daysLeft, dueWords, healthOf, isDone, needsHelp, nextDue, percentOf, sortProjects, type Project } from "./projectModel";
+import "../../styles/projects-polls.css";
 
-/* ---------------------------------------------------- */
-/* TYPES                                               */
-/* ---------------------------------------------------- */
+type View = "running" | "help" | "done";
+type Notice = { tone: "good" | "critical"; text: string; undo?: () => void };
 
-interface Project {
-  id: number;
-  name: string;
-  creator: string;
-  responsible: string | null;
-  expected_done: string | null;
-  progress: number;
-  description: string | null;
-  status: string;
-  created_at: string;
-  participants: string[];
-}
+const dateText = (value: string, isGerman: boolean) => new Date(`${dayKey(value)}T12:00:00`).toLocaleDateString(isGerman ? "de-DE" : "en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
 
-/* ---------------------------------------------------- */
-/* PROGRESS BAR                                        */
-/* ---------------------------------------------------- */
-
-function ProgressBar({ progress, mini = false }: { progress: number; mini?: boolean }) {
-  const pct = Math.max(0, Math.min(100, progress));
-  const color =
-    pct >= 100 ? "#10b981"
-    : pct >= 75 ? "#3b82f6"
-    : pct >= 40 ? "#f59e0b"
-    : "#f43f5e";
-
-  const glow =
-    pct >= 100 ? "rgba(16,185,129,0.5)"
-    : pct >= 75 ? "rgba(59,130,246,0.5)"
-    : pct >= 40 ? "rgba(245,158,11,0.5)"
-    : "rgba(244,63,94,0.5)";
-
-  return (
-    <div
-      className="w-full rounded-full bg-white/10"
-      style={{ height: mini ? 6 : 10 }}
-    >
-      <div
-        className="rounded-full transition-all duration-700"
-        style={{
-          width: `${pct}%`,
-          height: "100%",
-          background: color,
-          boxShadow: `0 0 8px ${glow}`,
-        }}
-      />
-    </div>
-  );
-}
-
-/* ---------------------------------------------------- */
-/* CREATE PROJECT FORM                                 */
-/* ---------------------------------------------------- */
-
-function CreateProjectForm({
-  onCreated,
-  onCancel,
-  defaultCreator,
-  employees,
-}: {
-  onCreated: (p: Project) => void;
-  onCancel: () => void;
-  defaultCreator: string;
-  employees: string[];
-}) {
-  const { t, language } = useLanguage();
-  const isGerman = language === "de";
-  const [name, setName] = useState("");
-  const [responsible, setResponsible] = useState("");
-  const [expectedDone, setExpectedDone] = useState("");
-  const [description, setDescription] = useState("");
-  const [progress, setProgress] = useState(0);
-  const [saving, setSaving] = useState(false);
-  const [participants, setParticipants] = useState<string[]>([]);
-  const [participantSearch, setParticipantSearch] = useState("");
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    setSaving(true);
-    try {
-      const { data } = await api.post("/projects", {
-        name,
-        creator: defaultCreator,
-        responsible: responsible || null,
-        expected_done: expectedDone || null,
-        progress,
-        description: description || null,
-        participants,
-      });
-      onCreated(data);
-    } catch (err) {
-      console.error("Failed to create project", err);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <form
-      onSubmit={handleSubmit}
-      className="bg-white/5 border border-white/10 rounded-xl p-4 space-y-3"
-    >
-      <div className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-        <FolderKanban className="w-4 h-4 text-blue-400" />
-        {t("projects.createNewProject")}
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="space-y-1">
-          <Label className="flex items-center gap-1 text-xs text-slate-400">{t("projects.projectNameLabel")}<FieldHelp text={isGerman ? "Der Name des Projekts, damit alle es wiedererkennen. Pflichtfeld: Ohne Namen lässt sich das Projekt nicht anlegen." : "The name of the project so everyone can recognise it. Required: the project cannot be created without a name."} /></Label>
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={t("projects.projectNamePlaceholder")}
-            required
-            className="h-8 text-sm"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <Label className="flex items-center gap-1 text-xs text-slate-400">{t("projects.responsibleLabel")}<FieldHelp text={isGerman ? "Die Person, die für dieses Projekt verantwortlich ist und den Fortschritt im Blick behält. Das Feld darf leer bleiben." : "The person responsible for this project who keeps track of its progress. This field can stay empty."} /></Label>
-          <Input
-            value={responsible}
-            onChange={(e) => setResponsible(e.target.value)}
-            placeholder={t("projects.responsiblePlaceholder")}
-            className="h-8 text-sm"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <Label className="flex items-center gap-1 text-xs text-slate-400">{t("projects.endDateLabel")}<FieldHelp text={isGerman ? "Bis wann das Projekt voraussichtlich abgeschlossen sein soll. Danach zeigt die Anzeige, wie viele Tage noch übrig sind." : "The date by which the project should be finished. The display then shows how many days are left."} /></Label>
-          <Input
-            type="date"
-            value={expectedDone}
-            onChange={(e) => setExpectedDone(e.target.value)}
-            className="h-8 text-sm"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <Label className="flex items-center gap-1 text-xs text-slate-400">{t("projects.progressLabel")}: {progress}%<FieldHelp text={isGerman ? "Wie weit das Projekt schon ist, in Prozent. Den Wert kannst du später über den Stift-Button ändern." : "How far the project has progressed, in percent. You can change this later with the pencil button."} /></Label>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={5}
-            value={progress}
-            onChange={(e) => setProgress(Number(e.target.value))}
-            className="w-full accent-blue-500"
-          />
-        </div>
-      </div>
-
-      <div className="space-y-1">
-        <Label className="flex items-center gap-1 text-xs text-slate-400">{t("projects.descriptionLabel")}<FieldHelp text={isGerman ? "Eine kurze Beschreibung, worum es im Projekt geht. Das Feld darf leer bleiben." : "A short description of what the project is about. This field can stay empty."} /></Label>
-        <Textarea
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder={t("projects.descriptionPlaceholder")}
-          rows={2}
-          className="text-sm resize-none"
-        />
-      </div>
-
-      <div className="space-y-1">
-        <Label className="flex items-center gap-1 text-xs text-slate-400">{t("projects.participantsLabel")}<FieldHelp text={isGerman ? "Wähle die Personen aus, die am Projekt mitarbeiten. Mit gedrückter Strg- bzw. Cmd-Taste sind mehrere Auswahlen möglich." : "Choose the people who work on the project. Hold Ctrl or Cmd to select several."} /></Label>
-        <input
-          value={participantSearch}
-          onChange={(event) => setParticipantSearch(event.target.value)}
-          placeholder="Mitarbeiter suchen…"
-          aria-label="Mitarbeiter suchen"
-          className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-100 placeholder:text-slate-500"
-        />
-        <FieldHelp text={isGerman ? "Tippe einen Namen ein, um die Liste unten einzugrenzen. Die Suche verändert deine Auswahl nicht." : "Type a name to narrow down the list below. Searching does not change your selection."} />
-        <select multiple value={participants} onChange={(event) => {
-          // Only the visible (filtered) options change; selected people that are filtered out stay selected.
-          const visible = new Set([...event.currentTarget.options].map((option) => option.value));
-          const chosen = [...event.currentTarget.selectedOptions].map((option) => option.value);
-          setParticipants([...participants.filter((name) => !visible.has(name)), ...chosen]);
-        }} className="min-h-32 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100">
-          {employees.filter((employee) => matchesSearch(employee, participantSearch)).map((employee) => <option key={employee} value={employee}>{employee}</option>)}
-        </select>
-        <FieldHelp text={isGerman ? "Hier siehst du die gefundenen Mitarbeiter. Ein Klick markiert sie als Projektbeteiligte." : "Here you see the matching employees. A click marks them as project participants."} />
-        <p className="text-[11px] text-slate-500">{t("projects.participantsHint")}</p>
-      </div>
-
-      <div className="flex justify-end gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onCancel}
-          className="text-slate-400 hover:text-white"
-        >
-          {t("common.cancel")}
-        </Button>
-        <FieldHelp text={isGerman ? "Schließt das Formular, ohne ein neues Projekt anzulegen." : "Closes the form without creating a new project."} />
-        <Button type="submit" size="sm" disabled={saving || !name.trim()}>
-          {saving ? t("common.saving") : t("projects.createProjectButton")}
-        </Button>
-        <FieldHelp text={isGerman ? "Legt das neue Projekt mit den Angaben oben an. Dafür ist mindestens ein Name nötig." : "Creates the new project with the details above. At least a name is required."} />
-      </div>
-    </form>
-  );
-}
-
-/* ---------------------------------------------------- */
-/* EDIT PROGRESS INLINE                                */
-/* ---------------------------------------------------- */
-
-function ProjectCard({
-  project,
-  onUpdated,
-  onDeleted,
-}: {
-  project: Project;
-  onUpdated: (p: Project) => void;
-  onDeleted: (id: number) => void;
-}) {
-  const { language, t } = useLanguage();
-  const isGerman = language === "de";
-  const locale = language === "de" ? "de-DE" : "en-US";
-  const dayAbbreviation = isGerman ? "T" : "d";
-  const [editing, setEditing] = useState(false);
-  const [progress, setProgress] = useState(project.progress);
-  const [saving, setSaving] = useState(false);
-
-  const handleSaveProgress = async () => {
-    setSaving(true);
-    try {
-      const { data } = await api.patch(`/projects/${project.id}`, { progress });
-      onUpdated(data);
-      setEditing(false);
-    } catch (err) {
-      console.error("Failed to update progress", err);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleComplete = async () => {
-    if (!window.confirm(t("projects.markCompletedConfirm"))) return;
-    try {
-      const { data } = await api.patch(`/projects/${project.id}`, { progress: 100, status: "completed" });
-      onUpdated(data);
-    } catch (err) { console.error(err); }
-  };
-
-  const handleDelete = async () => {
-    if (!window.confirm(t("projects.deleteConfirm").replace("{name}", project.name))) return;
-    try {
-      await api.delete(`/projects/${project.id}`);
-      onDeleted(project.id);
-    } catch (err) { console.error(err); }
-  };
-
-  const daysLeft = project.expected_done
-    ? Math.ceil((new Date(project.expected_done).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
-    : null;
-
-  const daysColor =
-    daysLeft === null ? "text-slate-500"
-    : daysLeft < 0 ? "text-red-400"
-    : daysLeft < 7 ? "text-orange-400"
-    : "text-slate-300";
-
-  return (
-    <div className="bg-white/5 border border-white/10 rounded-xl p-4 space-y-3 hover:border-blue-500/20 transition-colors">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h3 className="font-semibold text-slate-200 text-[14px]">{project.name}</h3>
-            {project.status === "completed" && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-500/20 text-green-400 border border-green-500/30">
-                {t("projects.completedBadge")}
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-3 mt-1 flex-wrap">
-            {project.responsible && (
-              <span className="flex items-center gap-1 text-[12px] text-slate-400">
-                <User className="w-3 h-3" />
-                {project.responsible}
-              </span>
-            )}
-            {project.expected_done && (
-              <span className={`flex items-center gap-1 text-[12px] ${daysColor}`}>
-                <Calendar className="w-3 h-3" />
-                {new Date(project.expected_done).toLocaleDateString(locale, { timeZone: 'Europe/Berlin' })}
-                {daysLeft !== null && (
-                  <span className="ml-1 text-[11px]">
-                    ({daysLeft < 0 ? `${Math.abs(daysLeft)}${dayAbbreviation} ${t("projects.overdue")}` : daysLeft === 0 ? t("projects.today") : `${daysLeft}${dayAbbreviation}`})
-                  </span>
-                )}
-              </span>
-            )}
-            <span className="text-[12px] text-slate-500">{project.creator}</span>
-          </div>
-
-          {project.description && (
-            <p className="text-[12px] text-slate-400 mt-1 line-clamp-2">{project.description}</p>
-          )}
-          {project.participants?.length ? <div className="mt-2 flex flex-wrap gap-1.5">{project.participants.map((participant) => <span key={participant} className="rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-300">{participant}</span>)}</div> : null}
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0">
-          {project.status !== "completed" && (<>
-            <button
-              onClick={handleComplete}
-              className="p-1.5 rounded-lg hover:bg-green-500/20 text-slate-500 hover:text-green-400 transition"
-              title={t("projects.markCompletedConfirm")}
-            >
-              <Check className="w-3.5 h-3.5" />
-            </button>
-            <FieldHelp text={isGerman ? "Markiert das Projekt als abgeschlossen. Es wandert in die Liste „Abgeschlossen“ und der Fortschritt wird auf 100 % gesetzt." : "Marks the project as completed. It moves to the „Completed“ list and its progress is set to 100%."} />
-          </>)}
-          <button
-            onClick={() => setEditing((v) => !v)}
-            className="p-1.5 rounded-lg hover:bg-blue-500/20 text-slate-500 hover:text-blue-400 transition"
-            title={t("projects.progressLabel")}
-          >
-            <Pencil className="w-3.5 h-3.5" />
-          </button>
-          <FieldHelp text={isGerman ? "Öffnet oder schließt den Bereich, in dem du den Fortschritt mit einem Schieberegler ändern kannst." : "Opens or closes the area where you can change the progress with a slider."} />
-          <button
-            onClick={handleDelete}
-            className="p-1.5 rounded-lg hover:bg-red-500/20 text-slate-500 hover:text-red-400 transition"
-            title={t("common.delete")}
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-          <FieldHelp text={isGerman ? "Löscht das Projekt endgültig, nachdem du die Löschung bestätigt hast. Das lässt sich nicht rückgängig machen." : "Permanently deletes the project after you confirm. This cannot be undone."} />
-        </div>
-      </div>
-
-      {/* PROGRESS */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-[12px]">
-          <span className="text-slate-500">{t("projects.progressLabel")}</span>
-          <span className="font-bold text-slate-300">{editing ? progress : project.progress}%</span>
-        </div>
-        <ProgressBar progress={editing ? progress : project.progress} />
-      </div>
-
-      {/* INLINE EDIT */}
-      {editing && (
-        <div className="pt-1 flex items-center gap-2">
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={5}
-            value={progress}
-            onChange={(e) => setProgress(Number(e.target.value))}
-            className="flex-1 accent-blue-500"
-          />
-          <FieldHelp text={isGerman ? "Schiebe den Regler, um den Fortschritt in Schritten von 5 Prozent einzustellen." : "Move the slider to set the progress in steps of 5 percent."} />
-          <Button
-            size="sm"
-            onClick={handleSaveProgress}
-            disabled={saving}
-            className="h-7 px-3 text-xs"
-          >
-            {saving ? "..." : t("common.save")}
-          </Button>
-          <FieldHelp text={isGerman ? "Speichert den neuen Fortschritt für dieses Projekt." : "Saves the new progress for this project."} />
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => { setEditing(false); setProgress(project.progress); }}
-            className="h-7 px-3 text-xs text-slate-400"
-          >
-            ✕
-          </Button>
-          <FieldHelp text={isGerman ? "Verwirft die Änderung am Fortschritt und schließt den Bereich." : "Discards the progress change and closes the area."} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ---------------------------------------------------- */
-/* MAIN EXPORT                                         */
-/* ---------------------------------------------------- */
-
-export function ProjectsPanel({ compact = false }: { compact?: boolean }) {
-  const { language, t } = useLanguage();
-  const { user } = useAuth();
-  const isGerman = language === "de";
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showCreate, setShowCreate] = useState(false);
+export function ProjectsPanel() {
+  const isGerman = useLanguage().language === "de";
+  const { data, setData, failed, reload } = useOpsData<Project[]>(async () => (await api.get("/projects")).data, "projects");
   const [employees, setEmployees] = useState<string[]>([]);
+  const [view, setView] = useState<View>("running");
+  const [search, setSearch] = useState("");
+  const [form, setForm] = useState<{ project: Project | null } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const { ask, question } = useQuestion(isGerman);
 
   useEffect(() => {
-    loadProjects();
-    api.get("/projects/employees").then(({ data }) => setEmployees(Array.isArray(data?.employees) ? data.employees : [])).catch(() => setEmployees([]));
+    api.get("/projects/employees").then(({ data: result }) => setEmployees(Array.isArray(result?.employees) ? result.employees : [])).catch(() => setEmployees([]));
   }, []);
 
-  const loadProjects = async () => {
-    setLoading(true);
+  const all = useMemo(() => sortProjects(data || []), [data]);
+  const running = all.filter((project) => !isDone(project));
+  const help = running.filter((project) => needsHelp(healthOf(project, isGerman)));
+  const done = all.filter(isDone);
+  const next = nextDue(running);
+  const list = { running, help, done }[view];
+  const shown = list.filter((project) => matchesSearch([project.name, project.description, spokenName(project.responsible || ""), ...(project.participants || [])].join(" "), search));
+
+  const put = (project: Project) => setData((before) => (before || []).map((entry) => (entry.id === project.id ? project : entry)));
+
+  /** Returns true when it is saved, so an open editor knows whether it may close. */
+  async function change(project: Project, input: Partial<Project>, message: string, undo?: Partial<Project>): Promise<boolean> {
+    setBusyId(project.id);
     try {
-      const { data } = await api.get("/projects");
-      setProjects(data);
-    } catch (err) {
-      console.error("Failed to load projects", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleCreated = (p: Project) => {
-    setProjects((prev) => [p, ...prev]);
-    setShowCreate(false);
-  };
-
-  const handleUpdated = (p: Project) => {
-    setProjects((prev) => prev.map((x) => (x.id === p.id ? p : x)));
-  };
-
-  const handleDeleted = (id: number) => {
-    setProjects((prev) => prev.filter((x) => x.id !== id));
-  };
-
-  const displayName = getUserDisplayName(user) || (language === "de" ? "Unbekannt" : "Unknown");
-
-  const active = projects.filter((p) => p.status === "active");
-  const completed = projects.filter((p) => p.status === "completed");
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-32 text-slate-500 text-sm">
-        {t("projects.loadingLabel")}
-      </div>
-    );
+      put((await api.patch(`/projects/${project.id}`, input)).data);
+      setNotice({ tone: "good", text: message, undo: undo ? () => void change(project, undo, isGerman ? `„${project.name}“ läuft wieder.` : `“${project.name}” is running again.`) : undefined });
+      return true;
+    } catch {
+      setNotice({ tone: "critical", text: isGerman ? "Die Änderung wurde nicht gespeichert. Bitte versuche es noch einmal." : "The change was not saved. Please try again." });
+      return false;
+    } finally { setBusyId(null); }
   }
 
+  async function remove(project: Project) {
+    const yes = await ask({
+      title: isGerman ? "Projekt löschen?" : "Delete project?",
+      text: isGerman ? `„${project.name}“ wird endgültig gelöscht und lässt sich nicht zurückholen. Ist es nur fertig, schließe es stattdessen ab.` : `“${project.name}” will be deleted for good and cannot be restored. If it is simply finished, complete it instead.`,
+      yes: isGerman ? "Endgültig löschen" : "Delete for good", no: isGerman ? "Behalten" : "Keep", danger: true,
+    });
+    if (!yes) return;
+    try {
+      await api.delete(`/projects/${project.id}`);
+      setData((before) => (before || []).filter((entry) => entry.id !== project.id));
+      setNotice({ tone: "good", text: isGerman ? `„${project.name}“ ist gelöscht.` : `“${project.name}” is deleted.` });
+    } catch {
+      setNotice({ tone: "critical", text: isGerman ? "Das Projekt konnte nicht gelöscht werden. Bitte versuche es noch einmal." : "The project could not be deleted. Please try again." });
+    }
+  }
+
+  const addButton = <OpsButton icon={Plus} onClick={() => setForm({ project: null })}>{isGerman ? "Neues Projekt" : "New project"}</OpsButton>;
+  const empty: Record<View, [string, string | undefined]> = isGerman
+    ? { running: ["Gerade läuft kein Projekt", "Lege das erste an. Du brauchst nur einen Titel und eine zuständige Person."], help: ["Es hakt nirgends", "Kein Projekt ist überfällig, im Rückstand oder ohne zuständige Person."], done: ["Noch nichts abgeschlossen", "Fertige Projekte findest du später hier."] }
+    : { running: ["No project is running", "Create the first one. You only need a title and a person in charge."], help: ["Nothing is stuck", "No project is overdue, behind or without a person in charge."], done: ["Nothing completed yet", "You will find finished projects here."] };
+
   return (
-    <div className="space-y-4">
-      {/* CREATE BUTTON */}
-      {!showCreate && (
-        <div className="flex justify-end">
-          <Button
-            size="sm"
-            onClick={() => setShowCreate(true)}
-            className="gap-2 h-8 text-xs"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            {t("projects.newProjectButton")}
-          </Button>
-          <FieldHelp text={isGerman ? "Öffnet das Formular, um ein neues Projekt anzulegen." : "Opens the form to create a new project."} />
-        </div>
-      )}
-
-      {showCreate && (
-        <CreateProjectForm
-          onCreated={handleCreated}
-          onCancel={() => setShowCreate(false)}
-          defaultCreator={displayName}
-          employees={employees}
-        />
-      )}
-
-      {/* ACTIVE */}
-      {active.length > 0 && (
-        <div className="space-y-2">
-          {!compact && (
-            <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              {t("projects.activeSection")} ({active.length})
-            </h3>
+    <div className="ops-page">
+      <OpsIntro icon={FolderKanban} title={isGerman ? "Projekte" : "Projects"} text={isGerman ? "Was läuft, wie weit es ist und wer sich darum kümmert." : "What is running, how far it is and who takes care of it."} action={addButton} />
+      {notice ? <div className="pp-notice"><OpsNotice tone={notice.tone} onRetry={() => { const undo = notice.undo; setNotice(null); undo?.(); }} retryLabel={notice.undo ? (isGerman ? "Rückgängig machen" : "Undo") : isGerman ? "Ausblenden" : "Hide"}>{notice.text}</OpsNotice></div> : null}
+      {failed ? <OpsNotice tone="critical" onRetry={() => void reload()} retryLabel={isGerman ? "Noch einmal versuchen" : "Try again"}>{isGerman ? "Die Projekte konnten nicht geladen werden." : "The projects could not be loaded."}</OpsNotice> : null}
+      {!data ? (failed ? null : <OpsSkeleton rows={4} tall />) : (
+        <>
+          {running.length > 0 ? (
+            <dl className="ops-card pj-summary">
+              <div><dt><Gauge aria-hidden="true" />{isGerman ? "Laufen gerade" : "Running now"}</dt><dd className="is-number">{running.length}</dd></div>
+              <div className={help.length ? "tone-warning" : "tone-good"}><dt>{help.length ? <TriangleAlert aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}{isGerman ? "Hier hakt es" : "Stuck"}</dt><dd className="is-number">{help.length}</dd></div>
+              <div><dt><CalendarDays aria-hidden="true" />{isGerman ? "Als Nächstes fällig" : "Due next"}</dt>
+                <dd>{next ? <><b>{next.name}</b><small>{dateText(next.expected_done!, isGerman)}, {dueWords(daysLeft(next)!, isGerman)}</small></> : <small>{isGerman ? "Kein Projekt hat einen kommenden Termin." : "No project has an upcoming date."}</small>}</dd></div>
+            </dl>
+          ) : null}
+          {all.length > 0 ? (
+            <div className="ops-bar">
+              <OpsSwitch<View> label={isGerman ? "Projekte anzeigen" : "Show projects"} value={view} onChange={setView} options={[
+                { id: "running", label: isGerman ? "Laufend" : "Running", count: running.length },
+                { id: "help", label: isGerman ? "Hier hakt es" : "Stuck", count: help.length },
+                { id: "done", label: isGerman ? "Abgeschlossen" : "Completed", count: done.length },
+              ]} />
+              {all.length > 5 || search ? <label className="plan-search"><Search aria-hidden="true" /><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={isGerman ? "Projekt oder Person suchen" : "Search project or person"} aria-label={isGerman ? "Projekt oder Person suchen" : "Search project or person"} /></label> : null}
+            </div>
+          ) : null}
+          {shown.length > 0 ? (
+            <div className="pj-grid">
+              {shown.map((project) => <ProjectCard key={project.id} project={project} isGerman={isGerman} busy={busyId === project.id} onChange={change} onEdit={() => setForm({ project })} onRemove={() => void remove(project)} />)}
+            </div>
+          ) : search && list.length > 0 ? (
+            <OpsEmpty icon={Search} title={isGerman ? "Nichts gefunden" : "Nothing found"} text={isGerman ? `Kein Projekt passt zu „${search}“.` : `No project matches “${search}”.`} action={<OpsButton kind="plain" onClick={() => setSearch("")}>{isGerman ? "Suche leeren" : "Clear search"}</OpsButton>} />
+          ) : (
+            <OpsEmpty icon={view === "help" ? CircleCheck : FolderKanban} title={empty[view][0]} text={empty[view][1]} action={view === "running" ? addButton : undefined} />
           )}
-          {active.map((p) => (
-            <ProjectCard
-              key={p.id}
-              project={p}
-              onUpdated={handleUpdated}
-              onDeleted={handleDeleted}
-            />
-          ))}
-        </div>
+        </>
       )}
-
-      {/* COMPLETED */}
-      {!compact && completed.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            {t("projects.completedSection")} ({completed.length})
-          </h3>
-          {completed.map((p) => (
-            <ProjectCard
-              key={p.id}
-              project={p}
-              onUpdated={handleUpdated}
-              onDeleted={handleDeleted}
-            />
-          ))}
-        </div>
-      )}
-
-      {active.length === 0 && completed.length === 0 && !showCreate && (
-        <div className="flex flex-col items-center justify-center py-12 text-slate-500 gap-3">
-          <FolderKanban className="w-12 h-12 opacity-20" />
-          <p className="text-sm">{t("projects.noProjects")}</p>
-          <Button size="sm" variant="outline" onClick={() => setShowCreate(true)}>
-            {t("projects.createFirstButton")}
-          </Button>
-          <FieldHelp text={isGerman ? "Öffnet das Formular, um das erste Projekt anzulegen." : "Opens the form to create the first project."} />
-        </div>
-      )}
+      {form ? <ProjectForm project={form.project} employees={employees} isGerman={isGerman} onClose={() => setForm(null)} onSaved={(saved, created) => {
+        if (created) { setData((before) => [saved, ...(before || [])]); setView("running"); setSearch(""); } else put(saved);
+        setForm(null);
+        setNotice({ tone: "good", text: isGerman ? `„${saved.name}“ ist gespeichert.` : `“${saved.name}” is saved.` });
+      }} /> : null}
+      {question}
     </div>
   );
 }
 
-/* Compact card for TV dashboard */
-export function ProjectCardCompact({ project }: { project: Project }) {
-  const { language, t } = useLanguage();
-  const dayAbbreviation = language === "de" ? "T" : "d";
-  const daysLeft = project.expected_done
-    ? Math.ceil((new Date(project.expected_done).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
-    : null;
+function ProjectCard({ project, isGerman, busy, onChange, onEdit, onRemove }: {
+  project: Project; isGerman: boolean; busy: boolean; onEdit: () => void; onRemove: () => void;
+  onChange: (project: Project, input: Partial<Project>, message: string, undo?: Partial<Project>) => Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState<number | null>(null);
+  const titleId = useId();
+  const health = healthOf(project, isGerman);
+  const done = isDone(project);
+  const percent = draft ?? percentOf(project);
+  const left = done ? null : daysLeft(project);
+  const people = project.participants || [];
 
   return (
-    <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-semibold text-[13px] text-slate-200 truncate">{project.name}</span>
-        <span className="text-[11px] font-bold text-blue-400 shrink-0">{project.progress}%</span>
+    <article className={`ops-card pj-card tone-${health.tone}`} aria-labelledby={titleId}>
+      <header>
+        <OpsPill tone={health.tone}>{health.label}</OpsPill>
+        <div className="pj-tools">
+          <button type="button" className="ops-icon-btn" onClick={onEdit} title={isGerman ? "Projekt ändern" : "Change project"} aria-label={`${isGerman ? "Projekt ändern" : "Change project"}: ${project.name}`}><Pencil /></button>
+          <button type="button" className="ops-icon-btn" onClick={onRemove} title={isGerman ? "Projekt löschen" : "Delete project"} aria-label={`${isGerman ? "Projekt löschen" : "Delete project"}: ${project.name}`}><Trash2 /></button>
+        </div>
+      </header>
+      <h2 id={titleId}>{project.name}</h2>
+      {project.description ? <p className="pj-text">{project.description}</p> : null}
+
+      <div className="pj-progress">
+        <span>{isGerman ? "Fortschritt" : "Progress"}</span><b>{percent}&nbsp;%</b>
+        {draft === null
+          ? <div className="pp-track" role="progressbar" aria-label={isGerman ? `Fortschritt von ${project.name}` : `Progress of ${project.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><i style={{ width: `${percent}%` }} /></div>
+          : <input type="range" autoFocus min={0} max={100} step={5} value={draft} onChange={(event) => setDraft(Number(event.target.value))} aria-label={isGerman ? `Fortschritt von ${project.name} in Prozent` : `Progress of ${project.name} in percent`} />}
       </div>
-      {project.responsible && (
-        <p className="text-[11px] text-slate-400 truncate">{project.responsible}</p>
-      )}
-      <ProgressBar progress={project.progress} mini />
-      {daysLeft !== null && (
-        <p className={`text-[11px] ${daysLeft < 0 ? "text-red-400" : "text-slate-500"}`}>
-          {daysLeft < 0 ? `${Math.abs(daysLeft)}${dayAbbreviation} ${t("projects.overdue")}` : daysLeft === 0 ? t("projects.today") : `${daysLeft}${dayAbbreviation}`}
-        </p>
-      )}
+      {health.reason ? <p className="pj-reason">{health.reason}</p> : null}
+
+      <ul className="pj-facts">
+        <li><UserRound aria-hidden="true" /><span>{project.responsible ? <><b>{spokenName(project.responsible)}</b> {isGerman ? "kümmert sich" : "is in charge"}</> : isGerman ? "Noch niemand zuständig" : "Nobody in charge yet"}</span></li>
+        <li><CalendarDays aria-hidden="true" /><span>{project.expected_done ? <><b>{dateText(project.expected_done, isGerman)}</b>{left !== null ? ` (${left < 0 ? (isGerman ? "überfällig " : "overdue ") : ""}${dueWords(left, isGerman)})` : ""}</> : isGerman ? "Kein Termin festgelegt" : "No date set"}</span></li>
+        {people.length ? <li><UsersRound aria-hidden="true" /><span>{isGerman ? "Mit dabei: " : "Also involved: "}{people.map(spokenName).join(", ")}</span></li> : null}
+      </ul>
+
+      <footer>
+        {draft !== null ? (
+          <>
+            <OpsButton busy={busy} onClick={async () => { if (await onChange(project, { progress: draft }, isGerman ? `„${project.name}“ steht jetzt bei ${draft} %.` : `“${project.name}” is now at ${draft}%.`)) setDraft(null); }}>{isGerman ? "Speichern" : "Save"}</OpsButton>
+            <OpsButton kind="plain" onClick={() => setDraft(null)}>{isGerman ? "Abbrechen" : "Cancel"}</OpsButton>
+          </>
+        ) : done ? (
+          <OpsButton kind="plain" icon={RotateCcw} busy={busy} onClick={() => void onChange(project, { status: "active" }, isGerman ? `„${project.name}“ läuft wieder.` : `“${project.name}” is running again.`)}>{isGerman ? "Wieder öffnen" : "Reopen"}</OpsButton>
+        ) : (
+          <>
+            <OpsButton kind="plain" disabled={busy} onClick={() => setDraft(percentOf(project))}>{isGerman ? "Fortschritt ändern" : "Change progress"}</OpsButton>
+            <OpsButton kind="plain" icon={CircleCheck} busy={busy} onClick={() => void onChange(project, { progress: 100, status: "completed" }, isGerman ? `„${project.name}“ ist abgeschlossen.` : `“${project.name}” is completed.`, { progress: project.progress, status: "active" })}>{isGerman ? "Abschließen" : "Complete"}</OpsButton>
+          </>
+        )}
+        <small>{isGerman ? "Angelegt von" : "Created by"} {spokenName(project.creator)}</small>
+      </footer>
+    </article>
+  );
+}
+
+function ProjectForm({ project, employees, isGerman, onClose, onSaved }: { project: Project | null; employees: string[]; isGerman: boolean; onClose: () => void; onSaved: (project: Project, created: boolean) => void }) {
+  const { user } = useAuth();
+  const listId = useId();
+  const [name, setName] = useState(project?.name || "");
+  const [responsible, setResponsible] = useState(spokenName(project?.responsible || ""));
+  const [due, setDue] = useState(project?.expected_done ? dayKey(project.expected_done) : "");
+  const [progress, setProgress] = useState(project ? percentOf(project) : 0);
+  const [description, setDescription] = useState(project?.description || "");
+  const [participants, setParticipants] = useState<string[]>(project?.participants || []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ field?: "name" | "responsible" | "due"; text: string } | null>(null);
+  const optional = isGerman ? "freiwillig" : "optional";
+  const own = employees.map(spokenName).find((entry) => entry.toLocaleLowerCase("de") === spokenName(user.displayName).toLocaleLowerCase("de"));
+
+  async function save() {
+    if (!name.trim()) { setError({ field: "name", text: isGerman ? "Gib dem Projekt einen Titel." : "Give the project a title." }); return; }
+    if (!project && !responsible.trim()) { setError({ field: "responsible", text: isGerman ? "Trage ein, wer sich um das Projekt kümmert." : "Enter who takes care of the project." }); return; }
+    // The server ignores an empty date, so do not pretend it was removed.
+    if (project?.expected_done && !due) { setError({ field: "due", text: isGerman ? "Ein Termin lässt sich verschieben, aber nicht entfernen. Wähle ein neues Datum." : "A date can be moved but not removed. Choose a new one." }); return; }
+    setBusy(true);
+    setError(null);
+    const input = { name: name.trim(), responsible: responsible.trim(), expected_done: due || null, progress, description: description.trim(), participants };
+    try {
+      const { data } = project ? await api.patch(`/projects/${project.id}`, input) : await api.post("/projects", input);
+      onSaved(data, !project);
+    } catch {
+      setError({ text: isGerman ? "Das Projekt wurde nicht gespeichert. Bitte versuche es noch einmal." : "The project was not saved. Please try again." });
+      setBusy(false);
+    }
+  }
+
+  const wrong = (field: string) => (error?.field === field ? <span className="ops-field-error" role="alert">{error.text}</span> : null);
+  const more = (
+    <div className="ops-form">
+      <OpsField label={isGerman ? "Fertig bis" : "Finish by"} optional={optional}><input className="ops-input" type="date" aria-invalid={error?.field === "due" || undefined} value={due} onChange={(event) => setDue(event.target.value)} />{wrong("due")}</OpsField>
+      <OpsField label={isGerman ? `Fortschritt: ${progress} %` : `Progress: ${progress}%`} optional={optional}><input className="pj-range" type="range" min={0} max={100} step={5} value={progress} onChange={(event) => setProgress(Number(event.target.value))} /></OpsField>
+      <OpsField wide label={isGerman ? "Worum geht es, und was ist der nächste Schritt?" : "What is it about, and what is the next step?"} optional={optional}><textarea className="ops-input" rows={3} value={description} onChange={(event) => setDescription(event.target.value)} /></OpsField>
+      <div className="ops-field is-wide" role="group" aria-label={isGerman ? "Wer macht mit?" : "Who is involved?"}>
+        <span className="ops-field-label">{isGerman ? "Wer macht mit?" : "Who is involved?"}<small>{optional}</small></span>
+        {participants.length ? <div className="pj-people">{participants.map((person) => <button key={person} type="button" className="ops-person" onClick={() => setParticipants(participants.filter((entry) => entry !== person))} aria-label={isGerman ? `${spokenName(person)} entfernen` : `Remove ${spokenName(person)}`} title={isGerman ? "Entfernen" : "Remove"}>{spokenName(person)} <span aria-hidden="true">×</span></button>)}</div> : null}
+        <SearchableSelect value="" onChange={(value) => { if (value) setParticipants([...participants, value]); }} emptyLabel={isGerman ? "Person hinzufügen" : "Add a person"} searchPlaceholder={isGerman ? "Name suchen" : "Search name"} noResultsLabel={isGerman ? "Niemand gefunden" : "Nobody found"}
+          options={employees.filter((person) => !participants.includes(person)).map((person) => ({ value: person, label: spokenName(person) }))} />
+      </div>
     </div>
+  );
+
+  return (
+    <OpsDialog title={project ? (isGerman ? "Projekt ändern" : "Change project") : isGerman ? "Neues Projekt" : "New project"} text={project ? undefined : isGerman ? "Titel und zuständige Person genügen. Alles andere kannst du später ergänzen." : "A title and a person in charge are enough. You can add the rest later."}
+      onClose={onClose} closeLabel={isGerman ? "Schließen" : "Close"}
+      footer={<><OpsButton kind="plain" onClick={onClose}>{isGerman ? "Abbrechen" : "Cancel"}</OpsButton><OpsButton busy={busy} type="submit" form={`${listId}-form`}>{project ? (isGerman ? "Speichern" : "Save") : isGerman ? "Projekt anlegen" : "Create project"}</OpsButton></>}>
+      <form id={`${listId}-form`} className="ops-stack" noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <OpsField label={isGerman ? "Titel" : "Title"}><input className="ops-input" data-autofocus="" maxLength={300} aria-invalid={error?.field === "name" || undefined} value={name} onChange={(event) => { setName(event.target.value); setError(null); }} placeholder={isGerman ? "Zum Beispiel: Neue Beschriftung in Halle 2" : "For example: New labels in hall 2"} />{wrong("name")}</OpsField>
+        <div>
+          <OpsField label={isGerman ? "Wer kümmert sich?" : "Who is in charge?"} optional={project ? optional : undefined} hint={isGerman ? "Name aus der Liste wählen oder ein Team eintippen." : "Choose a name from the list or type a team."}>
+            <input className="ops-input" list={listId} maxLength={200} autoComplete="off" aria-invalid={error?.field === "responsible" || undefined} value={responsible} onChange={(event) => { setResponsible(event.target.value); setError(null); }} placeholder={isGerman ? "Name oder Team" : "Name or team"} />{wrong("responsible")}
+          </OpsField>
+          <datalist id={listId}>{employees.map((person) => <option key={person} value={spokenName(person)} />)}</datalist>
+          {own && responsible !== own ? <OpsButton kind="quiet" icon={UserRound} onClick={() => { setResponsible(own); setError(null); }}>{isGerman ? "Ich kümmere mich" : "I am in charge"}</OpsButton> : null}
+        </div>
+        {project ? more : <OpsMore label={isGerman ? "Weitere Angaben" : "More details"}>{more}</OpsMore>}
+        {error && !error.field ? <OpsNotice tone="critical">{error.text}</OpsNotice> : null}
+      </form>
+    </OpsDialog>
   );
 }

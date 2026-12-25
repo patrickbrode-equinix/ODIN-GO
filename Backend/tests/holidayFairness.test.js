@@ -5,6 +5,7 @@ import pool from '../db.js';
 import { generateShiftPlan } from '../routes/shiftplanControl.js';
 import { buildBankHolidayMap } from '../lib/hessenHolidays.js';
 import { createFakePlanningDb } from './helpers/fakePlanningDb.js';
+import { holidaysForAll } from './helpers/holidaysForAll.js';
 
 function buildTeam(count, wishFor = () => false) {
   const { db, query } = createFakePlanningDb();
@@ -14,7 +15,7 @@ function buildTeam(count, wishFor = () => false) {
   db.preferences = names.map((name, index) => ({
     user_id: 900 + index, first_name: name.split(' ')[0], last_name: name.split(' ').slice(1).join(' '), provisioned_employee_name: name,
     preferred_shifts: wishFor(name, index) ? ['E1', 'E2'] : [], unwanted_shifts: [], blocked_days: [], preferred_holidays: [], preferred_days: [],
-    max_nights_per_month: null, max_weekends_per_month: null, night_model: 'SEVEN_DAY', monthly_preferences: {}, preferred_colleagues: [],
+    max_nights_per_month: null, max_weekends_per_month: null, monthly_preferences: {}, preferred_colleagues: [],
   }));
   db.settings.set('shiftplan.dbs_enabled', 'false');
   names.db = db;
@@ -54,7 +55,7 @@ test('holidays already worked earlier in the year are balanced out', async () =>
   const worked = names.slice(0, 20);
   const history = worked.flatMap((name) => [26, 29].map((day) => ({ employee_name: name, day, shift_code: 'E1' })));
   names.db.draftHistory.set('2027-03', history);
-  const result = await generateShiftPlan(2027, 5, 31, 'test', {});
+  const result = await generateShiftPlan(2027, 5, 31, 'test', holidaysForAll());
   const counts = holidayShiftCounts(result, 2027, 5);
   const rested = names.slice(20);
   const restedShare = rested.reduce((sum, name) => sum + (counts.get(name) || 0), 0) / Math.max([...counts.values()].reduce((sum, value) => sum + value, 0), 1);
@@ -93,7 +94,7 @@ test('do-not-plan list: ticked "plan on holidays" works only on bank holidays an
   const holidays = buildBankHolidayMap(2027);
   let tickedHolidayShifts = 0;
   for (const month of [3, 5, 12]) {
-    const result = await generateShiftPlan(2027, month, new Date(2027, month, 0).getDate(), 'test', {});
+    const result = await generateShiftPlan(2027, month, new Date(2027, month, 0).getDate(), 'test', holidaysForAll());
     const prefix = `2027-${String(month).padStart(2, '0')}-`;
     for (const shift of result.shifts.filter((entry) => entry.employee_name === tickedName)) {
       assert.ok(holidays[`${prefix}${String(shift.day).padStart(2, '0')}`], `${tickedName} works ${prefix}${shift.day} which is no bank holiday`);
@@ -113,7 +114,7 @@ test('button "Nicht planen": the employee disappears from the plan, the fairness
   const names = buildTeam(30);
   const hidden = names[4];
   names.db.exclusions = [{ employee_name: hidden, fixed_shift_type: null, weekdays: null, plan_on_holidays: true, do_not_plan: true }];
-  const result = await generateShiftPlan(2027, 5, 31, 'test', {});
+  const result = await generateShiftPlan(2027, 5, 31, 'test', holidaysForAll());
   assert.ok(!result.shifts.some((entry) => entry.employee_name === hidden), 'no shift');
   assert.equal(result.fairness[hidden], undefined);
   assert.ok(!(result.configSnapshot.excludedEmployeeNames || []).includes(hidden), 'not even listed as excluded: the person is not part of the plan');

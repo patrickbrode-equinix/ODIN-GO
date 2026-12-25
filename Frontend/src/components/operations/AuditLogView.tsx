@@ -1,58 +1,59 @@
-import { useEffect, useState } from "react";
-import { Loader2, Search } from "lucide-react";
-import { EnterpriseCard } from "../layout/EnterpriseLayout";
-import { FieldHelp } from "./OpsUi";
+import { useMemo, useState } from "react";
+import { ScrollText } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { adminQueryAuditLog, type AuditLogEntry } from "../../api/operations";
+import { say, type Words } from "./opsModel";
+import { OpsEmpty, OpsIntro, OpsSkeleton } from "./OpsKit";
+import { LoadFailed } from "./TodayBoard";
+import { useOpsData } from "./useOpsData";
 
-const DOMAINS = ["", "kpi_definition", "kpi_value", "escalation", "idea", "handover", "weekly_action", "display", "display_profile"];
+const DOMAIN: Record<string, Words> = {
+  kpi_value: { de: "Wert", en: "Value" }, kpi_definition: { de: "Kennzahl", en: "Key figure" }, kpi_comparison: { de: "Vergleich", en: "Comparison" },
+  escalation: { de: "Problem", en: "Problem" }, weekly_action: { de: "Aufgabe", en: "Task" }, idea: { de: "Idee", en: "Idea" }, handover: { de: "Hinweis", en: "Note" }, meeting: { de: "Meeting", en: "Meeting" },
+  display_profile: { de: "TV-Ansicht", en: "TV view" }, tv_access: { de: "TV-Zugang", en: "TV access" },
+};
+const ACTION: Record<string, Words> = {
+  create: { de: "angelegt", en: "created" }, update: { de: "geändert", en: "changed" }, delete: { de: "gelöscht", en: "deleted" }, hard_delete: { de: "endgültig gelöscht", en: "deleted for good" },
+  publish: { de: "für alle sichtbar gemacht", en: "made visible to everybody" }, status_change: { de: "Stand geändert", en: "status changed" }, archive: { de: "abgelegt", en: "archived" },
+};
+
+const nameIn = (value: unknown): string => {
+  if (!value || typeof value !== "object") return "";
+  const record = value as Record<string, unknown>;
+  return String(record.title || record.name || "");
+};
 
 export default function AuditLogView() {
   const { language } = useLanguage();
   const isGerman = language === "de";
-  const [entries, setEntries] = useState<AuditLogEntry[]>([]);
   const [domain, setDomain] = useState("");
-  const [actor, setActor] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  async function reload() {
-    setLoading(true);
-    setEntries(await adminQueryAuditLog({ domain: domain || undefined, actor: actor || undefined }));
-    setLoading(false);
-  }
-  useEffect(() => { void reload(); }, []);
-
+  const [person, setPerson] = useState("");
+  const { data, failed, reload } = useOpsData(() => adminQueryAuditLog({ domain: domain || undefined, limit: 200 }), domain);
+  const rows = useMemo(() => (data || []).filter((entry: AuditLogEntry) => entry.actor.toLowerCase().includes(person.trim().toLowerCase())), [data, person]);
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <select className="rounded-md border border-border/40 bg-background/80 px-2 py-1.5 text-sm text-foreground" value={domain} onChange={(e) => setDomain(e.target.value)}>
-          {DOMAINS.map((d) => <option key={d} value={d}>{d || (isGerman ? "Alle Bereiche" : "All domains")}</option>)}
+    <>
+      <OpsIntro title={isGerman ? "Wer hat was geändert?" : "Who changed what?"} text={isGerman ? "Die letzten 200 Änderungen in Operations, neueste zuerst." : "The last 200 changes in Operations, newest first."} />
+      <div className="ops-bar is-start">
+        <select className="ops-input is-small" aria-label={isGerman ? "Bereich" : "Area"} value={domain} onChange={(event) => setDomain(event.target.value)}>
+          <option value="">{isGerman ? "Alles anzeigen" : "Show everything"}</option>
+          {Object.entries(DOMAIN).map(([id, words]) => <option key={id} value={id}>{say(isGerman, words)}</option>)}
         </select>
-        <FieldHelp text={isGerman ? "Zeigt nur Protokolleinträge eines Bereichs, z. B. KPI-Werte oder Eskalationen. „Alle Bereiche“ zeigt alles." : "Shows only log entries of one area, e.g. KPI values or escalations. „All domains“ shows everything."} />
-        <input className="rounded-md border border-border/40 bg-background/80 px-2 py-1.5 text-sm text-foreground" placeholder={isGerman ? "Akteur" : "Actor"} value={actor} onChange={(e) => setActor(e.target.value)} />
-        <FieldHelp text={isGerman ? "Name oder Benutzerkennung der Person, deren Aktionen du sehen willst. Leer lassen, um alle Akteure anzuzeigen." : "Name or user ID of the person whose actions you want to see. Leave empty to show all actors."} />
-        <button type="button" onClick={() => void reload()} className="inline-flex items-center gap-1.5 rounded-lg border border-border/40 bg-background/80 px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground">
-          <Search className="h-3.5 w-3.5" /> {isGerman ? "Filtern" : "Filter"}
-        </button>
-        <FieldHelp text={isGerman ? "Wendet Bereich und Akteur auf das Protokoll an und lädt die Liste neu. Es wird nichts verändert." : "Applies area and actor to the log and reloads the list. Nothing is changed."} />
+        <label className="plan-search"><input type="search" placeholder={isGerman ? "Name suchen …" : "Search name …"} value={person} onChange={(event) => setPerson(event.target.value)} /></label>
       </div>
-      {loading ? (
-        <div className="flex items-center justify-center py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /></div>
-      ) : (
-        <EnterpriseCard noPadding>
-          <div className="divide-y divide-border/30 text-xs">
-            {entries.map((entry) => (
-              <div key={entry.id} className="grid grid-cols-[140px_110px_90px_1fr] items-center gap-3 p-2.5">
-                <span className="text-muted-foreground">{new Date(entry.createdAt).toLocaleString()}</span>
-                <span className="font-semibold text-foreground">{entry.domain}</span>
-                <span className="text-muted-foreground">{entry.action}</span>
-                <span className="truncate text-muted-foreground">{entry.actor} · #{entry.entityId ?? "–"}</span>
-              </div>
-            ))}
-            {entries.length === 0 && <p className="p-4 text-sm text-muted-foreground">{isGerman ? "Keine Einträge." : "No entries."}</p>}
-          </div>
-        </EnterpriseCard>
+      {failed ? <LoadFailed isGerman={isGerman} onRetry={reload} /> : null}
+      {!data ? (failed ? null : <OpsSkeleton rows={4} />) : rows.length === 0 ? <OpsEmpty icon={ScrollText} title={isGerman ? "Keine Änderungen gefunden" : "No changes found"} /> : (
+        <div className="ops-card ops-scroll ops-table-pad"><table className="ops-table">
+          <thead><tr><th>{isGerman ? "Wann" : "When"}</th><th>{isGerman ? "Wer" : "Who"}</th><th>{isGerman ? "Was" : "What"}</th></tr></thead>
+          <tbody>{rows.map((entry) => {
+            const name = nameIn(entry.newValue) || nameIn(entry.oldValue);
+            return <tr key={entry.id}>
+              <td className="is-nowrap">{new Date(entry.createdAt).toLocaleString(isGerman ? "de-DE" : "en-US", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
+              <td>{entry.actor}</td>
+              <td><b>{DOMAIN[entry.domain] ? say(isGerman, DOMAIN[entry.domain]) : entry.domain}</b>{name ? ` „${name}“` : ""} {ACTION[entry.action] ? say(isGerman, ACTION[entry.action]) : entry.action}</td>
+            </tr>;
+          })}</tbody>
+        </table></div>
       )}
-    </div>
+    </>
   );
 }

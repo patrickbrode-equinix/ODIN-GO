@@ -1,208 +1,111 @@
 /* ================================================ */
-/* Admin editor for the wishes of one employee      */
-/* Same fields the employee sees in the personal    */
-/* settings; saved through PUT /admin/users/:id/    */
-/* preferences. Only the fields shown here change.  */
+/* Wishes of one employee in the user management     */
+/* Same form, same checks and same storage as the    */
+/* wish page of the employees. Every change is        */
+/* written to the change log by the server.          */
 /* ================================================ */
 
-import { useEffect, useState } from "react";
-import { Save } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { AlertTriangle, CheckCircle2, RotateCcw, Save, Trash2 } from "lucide-react";
 import { api } from "../../api/api";
 import { Button } from "../ui/button";
-import { SearchableSelect } from "../ui/SearchableSelect";
-import { FieldHelp } from "../ui/FieldHelp";
-
-const SHIFT_CODES = ["E1", "E2", "L1", "L2", "N", "COLO"];
-const WEEKDAYS: Array<{ value: number; de: string; en: string }> = [
-  { value: 1, de: "Mo", en: "Mon" },
-  { value: 2, de: "Di", en: "Tue" },
-  { value: 3, de: "Mi", en: "Wed" },
-  { value: 4, de: "Do", en: "Thu" },
-  { value: 5, de: "Fr", en: "Fri" },
-  { value: 6, de: "Sa", en: "Sat" },
-  { value: 0, de: "So", en: "Sun" },
-];
-
-export interface UserPreferenceEditorValue {
-  preferredShifts?: string[] | null;
-  unwantedShifts?: string[] | null;
-  blockedDays?: Array<number | string> | null;
-  maxNightsPerMonth?: number | null;
-  maxWeekendsPerMonth?: number | null;
-  nightModel?: string | null;
-  preferredColleagues?: Array<{ id: number; name: string }> | null;
-}
-
-interface ColleagueOption {
-  id: number;
-  name: string;
-}
+import { WishEditor } from "../wishes/WishEditor";
+import { useWishCheck } from "../wishes/useWishCheck";
+import { DEFAULT_RULES, EMPTY_WISHES, buildShiftOptions, readWishes, toPayload, type ShiftOption, type WishValues } from "../wishes/wishModel";
 
 interface Props {
   userId: number;
-  value: UserPreferenceEditorValue | null;
-  colleagueOptions: ColleagueOption[];
+  userName: string;
+  colleagueOptions: Array<{ id: number; name: string }>;
   isGerman: boolean;
+  readOnly?: boolean;
   onSaved: () => void;
 }
 
-interface Draft {
-  preferred: string[];
-  unwanted: string[];
-  blocked: number[];
-  maxNights: string;
-  maxWeekends: string;
-  nightModel: "SEVEN_DAY" | "SHORT";
-  colleagues: number[];
-}
+export function UserPreferenceEditor({ userId, userName, colleagueOptions, isGerman, readOnly = false, onSaved }: Props) {
+  const t = (de: string, en: string) => (isGerman ? de : en);
+  const [values, setValues] = useState<WishValues>(EMPTY_WISHES);
+  const [saved, setSaved] = useState<WishValues>(EMPTY_WISHES);
+  const [data, setData] = useState<any>(null);
+  const [shiftOptions, setShiftOptions] = useState<ShiftOption[]>(() => buildShiftOptions([], isGerman));
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const dirty = values !== saved;
+  const check = useWishCheck(values, Boolean(data) && dirty, userId);
 
-function toDraft(value: UserPreferenceEditorValue | null): Draft {
-  return {
-    preferred: (value?.preferredShifts || []).map(String),
-    unwanted: (value?.unwantedShifts || []).map(String),
-    blocked: (value?.blockedDays || []).map(Number).filter((day) => Number.isInteger(day) && day >= 0 && day <= 6),
-    maxNights: value?.maxNightsPerMonth ? String(value.maxNightsPerMonth) : "",
-    maxWeekends: value?.maxWeekendsPerMonth ? String(value.maxWeekendsPerMonth) : "",
-    nightModel: value?.nightModel === "SHORT" ? "SHORT" : "SEVEN_DAY",
-    colleagues: (value?.preferredColleagues || []).map((colleague) => colleague.id),
-  };
-}
-
-function toggle<T>(list: T[], item: T): T[] {
-  return list.includes(item) ? list.filter((entry) => entry !== item) : [...list, item];
-}
-
-export function UserPreferenceEditor({ userId, value, colleagueOptions, isGerman, onSaved }: Props) {
-  const [draft, setDraft] = useState<Draft>(() => toDraft(value));
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-
-  useEffect(() => {
-    setDraft(toDraft(value));
-  }, [value]);
-
-  const chip = (active: boolean, tone: "success" | "danger" | "neutral") => {
-    if (!active) return "bg-white/5 text-muted-foreground ring-1 ring-white/10 hover:bg-white/10";
-    if (tone === "success") return "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40";
-    if (tone === "danger") return "bg-red-500/20 text-red-200 ring-1 ring-red-400/40";
-    return "bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/40";
-  };
-
-  async function save() {
-    if (draft.colleagues.length > 4) {
-      setMessage({ type: "err", text: isGerman ? "Höchstens vier Wunschkollegen." : "At most four preferred colleagues." });
-      return;
+  const load = useCallback(async () => {
+    try {
+      const { data: result } = await api.get(`/admin/users/${userId}/preferences`);
+      const stored = readWishes(result?.preferences);
+      setValues(stored);
+      setSaved(stored);
+      setData(result);
+    } catch (error: any) {
+      setMessage({ ok: false, text: error?.response?.data?.message || (isGerman ? "Die Wünsche konnten nicht geladen werden." : "The wishes could not be loaded.") });
     }
-    setSaving(true);
+  }, [userId, isGerman]);
+
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    api.get("/shift-config/definitions").then(({ data: result }) => setShiftOptions(buildShiftOptions(result?.definitions || [], isGerman))).catch(() => undefined);
+  }, [isGerman]);
+
+  const run = async (action: () => Promise<unknown>, success: string) => {
+    setBusy(true);
     setMessage(null);
     try {
-      await api.put(`/admin/users/${userId}/preferences`, {
-        preferred_shifts: draft.preferred,
-        unwanted_shifts: draft.unwanted.filter((code) => !draft.preferred.includes(code)),
-        blocked_days: draft.blocked,
-        max_nights_per_month: draft.maxNights === "" ? null : Number(draft.maxNights),
-        max_weekends_per_month: draft.maxWeekends === "" ? null : Number(draft.maxWeekends),
-        night_model: draft.nightModel,
-        preferred_colleagues: draft.colleagues,
-      });
-      setMessage({ type: "ok", text: isGerman ? "Wünsche gespeichert." : "Wishes saved." });
+      await action();
+      await load();
+      setMessage({ ok: true, text: success });
       onSaved();
     } catch (error: any) {
-      setMessage({ type: "err", text: error?.response?.data?.message || (isGerman ? "Speichern fehlgeschlagen." : "Saving failed.") });
+      setMessage({ ok: false, text: error?.response?.data?.message || t("Speichern fehlgeschlagen.", "Saving failed.") });
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
-  }
-
-  const label = "mb-1 block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground";
+  };
+  const save = () => run(() => api.put(`/admin/users/${userId}/preferences`, toPayload(values)), t("Wünsche gespeichert. Die Änderung steht im Änderungsprotokoll.", "Wishes saved. The change is in the change log."));
+  const remove = () => {
+    if (!window.confirm(t(`Alle Schichtwünsche von ${userName} löschen? Anmerkungen bleiben erhalten.`, `Delete all shift wishes of ${userName}? Notes are kept.`))) return;
+    void run(() => api.delete(`/admin/users/${userId}/preferences`), t("Alle Wünsche gelöscht.", "All wishes deleted."));
+  };
 
   return (
-    <div className="mt-4 space-y-4 rounded-xl border border-sky-500/25 bg-sky-500/5 p-4">
+    // The table cell does not wrap its text; the form needs normal line breaks.
+    <div className="mt-4 min-w-0 space-y-3 whitespace-normal rounded-xl border border-border bg-secondary/40 p-3 sm:p-4">
       <div>
-        <div className="text-sm font-bold text-foreground">{isGerman ? "Wünsche bearbeiten" : "Edit wishes"}</div>
-        <div className="text-xs text-muted-foreground">
-          {isGerman
-            ? "Hier trägst du die Wünsche für diese Person ein oder änderst sie, genau wie sie es selbst in den persönlichen Einstellungen tun würde."
-            : "Enter or change the wishes of this person here, exactly as they would in their personal settings."}
-        </div>
+        <h3 className="text-sm font-semibold text-foreground">{readOnly ? t("Alle Wünsche ansehen", "View all wishes") : t("Wünsche bearbeiten", "Edit wishes")}: {userName}</h3>
+        <p className="text-[13px] text-muted-foreground">{t("Dieselben Angaben und Prüfungen wie auf der persönlichen Wunschseite.", "The same fields and checks as on the personal wish page.")}</p>
       </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <div>
-          <div className="flex items-center gap-1.5"><div className={label}>{isGerman ? "Wunschschichten" : "Preferred shifts"}</div><FieldHelp text={isGerman ? "Schichten, die diese Person am liebsten übernimmt. Ein Klick wählt eine Schicht aus, ein weiterer Klick hebt die Auswahl wieder auf." : "Shifts this person would prefer to work. Click once to select a shift, click again to remove it."} /></div>
-          <div className="flex flex-wrap gap-1.5">
-            {SHIFT_CODES.map((code) => (
-              <button key={`p-${code}`} type="button" onClick={() => setDraft((current) => ({ ...current, preferred: toggle(current.preferred, code), unwanted: current.unwanted.filter((entry) => entry !== code) }))} className={`rounded-full px-3 py-1 text-xs font-medium transition ${chip(draft.preferred.includes(code), "success")}`}>{code}</button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <div className="flex items-center gap-1.5"><div className={label}>{isGerman ? "Unerwünschte Schichten" : "Unwanted shifts"}</div><FieldHelp text={isGerman ? "Schichten, die diese Person möglichst nicht übernehmen möchte. Eine Schicht, die als Wunsch markiert ist, wird hier automatisch entfernt." : "Shifts this person would rather not work. A shift marked as preferred is automatically removed from this list."} /></div>
-          <div className="flex flex-wrap gap-1.5">
-            {SHIFT_CODES.map((code) => (
-              <button key={`u-${code}`} type="button" onClick={() => setDraft((current) => ({ ...current, unwanted: toggle(current.unwanted, code), preferred: current.preferred.filter((entry) => entry !== code) }))} className={`rounded-full px-3 py-1 text-xs font-medium transition ${chip(draft.unwanted.includes(code), "danger")}`}>{code}</button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <div className="flex items-center gap-1.5"><div className={label}>{isGerman ? "Nicht verfügbare Wochentage" : "Unavailable weekdays"}</div><FieldHelp text={isGerman ? "Wochentage, an denen die Person nicht eingeplant werden soll, zum Beispiel wegen fester Termine. Ein Klick schaltet den Tag um." : "Weekdays on which this person should not be scheduled, for example because of fixed appointments. Click a day to toggle it."} /></div>
-          <div className="flex flex-wrap gap-1.5">
-            {WEEKDAYS.map((day) => (
-              <button key={`d-${day.value}`} type="button" onClick={() => setDraft((current) => ({ ...current, blocked: toggle(current.blocked, day.value) }))} className={`rounded-full px-3 py-1 text-xs font-medium transition ${chip(draft.blocked.includes(day.value), "danger")}`}>{isGerman ? day.de : day.en}</button>
-            ))}
-          </div>
-        </div>
-        <div className="grid grid-cols-3 gap-3">
-          <label className="text-xs text-muted-foreground">
-            <span className={`${label} inline-flex items-center gap-1.5`}>{isGerman ? "Nachtmodell" : "Night model"}<FieldHelp text={isGerman ? "Legt fest, wie die Nachtschichten verteilt werden: sieben Nächte am Stück oder kurze Nachtblöcke." : "Defines how night shifts are arranged: seven nights in a row or short night blocks."} /></span>
-            <select value={draft.nightModel} onChange={(event) => setDraft((current) => ({ ...current, nightModel: event.target.value === "SHORT" ? "SHORT" : "SEVEN_DAY" }))} className="mt-1 w-full rounded-lg border border-border/40 bg-background/70 px-2 py-1.5 text-xs text-foreground">
-              <option value="SEVEN_DAY">{isGerman ? "7 Nächte" : "7 nights"}</option>
-              <option value="SHORT">{isGerman ? "Kurz" : "Short"}</option>
-            </select>
-          </label>
-          <label className="text-xs text-muted-foreground">
-            <span className={`${label} inline-flex items-center gap-1.5`}>{isGerman ? "Max. Nächte" : "Max nights"}<FieldHelp text={isGerman ? "Höchstens so viele Nachtschichten pro Monat. Leer lassen, wenn es keine Obergrenze gibt." : "Maximum number of night shifts per month. Leave empty if there is no limit."} /></span>
-            <input type="number" min="0" max="21" value={draft.maxNights} placeholder="–" onChange={(event) => setDraft((current) => ({ ...current, maxNights: event.target.value }))} className="mt-1 w-full rounded-lg border border-border/40 bg-background/70 px-2 py-1.5 text-xs text-foreground" />
-          </label>
-          <label className="text-xs text-muted-foreground">
-            <span className={`${label} inline-flex items-center gap-1.5`}>{isGerman ? "Max. Wochenenden" : "Max weekends"}<FieldHelp text={isGerman ? "Höchstens so viele Wochenenden pro Monat, an denen die Person arbeitet. Leer lassen, wenn es keine Obergrenze gibt." : "Maximum number of weekends per month on which this person works. Leave empty if there is no limit."} /></span>
-            <input type="number" min="0" max="3" value={draft.maxWeekends} placeholder="–" onChange={(event) => setDraft((current) => ({ ...current, maxWeekends: event.target.value }))} className="mt-1 w-full rounded-lg border border-border/40 bg-background/70 px-2 py-1.5 text-xs text-foreground" />
-          </label>
-        </div>
-      </div>
-
-      <div>
-        <div className="flex items-center gap-1.5"><div className={label}>{isGerman ? "Wunschkollegen (höchstens vier)" : "Preferred colleagues (at most four)"}</div><FieldHelp text={isGerman ? "Bis zu vier Kolleginnen oder Kollegen, mit denen diese Person möglichst zusammen eingeplant werden möchte. Jedes Feld ist optional." : "Up to four colleagues this person would like to be scheduled with. Each field is optional."} /></div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {[0, 1, 2, 3].map((slot) => (
-            <SearchableSelect
-              key={`c-${slot}`}
-              value={draft.colleagues[slot] === undefined ? "" : String(draft.colleagues[slot])}
-              onChange={(value) => setDraft((current) => {
-                const next = [...current.colleagues];
-                const id = Number(value);
-                if (!id) next.splice(slot, 1);
-                else next[slot] = id;
-                return { ...current, colleagues: [...new Set(next.filter(Boolean))] };
-              })}
-              emptyLabel={isGerman ? "– kein Wunschkollege –" : "– none –"}
-              searchPlaceholder={isGerman ? "Kollegen suchen…" : "Search colleagues…"}
-              noResultsLabel={isGerman ? "Keine Treffer" : "No matches"}
-              options={colleagueOptions
-                .filter((option) => option.id !== userId && (option.id === draft.colleagues[slot] || !draft.colleagues.includes(option.id)))
-                .map((option) => ({ value: String(option.id), label: option.name }))}
-            />
-          ))}
-        </div>
-      </div>
-
+      {data ? (
+        <WishEditor
+          admin
+          readOnly={readOnly}
+          value={values}
+          onChange={(next) => { setValues(next); setMessage(null); }}
+          rules={{ ...DEFAULT_RULES, ...(data.rules || {}) }}
+          specialRule={data.specialRule || null}
+          shiftOptions={shiftOptions}
+          colleagueOptions={colleagueOptions}
+          blockedDaysEnabled={data.blockedDaysEnabled !== false}
+          colleaguesEnabled={data.preferredColleaguesEnabled === true}
+          conflicts={dirty && check ? check.conflicts : data.conflicts || []}
+          progress={dirty ? [] : data.quotaProgress || []}
+          isGerman={isGerman}
+        />
+      ) : !message ? <p className="text-sm text-muted-foreground">{t("Wünsche werden geladen…", "Loading wishes…")}</p> : null}
       <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" onClick={() => void save()} disabled={saving}>
-          <Save className="mr-1.5 h-3.5 w-3.5" />
-          {saving ? (isGerman ? "Speichert…" : "Saving…") : (isGerman ? "Wünsche speichern" : "Save wishes")}
-        </Button>
-        <FieldHelp text={isGerman ? "Speichert die Wünsche dieser Person. Danach erscheint eine Rückmeldung, ob es geklappt hat." : "Saves this person's wishes. A message afterwards shows whether it worked."} />
-        {message ? <span className={`text-xs ${message.type === "ok" ? "text-emerald-400" : "text-red-400"}`}>{message.text}</span> : null}
+        <div role="status" className="flex min-w-0 flex-1 basis-56 items-center gap-2 text-sm text-foreground">
+          {message ? (message.ok ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" /> : <AlertTriangle className="h-4 w-4 shrink-0 text-red-500" />) : null}
+          {message?.text || check?.error || (dirty ? t("Ungespeicherte Änderungen", "Unsaved changes") : "")}
+        </div>
+        {!readOnly && data ? (
+          <>
+            <Button variant="outline" size="sm" onClick={remove} disabled={busy || !data.preferences}><Trash2 />{t("Alle Wünsche löschen", "Delete all wishes")}</Button>
+            <Button variant="outline" size="sm" onClick={() => setValues(saved)} disabled={busy || !dirty}><RotateCcw />{t("Verwerfen", "Discard")}</Button>
+            <Button size="sm" onClick={() => void save()} disabled={busy || !dirty}><Save />{busy ? t("Speichert…", "Saving…") : t("Wünsche speichern", "Save wishes")}</Button>
+          </>
+        ) : null}
       </div>
     </div>
   );

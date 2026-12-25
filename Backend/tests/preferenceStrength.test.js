@@ -75,7 +75,7 @@ test('classifyPreferenceViolation matches isShiftBlockedByEmployeePreference', (
     { preferred_shifts: ['E1'], unwanted_shifts: ['L1'] },
   ];
   for (const prefs of prefsList) {
-    for (const code of ['E1', 'E1SA', 'L1', 'N', 'NK', 'DBS']) {
+    for (const code of ['E1', 'E1SA', 'L1', 'N', 'DBS']) {
       for (const respect of [true, false]) {
         const { unwanted, notPreferred } = classifyPreferenceViolation(prefs, code, respect);
         assert.equal(unwanted || notPreferred, isShiftBlockedByEmployeePreference(prefs, code, respect));

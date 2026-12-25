@@ -5,6 +5,7 @@ import pool from '../db.js';
 import { generateShiftPlan } from '../routes/shiftplanControl.js';
 import { formatShiftMonthLabel } from '../lib/shiftplanMonth.js';
 import { createFakePlanningDb } from './helpers/fakePlanningDb.js';
+import { holidaysForAll } from './helpers/holidaysForAll.js';
 
 const typeOf = (code) => (/^E/.test(code) ? 'early' : /^L/.test(code) ? 'late' : /^N/.test(code) ? 'night' : 'other');
 
@@ -22,7 +23,7 @@ function buildTeam(count, customize = () => ({})) {
     user_id: employee.userId, first_name: 'Test', last_name: employee.name, provisioned_employee_name: employee.name,
     preferred_shifts: employee.preferred, unwanted_shifts: employee.unwanted, blocked_days: employee.blocked,
     preferred_holidays: [], preferred_days: [], max_nights_per_month: null, max_weekends_per_month: null,
-    night_model: 'SEVEN_DAY', monthly_preferences: {}, preferred_colleagues: employee.colleagues,
+    monthly_preferences: {}, preferred_colleagues: employee.colleagues,
   }));
   db.settings.set('shiftplan.dbs_enabled', 'false');
   return { db, employees };
@@ -35,7 +36,7 @@ test('January 2027 respects the December 2026 plan (live plan)', async () => {
   const worker = employees[0].name;
   // Worked the last 14 days of December: the streak must be broken at the start of January.
   db.shiftHistory.set(formatShiftMonthLabel(2026, 12), Array.from({ length: 14 }, (_, index) => ({ employee_name: worker, day: 18 + index, shift_code: 'E1' })));
-  const result = await generate(2027, 1);
+  const result = await generate(2027, 1, holidaysForAll()); // 01.01. is a holiday
   assert.equal(result.planReport.previousMonthCarry.month, '2026-12');
   assert.ok(result.planReport.previousMonthCarry.employees >= 1);
   // The running E1 block (Mon-Thu 28.-31.12.) continues on Friday 01.01.; the long streak then forces free days.

@@ -1,0 +1,51 @@
+/* ---------------------------------------------------------------- */
+/* Meeting: topics as a conversation, updates stand out              */
+/* ---------------------------------------------------------------- */
+.meet-day { display: flex; flex-direction: column; gap: 14px; }
+.meet-day > h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 6px 0 0; font: 650 18px/1.3 var(--ds-font-display); }
+.meet-day > h2 small { color: var(--ds-text-2); font: 500 14px/1.3 var(--ds-font-sans); }
+.meet-topic > header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 20px; padding: 20px 24px 16px; }
+.meet-topic h3 { margin: 0; font: 650 19px/1.3 var(--ds-font-display); letter-spacing: -0.008em; overflow-wrap: anywhere; }
+.meet-topic .ops-item-facts { margin-top: 9px; }
+.meet-topic.is-done .meet-thread { opacity: .78; }
+.meet-tv { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 12px; border: 1px solid var(--ds-border-strong); border-radius: 99px; background: transparent; color: var(--ds-text-2); font: 600 13.5px/1.2 var(--ds-font-sans); cursor: pointer; }
+.meet-tv svg { width: 17px; height: 17px; }
+.meet-tv i { position: relative; width: 30px; height: 18px; border-radius: 99px; background: var(--fill-neutral); transition: background-color .16s; }
+.meet-tv i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .16s; }
+.meet-tv[aria-checked="true"] { border-color: color-mix(in srgb, var(--fill-good) 60%, transparent); background: color-mix(in srgb, var(--fill-good) 12%, transparent); color: var(--tone-good); }
+.meet-tv[aria-checked="true"] i { background: var(--fill-good); } .meet-tv[aria-checked="true"] i::after { transform: translateX(12px); }
+.meet-thread { margin: 0; padding: 4px 24px 6px; list-style: none; }
+.meet-thread > li { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 0 14px; padding-bottom: 18px; }
+.meet-thread > li:not(:last-child)::before { content: ""; position: absolute; top: 44px; bottom: 4px; left: 19px; width: 2px; border-radius: 2px; background: var(--ds-border); }
+.meet-face { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--ds-accent-soft); color: var(--ds-accent); font: 700 14px/1 var(--ds-font-sans); letter-spacing: .02em; }
+.meet-face svg { width: 18px; height: 18px; stroke-width: 2.4; }
+.is-update > .meet-face { background: var(--fill-good); color: #fff; }
+.meet-words { min-width: 0; padding-top: 2px; }
+.is-update > .meet-words { padding: 11px 16px 13px; border: 1px solid color-mix(in srgb, var(--fill-good) 34%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--fill-good) 8%, transparent); }
+.meet-who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-height: 28px; }
+.meet-who b { font-weight: 650; }
+.meet-who time, .meet-who small { color: var(--ds-text-2); font-size: 13.5px; }
+.meet-who em { padding: 3px 10px; border-radius: 99px; background: var(--fill-good); color: #fff; font: 700 12.5px/1.35 var(--ds-font-sans); }
+.light .meet-who em, :root:not(.dark) .meet-who em { background: var(--tone-good); }
+.dark .meet-who em { color: #04210f; }
+.meet-words p { margin: 3px 0 0; font-size: 15.5px; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
+.meet-tools { display: inline-flex; gap: 2px; margin-left: auto; opacity: .0; transition: opacity .12s; }
+.meet-thread > li:is(:hover, :focus-within) .meet-tools { opacity: 1; }
+@media (hover: none) { .meet-tools { opacity: 1; } }
+.meet-tools button { display: grid; place-items: center; width: 32px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--ds-text-2); cursor: pointer; }
+.meet-tools button:hover { background: var(--ds-surface-2); color: var(--ds-text); } .meet-tools svg { width: 16px; height: 16px; }
+.meet-more { grid-column: 2; justify-self: start; margin-top: 12px; padding: 6px 12px; border: 0; border-radius: 9px; background: var(--ds-surface-2); color: var(--ds-accent); font: 600 14px/1.3 var(--ds-font-sans); cursor: pointer; }
+.meet-topic > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 24px 18px; border-top: 1px solid var(--ds-border); }
+.meet-topic > footer .is-end { margin-left: auto; }
+.meet-compose { padding: 18px 24px 20px; border-top: 1px solid var(--ds-border); }
+.meet-fields { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: 14px 18px; min-width: 0; flex: 1; }
+.meet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.meet-head-fields { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 16px 18px; align-items: start; }
+.meet-draft { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; padding: 16px; border: 1px solid var(--ds-border); border-radius: 14px; background: var(--ds-surface-2); }
+.meet-draft > .ops-field-error { flex-basis: 100%; }
+@media (max-width: 720px) {
+  .meet-topic > header, .meet-fields, .meet-head-fields { grid-template-columns: minmax(0, 1fr); }
+  .meet-topic > header .ops-item-side { justify-content: flex-start; }
+  .meet-topic > header, .meet-thread, .meet-topic > footer, .meet-compose { padding-inline: 16px; }
+  .meet-topic > footer .ops-btn { flex: 1 1 auto; } .meet-topic > footer .is-end { margin-left: 0; }
+}

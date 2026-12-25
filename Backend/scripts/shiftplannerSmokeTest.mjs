@@ -112,10 +112,10 @@ for (const [firstName, lastName] of TEST_EMPLOYEES) {
 
 // Wishes: the original bug report (max_weekends_per_month) is covered here.
 const wishes = [
-  { preferred_shifts: ["E1"], unwanted_shifts: ["N"], max_nights_per_month: null, max_weekends_per_month: 1, night_model: "SEVEN_DAY" },
-  { preferred_shifts: ["L1"], unwanted_shifts: [], max_nights_per_month: 7, max_weekends_per_month: 2, night_model: "SEVEN_DAY" },
-  { preferred_shifts: ["N"], unwanted_shifts: ["E1"], max_nights_per_month: 14, max_weekends_per_month: null, night_model: "SHORT" },
-  { preferred_shifts: [], unwanted_shifts: ["L2"], max_nights_per_month: null, max_weekends_per_month: 3, night_model: "SEVEN_DAY",
+  { preferred_shifts: ["E1"], unwanted_shifts: ["N"], max_nights_per_month: null, max_weekends_per_month: 1 },
+  { preferred_shifts: ["L1"], unwanted_shifts: [], max_nights_per_month: 7, max_weekends_per_month: 2 },
+  { preferred_shifts: ["N"], unwanted_shifts: ["E1"], max_nights_per_month: 14, max_weekends_per_month: null },
+  { preferred_shifts: [], unwanted_shifts: ["L2"], max_nights_per_month: null, max_weekends_per_month: 3,
     monthly_preferences: { [MONTH]: { preferred_shifts: ["E2"], unwanted_shifts: ["N"] } } },
 ];
 for (let index = 0; index < Math.min(users.length, wishes.length); index += 1) {

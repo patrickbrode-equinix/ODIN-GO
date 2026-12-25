@@ -28,6 +28,7 @@ import { AddUserModal } from "../users/AddUserModal";
 import { UserVacationDialog } from "../users/UserVacationDialog";
 import { EmployeeStatistics } from "../users/EmployeeStatistics";
 import { UserPreferenceEditor } from "../users/UserPreferenceEditor";
+import { readWishes, summarizeWishes } from "../wishes/wishModel";
 import { fetchAllVacations } from "../../api/vacations";
 import type { Absence } from "../../api/absences";
 import { FieldHelp } from "../ui/FieldHelp";
@@ -83,12 +84,12 @@ function getDisplayName(user: User) {
 
 const USERS_COPY = {
   de: {
-    title: "USER MANAGEMENT",
-    subtitle: "Mitarbeiter, Rechte und Jarvis-SSO-Zuordnung verwalten",
-    addUser: "User anlegen",
+    title: "Mitarbeitende",
+    subtitle: "Wer die App nutzen darf, mit welchen Rechten, und wer schon Schichtwünsche eingetragen hat. Angemeldet wird über die Equinix-E-Mail, Passwörter gibt es nicht.",
+    addUser: "Person anlegen",
     introExternal: "Alle Mitarbeiter werden über ihre Equinix-E-Mail eindeutig der Jarvis-SSO-Identität zugeordnet. Es gibt keine Mitarbeiterpasswörter.",
     introCompetence: "Kompetenzprofile werden in den Schichtplan-Einstellungen gepflegt und hier nur zur Einordnung angezeigt.",
-    user: "User",
+    user: "Name",
     department: "Abteilung",
     source: "Quelle",
     competence: "Kompetenz",
@@ -96,9 +97,9 @@ const USERS_COPY = {
     role: "Rolle",
     status: "Status",
     actions: "Aktionen",
-    loading: "User werden geladen…",
-    empty: "Keine User gefunden",
-    shiftplan: "Shiftplan",
+    loading: "Mitarbeitende werden geladen …",
+    empty: "Keine Mitarbeitenden gefunden",
+    shiftplan: "Dienstplan",
     external: "Extern / anderes Team",
     noProfile: "Noch kein Profil",
     profile: "Profil",
@@ -113,22 +114,22 @@ const USERS_COPY = {
     rights: "Rechte",
     approve: "Freigeben",
     delete: "Löschen",
-    deleteConfirm: "User wirklich löschen?",
+    deleteConfirm: "Person wirklich löschen?",
     deleteFinal: "Dieser Vorgang ist endgültig.",
     adminToggle: "Admin",
-    shiftPrefs: "Dienstwünsche",
-    shiftPrefsYes: "Konfiguriert",
-    shiftPrefsNo: "Nicht konfiguriert",
-    lastLoginAt: "Zuletzt eingeloggt",
-    neverLoggedInAt: "Noch nie eingeloggt",
+    shiftPrefs: "Schichtwünsche",
+    shiftPrefsYes: "Eingetragen",
+    shiftPrefsNo: "Noch keine",
+    lastLoginAt: "Zuletzt angemeldet",
+    neverLoggedInAt: "Noch nie angemeldet",
   },
   en: {
-    title: "USER MANAGEMENT",
-    subtitle: "Manage employees, access rights, and Jarvis SSO mapping",
-    addUser: "Add user",
+    title: "People",
+    subtitle: "Who may use the app, with which rights, and who has entered shift wishes. People sign in with their Equinix email, there are no passwords.",
+    addUser: "Add person",
     introExternal: "Every employee is mapped to their Jarvis SSO identity through the Equinix email address. Employee passwords are not used.",
     introCompetence: "Competence profiles stay in shift admin settings and are shown here as read-only context.",
-    user: "User",
+    user: "Name",
     department: "Department",
     source: "Source",
     competence: "Competence",
@@ -138,7 +139,7 @@ const USERS_COPY = {
     actions: "Actions",
     loading: "Loading users…",
     empty: "No users found",
-    shiftplan: "Shiftplan",
+    shiftplan: "Dienstplan",
     external: "External / other team",
     noProfile: "No profile yet",
     profile: "Profile",
@@ -157,8 +158,8 @@ const USERS_COPY = {
     deleteFinal: "This action is permanent.",
     adminToggle: "Admin",
     shiftPrefs: "Shift preferences",
-    shiftPrefsYes: "Configured",
-    shiftPrefsNo: "Not configured",
+    shiftPrefsYes: "Entered",
+    shiftPrefsNo: "None yet",
     lastLoginAt: "Last login",
     neverLoggedInAt: "Never logged in",
   },
@@ -178,7 +179,7 @@ const USERS_COPY = {
     actions: "Actiuni",
     loading: "Se incarca utilizatorii…",
     empty: "Nu au fost gasiti utilizatori",
-    shiftplan: "Shiftplan",
+    shiftplan: "Dienstplan",
     external: "Extern / alta echipa",
     noProfile: "Inca fara profil",
     profile: "Profil",
@@ -218,7 +219,7 @@ const USERS_COPY = {
     actions: "الإجراءات",
     loading: "جارٍ تحميل المستخدمين…",
     empty: "لم يتم العثور على مستخدمين",
-    shiftplan: "Shiftplan",
+    shiftplan: "Dienstplan",
     external: "خارجي / فريق آخر",
     noProfile: "لا يوجد ملف بعد",
     profile: "الملف",
@@ -350,7 +351,7 @@ export default function Users() {
     try {
       const res = await api.get(`/admin/users/${userId}/preferences`);
       setPreferenceDetails((prev) => ({ ...prev, [userId]: { ...(res.data?.preferences || { notes: null }), colleaguesGeneratorEnabled: res.data?.preferredColleaguesEnabled === true } }));
-      setUsers((current) => current.map((entry) => (entry.id === userId ? { ...entry, hasShiftPreferences: true } : entry)));
+      setUsers((current) => current.map((entry) => (entry.id === userId ? { ...entry, hasShiftPreferences: res.data?.hasWishes === true } : entry)));
     } catch (err) {
       console.error("RELOAD USER PREFERENCES ERROR:", err);
     }
@@ -401,6 +402,7 @@ export default function Users() {
       lines.push(`## ${name}`);
       lines.push(`- E-Mail: ${user.email || user.loginName || "–"}`);
       lines.push(`- Letzter Login: ${user.lastLogin ? formatAbsoluteDateTime(user.lastLogin, locale) : "–"}`);
+      const wishes = preferences ? summarizeWishes(readWishes(preferences), true) : [];
       if (!preferences) { lines.push("- Keine Wünsche gespeichert.", ""); continue; }
       const labels: Array<[string, unknown]> = [
         ["Bevorzugte Schichten", preferences.preferredShifts],
@@ -411,9 +413,12 @@ export default function Users() {
         ["Zu vermeidende Kollegen", preferences.avoidColleagues],
         ["Wunschkollegen", Array.isArray(preferences.preferredColleagues) ? preferences.preferredColleagues.map((colleague: any) => colleague?.name || `#${colleague?.id}`) : []],
         ["Max. Nachtschichten/Monat", preferences.maxNightsPerMonth],
-        ["Nachtschicht-Modell", preferences.nightModel === "SHORT" ? "Kurze Nachtschicht" : preferences.nightModel ? "7-Tage-Nachtblock" : null],
+
         ["Max. Wochenenden/Monat", preferences.maxWeekendsPerMonth],
         ["Monatliche Präferenzen", preferences.monthlyPreferences],
+        ["Mengenwünsche", wishes[1].items],
+        ["Wochenendpräferenzen", wishes[2].items],
+        ["Wochenausnahmen", wishes[4].items],
         ["Notizen", preferences.notes],
         ["Zuletzt geändert", preferences.updatedAt ? formatAbsoluteDateTime(preferences.updatedAt, locale) : null],
       ];
@@ -570,18 +575,17 @@ export default function Users() {
       {/* HEADER */}
       <EnterpriseHeader
         title={copy.title}
-        subtitle={<span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">{copy.subtitle}</span>}
-        icon={<UsersIcon className="w-5 h-5 text-indigo-400" />}
+        subtitle={copy.subtitle}
         rightContent={
           canManageUsers && (
             <div className="flex items-center gap-2">
-              <Button size="sm" variant="outline" className="h-7 px-3 text-[11px] font-bold tracking-wider uppercase" onClick={() => void exportPreferencesMarkdown()} disabled={loading || users.length === 0}>
-                <Download className="w-3.5 h-3.5 mr-2" /> Wünsche exportieren
+              <Button size="sm" variant="outline" onClick={() => void exportPreferencesMarkdown()} disabled={loading || users.length === 0}>
+                <Download className="w-3.5 h-3.5 mr-2" /> {language === "de" ? "Wünsche exportieren" : "Export wishes"}
               </Button>
               <FieldHelp text={language === "de" ? "Erstellt eine Übersicht aller Mitarbeiterwünsche als Textdatei zum Herunterladen." : "Creates an overview of all employee wishes as a text file to download."} />
               <Button
                 size="sm"
-                className="h-7 px-3 text-[11px] font-bold tracking-wider uppercase bg-indigo-600/90 hover:bg-indigo-600 text-white shadow-sm border-transparent"
+                className="bg-primary text-white"
                 onClick={() => setAddUserOpen(true)}
               >
                 <Plus className="w-3.5 h-3.5 mr-2" />
@@ -594,10 +598,9 @@ export default function Users() {
       />
 
       {/* TABS: user list | statistics */}
-      <div role="tablist" aria-label={language === "de" ? "Benutzerverwaltung" : "User management"} className="flex gap-1 border-b border-white/10">
-        {([["users", language === "de" ? "Benutzer" : "Users", UsersIcon], ["stats", language === "de" ? "Statistik" : "Statistics", BarChart3]] as const).map(([key, label, Icon]) => (
-          <button key={key} type="button" role="tab" aria-selected={usersView === key} onClick={() => setUsersView(key)}
-            className={`-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${usersView === key ? "border-indigo-400 text-white" : "border-transparent text-slate-400 hover:text-slate-200"}`}>
+      <div role="tablist" aria-label={language === "de" ? "Benutzerverwaltung" : "User management"} className="page-tabs">
+        {([["users", language === "de" ? "Liste" : "List", UsersIcon], ["stats", language === "de" ? "Statistik" : "Statistics", BarChart3]] as const).map(([key, label, Icon]) => (
+          <button key={key} type="button" role="tab" aria-selected={usersView === key} onClick={() => setUsersView(key)}>
             <Icon className="h-4 w-4" />{label}
           </button>
         ))}
@@ -605,46 +608,26 @@ export default function Users() {
 
       {usersView === "stats" ? <EmployeeStatistics /> : (
         <>
-      <EnterpriseFeatureHero
-        tone="cyan"
-        eyebrow={copy.subtitle}
-        title={copy.title}
-        description={copy.introExternal}
-        metrics={[
-          { label: copy.user, value: loading ? copy.loading : users.length },
-          { label: copy.actions, value: canManageUsers ? copy.addUser : "Read only" },
-          { label: "Identitaet", value: "Jarvis SSO" },
-        ]}
-      />
-
-      <EnterpriseCard className="mb-4">
-        <div className="flex flex-col gap-2 text-sm text-muted-foreground">
-          <p>{copy.introExternal}</p>
-          {userMessage ? <p className="font-semibold text-cyan-300">{userMessage}</p> : null}
-        </div>
-      </EnterpriseCard>
+      {userMessage ? <p role="status" className="rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold text-foreground">{userMessage}</p> : null}
 
       {/* WISH FILTER */}
-      <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label={language === "de" ? "Filter nach Wünschen" : "Filter by wishes"}>
-        <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{language === "de" ? "Wünsche" : "Wishes"}</span>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={language === "de" ? "Filter nach Wünschen" : "Filter by wishes"}>
+        <span className="text-sm font-semibold text-foreground">{language === "de" ? "Schichtwünsche" : "Shift wishes"}</span>
         <FieldHelp text={language === "de" ? "Filtert die Mitarbeiterliste danach, ob Wünsche abgegeben wurden. „Keine Wünsche“ zeigt alle, die noch nichts eingereicht haben." : "Filters the employee list by whether wishes were submitted. 'No wishes' shows everyone who has not submitted anything yet."} />
-        {([
+        <div className="page-tabs">{([
           ["all", language === "de" ? "Alle" : "All", wishCounts.all],
-          ["submitted", language === "de" ? "Wünsche abgegeben" : "Wishes submitted", wishCounts.submitted],
-          ["missing", language === "de" ? "Keine Wünsche" : "No wishes", wishCounts.missing],
+          ["submitted", language === "de" ? "Eingetragen" : "Entered", wishCounts.submitted],
+          ["missing", language === "de" ? "Noch keine" : "None yet", wishCounts.missing],
         ] as const).map(([key, label, count]) => (
           <button
             key={key}
             type="button"
             aria-pressed={wishFilter === key}
             onClick={() => setWishFilter(key)}
-            className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${wishFilter === key
-              ? (key === "missing" ? "border-amber-400/60 bg-amber-500/20 text-amber-100" : "border-indigo-400/60 bg-indigo-500/20 text-indigo-100")
-              : "border-border/40 text-muted-foreground hover:bg-muted/40"}`}
           >
-            {label} <span className="ml-1 opacity-80">({count})</span>
+            {label} <i>{count}</i>
           </button>
-        ))}
+        ))}</div>
       </div>
 
       {/* TABLE */}
@@ -991,10 +974,11 @@ export default function Users() {
                           ) : (
                             <div className="text-xs text-muted-foreground">{language === "de" ? "Keine Wünsche eingetragen." : "No wishes entered."}</div>
                           )}
-                          {canManageUsers && !user.isRoot && Object.prototype.hasOwnProperty.call(preferenceDetails, user.id) ? (
+                          {!user.isRoot && Object.prototype.hasOwnProperty.call(preferenceDetails, user.id) ? (
                             <UserPreferenceEditor
                               userId={user.id}
-                              value={prefs}
+                              userName={[user.firstName, user.lastName].filter(Boolean).join(" ") || user.loginName || user.email || String(user.id)}
+                              readOnly={!canManageUsers}
                               isGerman={language === "de"}
                               colleagueOptions={users
                                 .filter((candidate) => candidate.id !== user.id && !candidate.isRoot && candidate.approved !== false)

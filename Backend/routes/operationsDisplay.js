@@ -20,6 +20,9 @@ import { createTvLoginLimiter } from "../lib/tvLoginLimiter.js";
 import { getWeatherSnapshot, FALLBACK_LOCATION } from "./odinGo.js";
 import { getEqixQuote } from "./market.js";
 import { normalizeStatusBarConfig, buildShiftGroups, buildSingleShiftSlots } from "../lib/tvDisplayExtras.js";
+import { isActionOverdue } from "../lib/operationsOverdue.js";
+import { listMeetingTopicsForTv } from "../services/operationsMeetings.js";
+import { listOpenShiftBookEntries, shiftBookEntryForTv } from "../services/shiftBook.js";
 
 const router = express.Router();
 const loginLimiter = createTvLoginLimiter();
@@ -119,7 +122,6 @@ function defaultProfile() {
 
 /** Split a list into fixed-size pages so a slide never has to shrink its font to fit more content. */
 function paginate(items, pageSize) {
-  if (!items.length) return [[]];
   const pages = [];
   for (let i = 0; i < items.length; i += pageSize) pages.push(items.slice(i, i + pageSize));
   return pages;
@@ -161,15 +163,24 @@ router.get("/data", requireTvSession, async (req, res) => {
     const profile = await getProfile();
     const pageSize = profile.maxEntriesPerSlide || 4;
 
-    const [kpisRaw, handovers, escalations, ideas, weeklyActions, shiftOverview] = await Promise.all([
+    const [kpisRaw, notes, shiftBook, escalations, ideas, weeklyActionsRaw, shiftOverview, meetingTopics] = await Promise.all([
       getKpiOverview({ surface: "tv" }),
       fetchHandoversForTv(profile.showCompletedEntries),
+      settleOrNull(() => listOpenShiftBookEntries({ limit: 24 })),
       fetchEscalationsForTv(),
       fetchIdeasForTv(),
       fetchWeeklyActionsForTv(profile.showCompletedEntries),
       getShiftOverview(),
+      settleOrNull(() => listMeetingTopicsForTv()),
     ]);
+    const meeting = (meetingTopics || []).map((topic) => meetingTopicForTv(topic, profile.nameDisplayMode));
     const kpis = kpisRaw.map(sanitizeKpiForTv);
+    const handovers = [...notes, ...(shiftBook || []).map(shiftBookEntryForTv)];
+    const weeklyActions = weeklyActionsRaw.map((row) => ({
+      ...row,
+      overdue: isActionOverdue(row),
+      employeeNames: (row.employeeNames || []).map((name) => formatEmployeeName(name, profile.nameDisplayMode)).filter(Boolean),
+    }));
 
     const shiftEntries = [...shiftOverview.active, ...shiftOverview.upcoming].map((entry) => ({
       ...entry,
@@ -187,8 +198,9 @@ router.get("/data", requireTvSession, async (req, res) => {
       generatedAt: new Date().toISOString(),
       topBar: await buildTopBarPayload(profile.statusBarConfig),
       kpis: {
-        operational: kpis.filter((k) => k.kpi.category === "operational").slice(0, profile.maxKpisPerSlide || 6),
-        workforce: kpis.filter((k) => k.kpi.category === "workforce").slice(0, profile.maxKpisPerSlide || 6),
+        // All of them: the TV splits them into pages (maxKpisPerSlide), so none gets lost.
+        operational: kpis.filter((k) => k.kpi.category === "operational"),
+        workforce: kpis.filter((k) => k.kpi.category === "workforce"),
       },
       shiftOverview: {
         asOf: shiftOverview.asOf,
@@ -203,6 +215,8 @@ router.get("/data", requireTvSession, async (req, res) => {
       escalations: { pages: paginate(escalations, pageSize), total: escalations.length },
       ideas: { pages: paginate(ideas, pageSize), total: ideas.length },
       weeklyActions: { pages: paginate(weeklyActions, pageSize), total: weeklyActions.length },
+      // Topics carry longer texts than the other lists: at most two on one slide.
+      meeting: { pages: paginate(meeting, 2), total: meeting.length },
     });
   } catch (error) {
     console.error("OPS DISPLAY DATA ERROR:", error);
@@ -210,34 +224,60 @@ router.get("/data", requireTvSession, async (req, res) => {
   }
 });
 
+/** "Gast (Aufzugsfirma)": the addition in brackets is no name, so it stays whole unless names are hidden. */
+function speakerForTv(name, nameMode) {
+  const [, person, addition] = /^(.*?)\s*(\(.*\))?$/.exec(String(name || "").trim()) || [];
+  const shown = formatEmployeeName(person || "", nameMode);
+  return shown && addition ? `${shown} ${addition}` : shown;
+}
+
+/** A topic with its latest contributions. Names follow the setting of the screen; internal ids stay on the server. */
+export function meetingTopicForTv(topic, nameMode) {
+  const shown = topic.entries.slice(-3);
+  return {
+    id: topic.id,
+    title: topic.title,
+    meetingDate: topic.meetingDate,
+    more: topic.entries.length - shown.length,
+    entries: shown.map((entry) => ({ kind: entry.kind, speaker: speakerForTv(entry.speakerName, nameMode), body: entry.body, createdAt: entry.createdAt })),
+  };
+}
+
 // Admin-internal notes (KPI definition/value "comment", responsible/entered-by/created-by) can
 // reference confidential incidents or customers — they must never reach the TV, only the number,
 // its label/unit and the computed status/trend.
 export function sanitizeKpiForTv(entry) {
-  const { kpi, currentPeriod, status, trend, stale } = entry;
+  const { kpi, currentPeriod, status, trend, stale, history } = entry;
   return {
     kpi: {
       id: kpi.id,
       key: kpi.key,
       name: kpi.name,
       shortLabel: kpi.shortLabel,
+      description: kpi.description || "", // the public one-sentence explanation, not the internal comment
       category: kpi.category,
       unit: kpi.unit,
       unitLabel: kpi.unitLabel,
       decimals: kpi.decimals,
       targetValue: kpi.targetValue,
+      targetRangeMin: kpi.targetRangeMin,
+      targetRangeMax: kpi.targetRangeMax,
       evaluationDirection: kpi.evaluationDirection,
     },
     currentPeriod: currentPeriod ? { value: currentPeriod.value, periodStart: currentPeriod.periodStart, periodEnd: currentPeriod.periodEnd } : null,
     status,
     trend,
     stale,
+    history: (history || []).map(({ periodStart, value }) => ({ periodStart, value })),
   };
 }
 
 // Mirrors the display profile's configured nameDisplayMode so the TV never shows more than was configured.
-function formatEmployeeName(name, mode) {
-  const trimmed = String(name || "").trim();
+// The plan stores "Nachname, Vorname"; on the screen people read "Vorname Nachname".
+export function formatEmployeeName(name, mode) {
+  const raw = String(name || "").trim();
+  const [last, first] = raw.split(",").map((part) => part.trim());
+  const trimmed = first ? `${first} ${last}` : raw;
   if (!trimmed) return "";
   if (mode === "hidden") return "";
   const parts = trimmed.split(/\s+/);
@@ -291,9 +331,11 @@ async function fetchIdeasForTv() {
 async function fetchWeeklyActionsForTv(showCompleted) {
   const { rows } = await db.query(
     `SELECT a.id, a.title, a.due_date AS "dueDate", a.priority, a.status,
-            COALESCE(array_agg(e.user_id) FILTER (WHERE e.user_id IS NOT NULL), '{}') AS "employeeIds"
+            COALESCE(array_agg(e.user_id) FILTER (WHERE e.user_id IS NOT NULL), '{}') AS "employeeIds",
+            COALESCE(array_agg(TRIM(CONCAT(u.first_name, ' ', u.last_name))) FILTER (WHERE u.id IS NOT NULL), '{}') AS "employeeNames"
        FROM ops_weekly_actions a
        LEFT JOIN ops_weekly_action_employees e ON e.action_id = a.id
+       LEFT JOIN users u ON u.id = e.user_id
       WHERE a.visibility_tv = TRUE
         AND (a.status IN ('open','in_progress','blocked') OR (a.status = 'completed' AND $1))
       GROUP BY a.id

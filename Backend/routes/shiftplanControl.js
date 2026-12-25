@@ -4,6 +4,8 @@
 /* DETERMINISTIC, rule-based planning engine         */
 /* ================================================ */
 
+import { currentShiftCode, isLegacyShiftCode } from '../lib/legacyShiftCodes.js';
+import { hasSubmittedEmployeePreferences } from '../lib/employeePreferenceInput.js';
 import express from 'express';
 import { requireAuth, requireVerifiedIdentity } from '../middleware/authMiddleware.js';
 import { requirePageAccess } from '../middleware/requirePageAccess.js';
@@ -11,7 +13,7 @@ import pool from '../db.js';
 import { applyActiveShiftModes } from '../lib/shiftModes.js';
 import { config } from '../config/index.js';
 import ExcelJS from 'exceljs';
-import { assertPlanningYear, getPlanningMonths, resolveCustomMonths, groupPlanningDrafts, normalizeMetaText, sanitizeCellText, buildDraftSheetHeaderText, MAX_TITLE_LENGTH, MAX_DESCRIPTION_LENGTH } from '../lib/planningPeriods.js';
+import { PLANNING_YEARS, assertPlanningYear, getPlanningMonths, resolveCustomMonths, groupPlanningDrafts, normalizeMetaText, sanitizeCellText, buildDraftSheetHeaderText, MAX_TITLE_LENGTH, MAX_DESCRIPTION_LENGTH } from '../lib/planningPeriods.js';
 import { generatePeriodDrafts } from '../services/planningPeriodDrafts.js';
 import { recomputeConstraintsInternal } from './constraints.js';
 import { syncEmployeeContacts } from '../lib/employeeContactsSync.js';
@@ -48,15 +50,9 @@ import {
   getShiftSeriesDays,
   getShiftDurationHours,
   getMonthBoundarySeriesRemaining,
-  getNightSeriesDaysForModel,
-  resolveNightFillTarget,
   isDayBlockedByEmployeePreference,
   isDbsRosterWeekday,
   isNightShiftRefused,
-  NIGHT_MODELS,
-  NIGHT_PLANNING_MODES,
-  normalizeNightPlanningMode,
-  resolveEmployeeNightModel,
   normalizePreferenceDayValues,
   isShiftDefinitionDraftPlannable,
   normalizePlanningShiftTypeKey,
@@ -67,6 +63,18 @@ import { getHolidayShiftStaffingLimit, normalizeHolidayStaffingConfig } from '..
 import { buildHessenHolidayMap, buildBankHolidayMap, toIsoDate } from '../lib/hessenHolidays.js';
 import { WISH_STATUS, evaluateMonthWishes } from '../lib/wishFulfillment.js';
 import { mergeMonthlyPreferences } from '../lib/understaffingSuggestions.js';
+import { mergePreferencesForDate } from '../lib/weekPreferences.js';
+import { openHolidaysOf, worksThroughHoliday } from '../lib/holidayPlanning.js';
+import { MAX_NIGHT_WEEKS_PER_MONTH, countQuotaWeeks, isNightWeek, monthlyQuotaTarget, readShiftQuotas, summarizeWeeks } from '../lib/wishQuotas.js';
+import { planMonthlyBlockRule, resolveSpecialRules } from '../lib/specialRules.js';
+import { collectWeekends, consecutiveWeekends, weekendLoad, weekendMonths } from '../lib/weekendFairness.js';
+import { addMonths, addDays, mondayOf, monthOf, monthsOfQuarter, quarterOf, toDayNumber, weekdayOf, weekMonthOf } from '../lib/planningCalendar.js';
+import { buildHistoryRows, createDefaultPlanContext, loadMonthPlans, loadPlanContext } from '../services/planningContext.js';
+import { finalizeGeneratedPlans } from '../services/planFinalizer.js';
+import { randomUUID } from 'node:crypto';
+import { buildFallbackContext, evaluatePlans, groupConflictMessages, isUnsolvedRequirement } from '../lib/planEvaluation.js';
+import { OPTIMIZATION_KEY, readOptimizationSettings } from '../lib/optimizationSettings.js';
+import { logSettingsChange } from '../services/settingsAudit.js';
 import { isRamadanDate } from '../lib/ramadan.js';
 import { notifyPlanActivated } from '../lib/planNotifications.js';
 import { buildDayLimitMap, buildStaffingForContext, describeStaffingSettings, resolveStaffingDayContext } from '../lib/staffingLimits.js';
@@ -82,6 +90,9 @@ import { alignPreferredColleagues } from '../lib/colleagueAlignment.js';
 import { buildCostControl, buildHolidayDistribution, focusCostControl } from '../lib/costControl.js';
 import { buildShiftDistribution, DISTRIBUTION_LABELS, DISTRIBUTION_SEGMENTS, isWorkedShiftCode } from '../lib/shiftDistribution.js';
 import { planWeekCodes } from '../lib/weekConsistency.js';
+import { buildDraftHints } from '../lib/draftHints.js';
+import { explainPlan } from '../lib/planExplanation.js';
+import { RECHECKED_CONFLICTS, applyCellChanges, checkDraft, newIssues, parseCellChanges } from '../lib/draftEdits.js';
 import { loadDoNotPlanKeys, isDoNotPlan, stripDoNotPlan } from '../lib/doNotPlan.js';
 import { applyEnterpriseLayout, buildOverviewSheet, OVERVIEW_SHEET_NAME, WORKBOOK_TITLE } from '../lib/excelEnterprise.js';
 import { PERSONAL_AVOID_KEY_PREFIX, PERSONAL_AVOID_RULE, mayKeepPersonalAvoidList, requiresFullWeekend, isHolidayFavored, isNightFavored, NIGHT_FAVORED_WEIGHT, getNeverTogetherRule, getTogetherPartners, isNightTeamMember, isWeekdayOnlyEmployee, violatesNeverTogether, WEEKEND_WEEKDAYS } from '../lib/fixedEmployeeRules.js';
@@ -101,6 +112,34 @@ const COLO_ROLE_AUTHOR = 'Colo-Planung';
 
 const router = express.Router();
 router.use(requireAuth);
+// The evaluation context of a draft holds wishes, limits and absences of everybody. It stays on the server:
+// drafts are readable for the whole team, the evaluation itself has its own route with its own permission.
+router.use((req, res, next) => {
+  const send = res.json.bind(res);
+  // Why somebody got a shift is for administrators and planners only.
+  const seesReasons = isAdminRequest(req) || req.user?.accessPolicy?.shiftplan_control === 'write';
+  const strip = (report) => {
+    if (!report?.evaluationContext) return report;
+    const { evaluationContext, ...visible } = report;
+    return visible;
+  };
+  const stripDraft = (input) => {
+    let draft = input;
+    if (draft?.explanations && !seesReasons) { const { explanations, ...rest } = draft; draft = rest; }
+    return draft?.config_snapshot?.planReport?.evaluationContext
+      ? { ...draft, config_snapshot: { ...draft.config_snapshot, planReport: strip(draft.config_snapshot.planReport) } }
+      : draft;
+  };
+  res.json = (body) => {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return send(body);
+    const visible = { ...body };
+    if (visible.draft) visible.draft = stripDraft(visible.draft);
+    if (Array.isArray(visible.drafts)) visible.drafts = visible.drafts.map(stripDraft);
+    if (visible.planReport) visible.planReport = strip(visible.planReport);
+    return send(visible);
+  };
+  next();
+});
 router.use(async (_req, _res, next) => {
   try {
     await ensureShiftplanSchema();
@@ -142,16 +181,16 @@ async function loadDraftGuard(req, res, next, { requireOwner }) {
   try {
     const draftId = Number.parseInt(req.params.id ?? req.params.draftId, 10);
     if (!Number.isInteger(draftId) || draftId <= 0) {
-      return res.status(400).json({ ok: false, error: 'Ungültige Draft-ID' });
+      return res.status(400).json({ ok: false, error: 'Ungültige Entwurfsnummer' });
     }
     const result = await pool.query('SELECT created_by_user_id FROM shiftplan_drafts WHERE id = $1', [draftId]);
     if (!result.rowCount) {
-      return res.status(404).json({ ok: false, error: 'Draft nicht gefunden' });
+      return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden' });
     }
     if (requireOwner && !isAdminRequest(req)) {
       const userId = getAuthenticatedUserId(req);
       if (!userId || Number(result.rows[0].created_by_user_id) !== userId) {
-        return res.status(403).json({ ok: false, error: 'Nur der Ersteller oder ein Administrator darf diesen Draft ändern' });
+        return res.status(403).json({ ok: false, error: 'Nur der Ersteller oder ein Administrator darf diesen Entwurf ändern' });
       }
     }
     return next();
@@ -396,6 +435,9 @@ async function loadYearHolidayShiftCounts({ year, month, employeeNameLookup, emp
   return counts;
 }
 
+/** Marks in a plan that mean "no shift" (free, absent): they end a block, but they are nothing unknown. */
+const NON_WORK_PLAN_CODES = new Set(['ABW', 'FS', 'S', 'K', 'U', 'F', '-', 'FREI', 'SEMINAR', 'URLAUB', 'KRANK', 'VACATION', 'SICK', 'TRAINING']);
+
 async function loadPreviousMonthShiftCarryState({ year, month, employees, shiftDefinitions, employeeNameLookup, rotation = {} }) {
   const previousYear = month === 1 ? year - 1 : year;
   const previousMonth = month === 1 ? 12 : month - 1;
@@ -419,6 +461,7 @@ async function loadPreviousMonthShiftCarryState({ year, month, employees, shiftD
   );
   // The previous month is not in the live plan yet (e.g. March while April is planned): use its draft
   // (activated first, then the newest version) so the transition between the months is still respected.
+  let source = rows.length > 0 ? 'plan' : null;
   if (rows.length === 0) {
     try {
       const { rows: draftRows } = await pool.query(
@@ -432,6 +475,7 @@ async function loadPreviousMonthShiftCarryState({ year, month, employees, shiftD
       rows = (Array.isArray(draftShifts) ? draftShifts : [])
         .filter((entry) => Number(entry?.day) >= lookbackFromDay)
         .map((entry) => ({ month: previousMonthId, employee_name: entry.employee_name, day: entry.day, shift_code: entry.shift_code }));
+      if (rows.length > 0) source = 'draft';
     } catch (error) {
       console.warn('Previous month draft unavailable for the carry-over:', error.message);
     }
@@ -444,8 +488,18 @@ async function loadPreviousMonthShiftCarryState({ year, month, employees, shiftD
     if (!rowsByEmployee.has(employeeName)) rowsByEmployee.set(employeeName, []);
     rowsByEmployee.get(employeeName).push({
       day: Number.parseInt(String(row.day ?? ''), 10),
-      code: String(row.shift_code || '').trim().toUpperCase(),
+      code: currentShiftCode(row.shift_code),
     });
+  }
+
+  // What could not be used is reported in the plan instead of being dropped silently.
+  const unknownNames = new Set();
+  const unknownCodes = new Set();
+  for (const row of rows) {
+    const code = currentShiftCode(row.shift_code);
+    if (!code) continue;
+    if (!resolveEmployeeName(row.employee_name, employeeNameLookup)) unknownNames.add(String(row.employee_name || '').trim());
+    else if (!definitionByCode.has(code) && !NON_WORK_PLAN_CODES.has(code)) unknownCodes.add(code);
   }
 
   const carry = {};
@@ -479,19 +533,26 @@ async function loadPreviousMonthShiftCarryState({ year, month, employees, shiftD
     if (blockEnded) {
       const freeDaysSince = previousMonthDays - lastRow.day;
       const isNight = normalizePlanningShiftTypeKey(lastDefinition.shift_type) === 'night';
-      const isShortNight = isNight && getShiftSeriesDays(lastDefinition) < 7;
       const lastDate = new Date(previousYear, previousMonth - 1, lastRow.day);
       const endedOnWeekend = lastDate.getDay() === 0 || lastDate.getDay() === 6;
       let needed = 0;
       if (isNight) {
-        needed = Number(isShortNight ? (rotation.short_night_free_days_after ?? rotation.free_days_after_night) : rotation.free_days_after_night) || 0;
-        recoveryReason = isShortNight ? 'Kurze Nachtschicht' : 'Nachtschicht';
-      } else if (endedOnWeekend && getShiftSeriesDays(lastDefinition) >= 6 && Number(rotation.free_days_after_weekend) > 0) {
+        // Same rule as inside a month: the free days after nights reach at least to the configured next working day.
+        const anchor = Math.max(0, Math.min(6, Number.parseInt(rotation.night_next_workday, 10) || 0));
+        needed = Math.max(Number(rotation.free_days_after_night) || 0, (((anchor - lastDate.getDay() + 7) % 7) || 7) - 1);
+        recoveryReason = 'Nachtschicht';
+      } else if (endedOnWeekend && Number(rotation.free_days_after_weekend) > 0) {
         needed = Number(rotation.free_days_after_weekend);
         recoveryReason = 'Wochenendarbeit';
       } else if (consecutiveWork >= Math.max(Number(rotation.max_consecutive_workdays) || 0, 1) && Number(rotation.min_free_after_streak) > 0) {
         needed = Number(rotation.min_free_after_streak);
         recoveryReason = 'Arbeitsserie';
+      }
+      if (lastDefinition.free_days_after !== null && lastDefinition.free_days_after !== undefined) {
+        const own = Math.max(0, Math.min(14, Number.parseInt(String(lastDefinition.free_days_after), 10) || 0));
+        const anchor = Math.max(0, Math.min(6, Number.parseInt(rotation.night_next_workday, 10) || 0));
+        needed = isNight ? Math.max(own, (((anchor - lastDate.getDay() + 7) % 7) || 7) - 1) : own;
+        recoveryReason = `Erholung nach ${lastRow.code}`;
       }
       requiredFreeDays = Math.max(needed - (lastRow.day < previousMonthDays ? freeDaysSince : 0), 0);
       if (requiredFreeDays === 0) recoveryReason = null;
@@ -524,7 +585,7 @@ async function loadPreviousMonthShiftCarryState({ year, month, employees, shiftD
     };
   }
 
-  return carry;
+  return { carry, source, rows: rows.length, unknownNames: [...unknownNames].filter(Boolean).sort((left, right) => left.localeCompare(right, 'de')), unknownCodes: [...unknownCodes].sort() };
 }
 
 const CREDITED_ABSENCE_TYPES = new Set(['VACATION', 'SICK', 'TRAINING']);
@@ -792,33 +853,7 @@ async function loadManualEmployeeSummaryForYear(year, client = pool) {
 
 // buildEmployeeAliasKeys / buildEmployeeNameLookup / resolveEmployeeName live in lib/employeeNameResolution.js.
 
-export function hasSubmittedEmployeePreferences(preferenceRow) {
-  if (!preferenceRow || typeof preferenceRow !== 'object') return false;
-
-  const hasEntries = (value) => Array.isArray(value) && value.some((entry) => String(entry || '').trim());
-  // Wishes entered for a single month (monthly_preferences: { "YYYY-MM": { preferred_shifts, unwanted_shifts, ... } })
-  // count as well, otherwise an employee who only wished for one month shows up as "keine Wünsche".
-  const monthly = preferenceRow.monthly_preferences && typeof preferenceRow.monthly_preferences === 'object'
-    ? Object.values(preferenceRow.monthly_preferences)
-    : [];
-  const hasMonthlyWish = monthly.some((entry) => entry && typeof entry === 'object' && (
-    hasEntries(entry.preferred_shifts) || hasEntries(entry.unwanted_shifts) || hasEntries(entry.preferred_holidays)
-    || hasEntries(entry.preferred_days) || hasEntries(entry.blocked_days)
-  ));
-
-  return (
-    hasEntries(preferenceRow.preferred_shifts)
-    || hasEntries(preferenceRow.unwanted_shifts)
-    || hasEntries(preferenceRow.preferred_holidays)
-    || hasEntries(preferenceRow.preferred_days)
-    || hasEntries(preferenceRow.blocked_days)
-    || hasEntries(preferenceRow.preferred_colleagues)
-    || hasEntries(preferenceRow.avoid_colleagues)
-    || hasMonthlyWish
-    || (preferenceRow.max_nights_per_month !== null && preferenceRow.max_nights_per_month !== undefined && Number.isInteger(Number(preferenceRow.max_nights_per_month)))
-    || (preferenceRow.max_weekends_per_month !== null && preferenceRow.max_weekends_per_month !== undefined && Number.isInteger(Number(preferenceRow.max_weekends_per_month)))
-  );
-}
+export { hasSubmittedEmployeePreferences };
 
 /** All names a user row can be matched by in a plan: provisioned plan name, "First Last", "Last, First". */
 function userNameCandidates(row) {
@@ -861,14 +896,14 @@ async function loadDraftWishStatus(employeeNames) {
   });
 }
 
-async function loadDraftAbsences(month) {
+async function loadDraftAbsences(month, client = pool) {
   const [yearStr, monthStr] = String(month || '').split('-');
   const year = Number.parseInt(yearStr, 10);
   const monthNumber = Number.parseInt(monthStr, 10);
   if (!Number.isInteger(year) || !Number.isInteger(monthNumber)) return [];
 
   const numDays = daysInMonth(year, monthNumber);
-  const { rows } = await pool.query(
+  const { rows } = await client.query(
     `SELECT id, employee_name, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date, type, note
      FROM absences
      WHERE start_date <= $1 AND end_date >= $2
@@ -995,6 +1030,9 @@ async function loadWellbeingHistory(year, month) {
  */
 export async function generateShiftPlan(year, mon, numDays, createdBy, options = {}) {
   let carryState = options.carryState || {};
+  // Optimisation settings, binding special rules, individual limits and the plans of the months before this run.
+  const planContext = options.planContext || createDefaultPlanContext();
+  const optimization = planContext.settings;
   const planningStartDay = Math.max(1, Math.min(numDays, Number.parseInt(String(options.startDay ?? 1), 10) || 1));
   const planningEndDay = Math.max(planningStartDay, Math.min(numDays, Number.parseInt(String(options.endDay ?? numDays), 10) || numDays));
   const planningDays = planningEndDay - planningStartDay + 1;
@@ -1019,7 +1057,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     ) AS day_overrides
     FROM shift_definitions definition
     LEFT JOIN shift_definition_day_overrides override ON override.shift_definition_id = definition.id
-    WHERE definition.is_active = TRUE OR UPPER(definition.code) = 'NK'
+    WHERE definition.is_active = TRUE
     GROUP BY definition.id
     ORDER BY definition.sort_order, definition.code
   `);
@@ -1029,8 +1067,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     const raw = modeRes.rows[0]?.value;
     activeShiftModes = raw && typeof raw === 'string' ? JSON.parse(raw) : (raw || {});
   } catch { activeShiftModes = {}; }
-  const configuredShortNightDefinition = defRes.rows.find((definition) => String(definition.code || '').trim().toUpperCase() === 'NK') || null;
-  const activeDefinitionRows = defRes.rows.filter((definition) => String(definition.code || '').trim().toUpperCase() !== 'NK');
+  const activeDefinitionRows = defRes.rows.filter((definition) => !isLegacyShiftCode(definition.code));
   const shiftDefs = (activeDefinitionRows.length > 0 ? activeDefinitionRows : [
     { code: 'E1', name: 'Frühschicht 1', shift_type: 'early', min_staff: 1, max_staff: 5, color_hex: '#3b82f6', sort_order: 1, series_days: 5 },
     { code: 'E2', name: 'Frühschicht 2', shift_type: 'early', min_staff: 1, max_staff: 5, color_hex: '#60a5fa', sort_order: 2, series_days: 5 },
@@ -1073,39 +1110,14 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     late_before_night_required: false,
     stability_priority: 70, max_shift_type_changes_per_month: 4,
     min_free_weekends_per_month: 2, min_recovery_days_after_shift_change: 1,
-    short_night_mode_enabled: false,
-    short_night_free_days_after: 2,
-    night_planning_mode: NIGHT_PLANNING_MODES.MIXED,
   };
   // 0 (or empty) means "no limit", like max_nights_per_month. Treating 0 as a real
   // limit blocks every weekend shift and every 7-day block (nights, E1WE/L1WE ...),
   // because those blocks always contain a weekend.
   const rotationWeekendLimitDisabled = !(Number(rotation.max_weekends_per_month) > 0);
   if (rotationWeekendLimitDisabled) rotation.max_weekends_per_month = 9999;
-  const baseNightDefinition = shiftDefs.find((definition) => normalizePlanningShiftTypeKey(definition.shift_type) === 'night');
-  // N and NK are two models of the same operational night coverage. They must
-  // never be staffed independently on one day.
   // The cap is the global night maximum (set once the staffing rules are loaded).
   let sharedNightStaffCap = 0;
-  // Length of a short night block (NK series_days, 1..7, default 3).
-  const shortNightSeriesDays = Math.max(1, Math.min(7, Number.parseInt(String(configuredShortNightDefinition?.series_days ?? 3), 10) || 3));
-  const shortNightDefinition = configuredShortNightDefinition
-    ? applyFixedShiftSeriesPattern({ ...configuredShortNightDefinition, series_days: shortNightSeriesDays })
-    : (baseNightDefinition ? {
-      ...baseNightDefinition,
-      code: 'NK',
-      name: 'Kurze Nachtschicht',
-      short_name: 'NK',
-      series_days: 3,
-      start_time: '21:45',
-      end_time: '06:45',
-      start_day_offset: 0,
-      end_day_offset: 1,
-      duration_hours: 9,
-      color_hex: '#2563eb',
-      free_days_after: null,
-      modes: [],
-    } : null);
 
   const fairRes = await pool.query('SELECT * FROM shift_fairness_rules WHERE id=1');
   const fairnessRules = fairRes.rows[0] || {
@@ -1275,7 +1287,12 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     if (!employeeName) continue;
     // Saved weekday exclusions apply to every employee, including catch-up work.
     // Wishes for exactly this month replace the general ones everywhere (also in the passes that read the map directly).
-    empPrefsMap.set(employeeName, mergeMonthlyPreferences(blockedDaysEnabled ? row : { ...row, blocked_days: [] }, month));
+    const shiftQuotas = readShiftQuotas(row.shift_quotas);
+    const effectiveRow = { ...row, shift_quotas: shiftQuotas };
+    // The quantity wish for night weeks replaces the older "nights per month" limit, otherwise both would count.
+    if (shiftQuotas.night) effectiveRow.max_nights_per_month = null;
+    if (!blockedDaysEnabled) effectiveRow.blocked_days = [];
+    empPrefsMap.set(employeeName, mergeMonthlyPreferences(effectiveRow, month));
   }
 
   // Preferred colleagues stay stored per user and are used while their strength is
@@ -1371,7 +1388,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
   const preferencesForDate = (employeeName, dateStr) => {
     const base = empPrefsMap.get(employeeName);
     if (!base) return base;
-    return mergeMonthlyPreferences(base, String(dateStr || '').slice(0, 7));
+    return mergePreferencesForDate(base, String(dateStr || '').slice(0, 10), { weekBinding: optimization.wishes.week_exception_binding });
   };
 
   const staffRes = await pool.query('SELECT * FROM staffing_rules');
@@ -1379,7 +1396,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
   const weekdayStaffingMaximums = buildStaffingMaximumsByShiftType(staffRes.rows);
   let dayLimitRows = [];
   try {
-    dayLimitRows = (await pool.query('SELECT day_context, shift_type, min_count, max_count FROM staffing_day_limits')).rows;
+    dayLimitRows = (await pool.query('SELECT * FROM staffing_day_limits')).rows;
   } catch (limitErr) {
     console.warn('staffing_day_limits unavailable, using defaults:', limitErr.message);
   }
@@ -1388,6 +1405,14 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
   // night uses one global value. The day loop switches these per date.
   let staffingRules = weekdayStaffingRules;
   let staffingMaximums = weekdayStaffingMaximums;
+  // Optional target staffing between minimum and maximum (empty = no target).
+  const staffingTargetFor = (context, type) => {
+    const row = type === 'night' || context === 'weekday'
+      ? staffRes.rows.find((entry) => normalizePlanningShiftTypeKey(entry.shift_type) === type)
+      : dayLimitRows.find((entry) => entry.day_context === context && normalizePlanningShiftTypeKey(entry.shift_type) === type);
+    const target = Number.parseInt(String(row?.target_count ?? ''), 10);
+    return Number.isInteger(target) && target > 0 ? target : 0;
+  };
   const selectStaffingForDay = (dow, holidayName, dateStr = null) => {
     const context = resolveStaffingDayContext({ dayOfWeek: dow, holidayName });
     const staffing = buildStaffingForContext({
@@ -1434,9 +1459,8 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       if (plannedNightSlots === 0) {
         nightConfigurationIssue('Die Mindestbesetzung der Nachtschicht ist 0 (Schicht-Definition bzw. Besetzungsregel Nacht): Es werden keine Nachtschichten geplant.', 'night_staffing_zero');
       }
-      const sevenDayNightsPossible = normalizeNightPlanningMode(rotation.night_planning_mode) !== NIGHT_PLANNING_MODES.SHORT_ONLY;
       const monthlyNightLimit = Number(rotation.max_nights_per_month) || 0;
-      if (sevenDayNightsPossible && monthlyNightLimit > 0 && monthlyNightLimit < Math.min(...nightDefinitions.map((definition) => getShiftSeriesDays(definition)))) {
+      if (monthlyNightLimit > 0 && monthlyNightLimit < Math.min(...nightDefinitions.map((definition) => getShiftSeriesDays(definition)))) {
         nightConfigurationIssue(`Das Nachtlimit pro Monat (${monthlyNightLimit}) ist kleiner als ein Nachtblock (${Math.min(...nightDefinitions.map((definition) => getShiftSeriesDays(definition)))} Nächte): 7-Tage-Nachtblöcke können nie eingeplant werden.`, 'night_limit_below_block');
       }
       if (rotation.late_before_night_required) {
@@ -1499,20 +1523,25 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
 
   const activeEmployees = employees.filter((employee) => !shiftExcludedSet.has(employee));
   planReport.activeEmployees = activeEmployees.length;
+  let previousPlan = null;
   if (Object.keys(carryState || {}).length === 0) {
-    carryState = await loadPreviousMonthShiftCarryState({
+    previousPlan = await loadPreviousMonthShiftCarryState({
       year,
       month: mon,
       employees: activeEmployees,
-      shiftDefinitions: shortNightDefinition ? [...shiftDefs, shortNightDefinition] : shiftDefs,
+      shiftDefinitions: shiftDefs,
       employeeNameLookup,
       rotation,
     });
+    carryState = previousPlan.carry;
   }
   // Documented in the plan: the previous month (December of the year before for January) feeds the transition.
   planReport.previousMonthCarry = {
     month: mon === 1 ? `${year - 1}-12` : `${year}-${String(mon - 1).padStart(2, '0')}`,
     employees: Object.keys(carryState || {}).length,
+    source: previousPlan ? previousPlan.source : 'run',
+    unknownNames: previousPlan?.unknownNames || [],
+    unknownCodes: previousPlan?.unknownCodes || [],
   };
   const configuredMonthlyTargetHours = parseTargetHoursValue(planConfig.monthly_target_hours, 174);
   // Month target follows the Mon-Fri working days of the month (Ø = configured monthly target).
@@ -1560,16 +1589,27 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
   const BALANCE_FLOOR_HOURS = 20;
   // The balance pass starts well before the limit, so one more 8h shift still ends inside the tolerance.
   const BALANCE_TRIGGER_HOURS = 6;
-  const MAX_CATCHUP_HOURS = 48;
-  const MAX_RELIEF_HOURS = 12;
+  const MAX_CATCHUP_HOURS = optimization.generator.catchup_hours;
+  const MAX_RELIEF_HOURS = optimization.generator.relief_hours;
   const employeeTargetHours = Object.fromEntries(activeEmployees.map((employee) => {
     const adjustment = isPartialPeriod ? 0 : Math.min(Math.max(-carriedHourBalance[employee], -MAX_RELIEF_HOURS), MAX_CATCHUP_HOURS);
     return [employee, holidayOnlyEmployees.has(employee) ? 0 : Number(Math.max(0, employeeOfficialTargetHours[employee] + adjustment).toFixed(2))];
   }));
   // Nobody may end the month further than this below the official target (last-resort fill, see below).
-  const MAX_HOURS_BELOW_TARGET = 15;
+  const MAX_HOURS_BELOW_TARGET = optimization.generator.max_below_target;
   const baselineShiftSlots = buildShiftSlots(shiftDefs, staffingRules, null, staffingMaximums);
-  const holidayMap = buildHessenHolidayMap(year);
+  // With the neighbouring years: weeks across New Year need the holidays of both.
+  const holidayMap = { ...buildHessenHolidayMap(year - 1), ...buildHessenHolidayMap(year), ...buildHessenHolidayMap(year + 1) };
+  // Holidays on which only long blocks work (admin setting). The blocks are formed with the staffing of a normal day;
+  // after each week the short blocks get the holiday off again.
+  const openHolidays = openHolidaysOf(holidayMap, optimization.holidays);
+  const staffingHoliday = (dateKey) => (openHolidays[dateKey] ? null : holidayMap[dateKey] || null);
+  const isShortBlockCode = (code) => {
+    const definition = shiftDefs.find((entry) => String(entry.code || '').trim().toUpperCase() === String(code || '').trim().toUpperCase());
+    return !definition || getShiftSeriesDays(definition) < 6;
+  };
+  // First day of the previous month (counted back from day 1) whose cells are known here: day 0 = its last day.
+  const CARRIED_FROM = -6;
   // Fair distribution of the bank holidays: holiday shifts already worked this year (earlier drafts) plus those planned
   // so far in this month. The employee with the fewest is chosen first; holiday-favoured people count 1.25 holidays lower and therefore get more of them.
   const bankHolidayMap = buildBankHolidayMap(year);
@@ -1595,6 +1635,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
   const bankHolidaysInBlock = (startDay, seriesLength) => {
     let found = 0;
     for (let offset = 0; offset < Math.max(seriesLength, 1); offset++) {
+      if (seriesLength < 6 && openHolidays[`${month}-${String(startDay + offset).padStart(2, '0')}`]) continue; // free for short blocks
       if (bankHolidayMap[`${month}-${String(startDay + offset).padStart(2, '0')}`]) found += 1;
     }
     return found;
@@ -1611,15 +1652,25 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     const violations = evaluation.violations.filter((violation) => violation.type !== 'not_preferred');
     return { hardBlocked: violations.some((violation) => violation.hard), penalty: violations.reduce((sum, violation) => sum + violation.penalty, 0), violations };
   };
-  const getShiftWishEvaluation = (employee, dateStr, code, shiftType = null) => withoutPreferredListForPoolDuty(evaluateShiftWishViolations({
+  // An open quantity wish ("two late weeks per month") is itself a wish for that shift: the list of preferred shifts
+  // does not block it. An excluded shift stays excluded, and a month or week exception decides on its own.
+  let isQuotaOpen = () => false;
+  const withoutPreferredListForQuota = (evaluation, employee, dateStr, code) => {
+    if (!evaluation.violations.some((violation) => violation.type === 'not_preferred')) return evaluation;
+    const prefs = preferencesForDate(employee, dateStr);
+    if (prefs?.monthly_override || prefs?.week_override || !isQuotaOpen(employee, dateStr, code)) return evaluation;
+    const violations = evaluation.violations.filter((violation) => violation.type !== 'not_preferred');
+    return { hardBlocked: violations.some((violation) => violation.hard), penalty: violations.reduce((sum, violation) => sum + violation.penalty, 0), violations };
+  };
+  const getShiftWishEvaluation = (employee, dateStr, code, shiftType = null) => withoutPreferredListForQuota(withoutPreferredListForPoolDuty(evaluateShiftWishViolations({
     strengths: prefStrength,
     prefs: preferencesForDate(employee, dateStr),
     code,
     respectWishes: planConfig.respect_employee_wishes,
-    holidayName: holidayMap[dateStr],
+    holidayName: openHolidays[dateStr] && isShortBlockCode(code) ? null : holidayMap[dateStr],
     shiftType,
     nightCount: Number(empStats[employee]?.nights || 0),
-  }), code);
+  }), code), employee, dateStr, code);
   // Last-resort pass: employees who are still below their target hours may get a shift that is not on
   // their preferred list (e.g. early when late/night are full). Unwanted shifts, blocked days,
   // limits and absences stay absolute.
@@ -1639,8 +1690,12 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       ? evaluation.violations.some((violation) => violation.hard && (violation.monthly || violation.type !== 'not_preferred'))
       : evaluation.hardBlocked;
   };
-  const isEmployeeShiftBlockedOnDate = (employee, dateStr, code) => violatesHolidayOnly(employee, dateStr, code)
-    || holidayNoWorkBlocked(employee, dateStr)
+  let violatesPlanningRules = () => false;
+  const isEmployeeShiftBlockedOnDate = (employee, dateStr, code) => violatesPlanningRules(employee, dateStr, code)
+    || violatesHolidayOnly(employee, dateStr, code)
+    // Once the weeks are formed, a holiday is only filled by blocks that run through the whole week.
+    || (quotaStrictPass && Boolean(openHolidays[dateStr]) && isShortBlockCode(code))
+    || holidayNoWorkBlocked(employee, dateStr, code)
     || violatesFullWeekend(employee, code)
     || violatesCrossMonthWeekType(employee, dateStr, code)
     || violatesNeverTogetherOnDate(employee, dateStr, code)
@@ -1688,7 +1743,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     && [4, 5].includes(dayOfWeek(year, mon, day));
   // One shift type per calendar week (Mon-Sun): an employee who already has a shift of another type in the same
   // week must not get a second type (e.g. late Mon-Wed, free, early Fri).
-  const shiftTypeByCodeForWeeks = new Map([...shiftDefs, ...(shortNightDefinition ? [shortNightDefinition] : [])]
+  const shiftTypeByCodeForWeeks = new Map(shiftDefs
     .map((definition) => [String(definition.code || '').trim().toUpperCase(), normalizePlanningShiftTypeKey(definition.shift_type)]));
   const isDbsPoolMember = (employee) => Boolean(specialPoolsByShift.get(dbsPlanningConfig.shiftCode)?.has(employee));
   const hasOtherTypeInWeek = (employee, day, shiftType) => {
@@ -1726,12 +1781,14 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
   // Holiday-only employees (do-not-plan list with the holiday tick): only on bank holidays, and never a night block.
   const guardBankHolidays = buildBankHolidayMap(year);
   const violatesHolidayOnly = (employee, dateStr, code) => holidayOnlyEmployees.has(employee)
-    && (!guardBankHolidays[dateStr] || /^N/.test(String(code || '').trim().toUpperCase()));
+    && (!guardBankHolidays[dateStr] || Boolean(openHolidays[dateStr]) || /^N/.test(String(code || '').trim().toUpperCase()));
   // An explicit "do not work this holiday" wish is never planned, regardless of the general wish
   // strength (only 0 % switches the holiday wish off). Checked on the holiday itself and on every day
   // a multi-day block would reach into it, so night blocks cannot slip through.
-  const holidayNoWorkBlocked = (employee, dateStr) => {
+  const holidayNoWorkBlocked = (employee, dateStr, code = null) => {
     const holiday = holidayMap[dateStr];
+    // A short block has the holiday off anyway, so the wish does not keep the person from working the rest of the week.
+    if (code && openHolidays[dateStr] && isShortBlockCode(code)) return false;
     if (!holiday || isIgnoredStrength(prefStrength.holidays)) return false;
     const prefs = preferencesForDate(employee, dateStr);
     return Array.isArray(prefs?.preferred_holidays) && prefs.preferred_holidays.includes(holiday);
@@ -1850,7 +1907,8 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     }
     // Bank holiday weekends (Christmas, Easter ...) need more people than a normal weekend: the admin rotation limits (weekend
     // spacing, weekends per month +1) are relaxed for them; the employee's own hard wishes stay in force.
-    const holidayWeekend = days.some((day) => isWeekend(year, mon, day) && Boolean(guardBankHolidays[`${month}-${String(day).padStart(2, '0')}`]));
+    const holidayWeekend = days.some((day) => isWeekend(year, mon, day) && Boolean(guardBankHolidays[`${month}-${String(day).padStart(2, '0')}`])
+      && !openHolidays[`${month}-${String(day).padStart(2, '0')}`]);
     if (!skipSpacing && !holidayWeekend && violatesWeekendSpacing(employee, newKeys)) return true;
     // The individual limit only blocks while its strength is 100 %; softer
     // strengths are penalised in the candidate scoring (max_weekends).
@@ -1858,7 +1916,365 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       ? Number.parseInt(String(empPrefsMap.get(employee)?.max_weekends_per_month ?? ''), 10)
       : Number.NaN;
     const rotationLimit = Number.parseInt(String(rotation.max_weekends_per_month ?? ''), 10) + (holidayWeekend ? 1 : 0);
+    if (newKeys.length > 0 && violatesBindingWeekendSettings(employee, newKeys)) return true;
     return [individualLimit, rotationLimit].some((limit) => Number.isInteger(limit) && projected.size > limit);
+  };
+
+  // ------------------------------------------------------------------------------------------------
+  // Planning rules of the admin menu and the quantity wishes. They look at the cells of this month, the
+  // last days of the previous month and the saved plans before it, so a limit also holds across months.
+  // ------------------------------------------------------------------------------------------------
+  const typeOfPlannedCode = (code) => shiftTypeByCodeForWeeks.get(String(code || '').trim().toUpperCase()) || null;
+  const resolveContextName = (row) => (row.provisioned_employee_name || row.first_name || row.last_name
+    ? resolveUserPlanName(row) : null);
+  const resolvePlanName = (() => {
+    const cache = new Map();
+    return (name) => {
+      if (!cache.has(name)) cache.set(name, resolveEmployeeName(name, employeeNameLookup));
+      return cache.get(name);
+    };
+  })();
+  const historyRows = buildHistoryRows(new Map([...planContext.history].filter(([key]) => key < month)), resolvePlanName);
+  // Cells of the previous month handed over by the run itself (needed when no saved plan exists for it).
+  for (const employee of activeEmployees) {
+    for (let offset = 0; offset > -7; offset--) {
+      const code = empDayAssignment[employee][offset];
+      if (!code) continue;
+      if (!historyRows.has(employee)) historyRows.set(employee, new Map());
+      historyRows.get(employee).set(addDays(`${month}-01`, offset - 1), code);
+    }
+  }
+  const historyWeeks = new Map(activeEmployees.map((employee) => [employee, summarizeWeeks(historyRows.get(employee) || new Map(), typeOfPlannedCode)]));
+  const historyWeekendLists = new Map(activeEmployees.map((employee) => [employee, collectWeekends(historyRows.get(employee) || new Map(), (code) => Boolean(typeOfPlannedCode(code)))]));
+  const monthRowOf = (employee) => new Map(Object.entries(empDayAssignment[employee]).filter(([, code]) => code).map(([day, code]) => [`${month}-${String(day).padStart(2, '0')}`, code]));
+  // Weeks of this month merged with the part of a week that lies in the previous month.
+  const weeksOf = (employee) => {
+    const row = monthRowOf(employee);
+    const history = historyRows.get(employee);
+    if (history) {
+      const firstMonday = mondayOf(`${month}-01`);
+      for (const [dateKey, code] of history) if (dateKey >= firstMonday) row.set(dateKey, code);
+    }
+    const weeks = new Map(historyWeeks.get(employee));
+    for (const [monday, week] of summarizeWeeks(row, typeOfPlannedCode)) weeks.set(monday, week);
+    return weeks;
+  };
+  const quotaCountOptions = { weekendCounts: optimization.wishes.weekend_late_counts_to_quota };
+  const quotasOf = (employee) => empPrefsMap.get(employee)?.shift_quotas || {};
+  const quotaState = (employee, type, monthKey, weeks = weeksOf(employee)) => {
+    const quota = quotasOf(employee)[type];
+    if (!quota) return null;
+    const count = (key) => countQuotaWeeks(weeks, type, key, quotaCountOptions);
+    return { quota, target: monthlyQuotaTarget({ type, quota, monthKey, employeeName: employee, countInMonth: count }), done: count(monthKey) };
+  };
+  // After the main day loop only filler shifts are added: they never push somebody above a quantity wish.
+  let quotaStrictPass = false;
+  // Nights per month: a wish for two night weeks may use the absolute maximum of two when the administrator allows it.
+  const nightLimitWithQuota = (employee, dateStr) => {
+    const limit = Math.max(Number(rotation.max_nights_per_month) || 0, 0);
+    if (limit === 0 || !optimization.wishes.night_quota_may_exceed_limit || !quotasOf(employee).night) return limit;
+    const state = quotaState(employee, 'night', weekMonthOf(mondayOf(dateStr)));
+    return Math.max(limit, Math.min(state.target, MAX_NIGHT_WEEKS_PER_MONTH) * 7);
+  };
+  isQuotaOpen = (employee, dateStr, code) => {
+    const type = typeOfPlannedCode(code);
+    if ((type !== 'night' && type !== 'late') || !quotasOf(employee)[type] || quotasOf(employee)[type].amount === 0) return false;
+    const monday = mondayOf(dateStr);
+    const weeks = weeksOf(employee);
+    if (weeks.get(monday)?.[type] > 0) return true; // the running week of the wish
+    const state = quotaState(employee, type, weekMonthOf(monday), weeks);
+    return state.done < state.target;
+  };
+
+  // Binding special rules (e.g. one complete L2 week per month, otherwise E1).
+  const specialRuleNameById = new Map(planContext.specialRuleRows.filter((row) => row.user_id).map((row) => [Number(row.user_id), resolveContextName(row)]).filter(([, name]) => name));
+  const specialRules = resolveSpecialRules(planContext.specialRuleRows, employees, specialRuleNameById);
+  const existingRows = buildHistoryRows(new Map([...planContext.existing].filter(([key]) => key === month)), resolvePlanName);
+  const fixedPlans = new Map();
+  planReport.specialRules = [];
+  for (const [employee, rule] of specialRules) {
+    if (!activeEmployees.includes(employee) || holidayOnlyEmployees.has(employee)) {
+      conflicts.push({ day: 1, date: `${month}-01`, shift: null, employee, severity: 'warning', type: 'special_rule_excluded', message: `${employee}: Für diese Person besteht eine feste Planungsregel, sie ist aber von der Schichtplanung ausgeschlossen. Die Regel wird erst wieder angewendet, wenn der Ausschluss aufgehoben ist.` });
+      continue;
+    }
+    const isBlockMonday = (row, monday) => [0, 1, 2, 3, 4].every((offset) => String(row.get(addDays(monday, offset)) || '').toUpperCase() === rule.config.block_shift);
+    const history = historyRows.get(employee) || new Map();
+    const lastBlockMonday = [...new Set([...history.keys()].map(mondayOf))].filter((monday) => isBlockMonday(history, monday)).sort().at(-1) || null;
+    const existing = existingRows.get(employee) || new Map();
+    const plan = planMonthlyBlockRule({
+      rule,
+      monthKey: month,
+      isAvailable: (dateKey) => !isEmployeeAbsentOnDate(employee, dateKey)
+        && !(WEEKEND_WEEKDAYS.includes(weekdayOf(dateKey)) ? false : exclusionBlockedWeekdaysByEmployee.get(employee)?.has(weekdayOf(dateKey))),
+      holidayName: (dateKey) => holidayMap[dateKey] || null,
+      lastBlockMonday,
+      // A single week is planned: a block week that already stands in the rest of the month stays the one of the month.
+      fixedBlockMondays: isPartialPeriod ? [...new Set([...existing.keys()].map(mondayOf))].filter((monday) => isBlockMonday(existing, monday)
+        && (Number(monday.slice(8)) < planningStartDay || Number(monday.slice(8)) > planningEndDay || monthOf(monday) !== month)) : [],
+    });
+    fixedPlans.set(employee, { rule, plan });
+    planReport.specialRules.push({ employee, ruleKey: rule.rule_key || null, matchedBy: rule.matchedBy, config: rule.config, blockWeeks: plan.blockWeeks, fulfilled: plan.fulfilled, reasons: plan.reasons });
+    if (!plan.fulfilled) {
+      conflicts.push({
+        day: 1, date: `${month}-01`, shift: rule.config.block_shift, employee, severity: 'critical', type: 'special_rule_unfulfillable',
+        message: `${employee}: Die feste Regel „${rule.config.blocks_per_month} vollständige Woche(n) ${rule.config.block_shift} pro Monat“ ist nicht erfüllbar (${plan.blockWeeks.length} von ${rule.config.blocks_per_month} möglich). ${plan.reasons.join('; ') || 'Keine vollständige Woche im Monat verfügbar.'}`,
+      });
+    }
+  }
+  const isFixedPlanEmployee = (employee) => fixedPlans.has(employee);
+
+  // Shifts an administrator set by hand in the newest draft (optional for a new generation).
+  const manualCells = new Map();
+  if (planContext.keepManual) {
+    for (const shift of planContext.existing.get(month) || []) {
+      const employee = shift?.manual_override === true ? resolvePlanName(shift.employee_name) : null;
+      const code = currentShiftCode(shift?.shift_code);
+      if (!employee || !activeEmployees.includes(employee) || !typeOfPlannedCode(code) || isFixedPlanEmployee(employee)) continue;
+      if (!manualCells.has(employee)) manualCells.set(employee, new Map());
+      manualCells.get(employee).set(Number(shift.day), code);
+    }
+  }
+  planReport.keptManualShifts = [];
+
+  // Individual limits and barred shifts of the admin menu.
+  const individualLimits = new Map();
+  for (const row of planContext.limitRows) {
+    const employee = resolveContextName(row);
+    if (employee && activeEmployees.includes(employee)) individualLimits.set(employee, row.limits);
+  }
+  const limitsOf = (employee) => ({ ...optimization.limits, ...(individualLimits.get(employee)?.limits || {}) });
+  const isForbiddenShift = (employee, code) => (individualLimits.get(employee)?.forbidden_shifts || []).includes(getPreferenceShiftCode(code));
+
+  const violatesBindingLimit = (employee, dateStr, type) => {
+    const binding = Object.entries(limitsOf(employee)).filter(([, limit]) => limit.binding && limit.max !== null);
+    if (binding.length === 0) return false;
+    const history = historyRows.get(employee) || new Map();
+    const current = monthRowOf(employee);
+    // Days of the block between today and the tested day are not planned yet but belong to the same block.
+    const dayNumber = Number(dateStr.slice(8));
+    const pending = Math.max(dayNumber - Math.max(planningCursorDay, 1), 0);
+    for (const [key, limit] of binding) {
+      const [metric, period] = key.split('.');
+      const inPeriod = period === 'month' ? (dateKey) => monthOf(dateKey) === month : (dateKey) => quarterOf(monthOf(dateKey)) === quarterOf(month);
+      if (metric === 'night_weeks') {
+        if (type !== 'night') continue;
+        const monday = mondayOf(dateStr);
+        const weeks = weeksOf(employee);
+        if (weeks.has(monday) && isNightWeek(weeks.get(monday))) continue;
+        const months = period === 'month' ? [weekMonthOf(monday)] : monthsOfQuarter(quarterOf(weekMonthOf(monday)));
+        if (countQuotaWeeks(weeks, 'night', months) >= limit.max) return true;
+        continue;
+      }
+      if (metric === 'weekends') continue; // see violatesBindingWeekendSettings
+      const wantedType = { early_days: 'early', late_days: 'late' }[metric] || null;
+      if (wantedType && wantedType !== type) continue;
+      const matches = (code) => (wantedType ? typeOfPlannedCode(code) === wantedType : Boolean(typeOfPlannedCode(code)));
+      let count = pending;
+      for (const [dateKey, code] of [...history, ...current]) if (dateKey !== dateStr && inPeriod(dateKey) && matches(code)) count += 1;
+      if (count >= limit.max) return true;
+    }
+    return false;
+  };
+  const weekendListOf = (employee, extraKeys = []) => {
+    const list = new Map(historyWeekendLists.get(employee).map((weekend) => [weekend.monday, weekend]));
+    for (const weekend of collectWeekends(monthRowOf(employee), (code) => Boolean(typeOfPlannedCode(code)))) {
+      const known = list.get(weekend.monday);
+      list.set(weekend.monday, known ? { ...known, saturday: known.saturday || weekend.saturday, sunday: known.sunday || weekend.sunday } : weekend);
+    }
+    for (const key of extraKeys) if (!list.has(key)) list.set(key, { monday: key, saturday: true, sunday: true });
+    return [...list.values()].sort((left, right) => left.monday.localeCompare(right.monday));
+  };
+  const violatesBindingWeekendSettings = (employee, newKeys) => {
+    const { weekend } = optimization;
+    const limits = limitsOf(employee);
+    const caps = [
+      ...(weekend.max_per_quarter_binding && weekend.max_per_quarter !== null ? [['quarter', weekend.max_per_quarter]] : []),
+      ...['month', 'quarter'].filter((period) => limits[`weekends.${period}`]?.binding && limits[`weekends.${period}`].max !== null).map((period) => [period, limits[`weekends.${period}`].max]),
+    ];
+    if (caps.length === 0 && !weekend.max_consecutive_binding) return false;
+    const list = weekendListOf(employee, newKeys);
+    if (weekend.max_consecutive_binding) {
+      const near = list.filter((entry) => newKeys.some((key) => Math.abs(toDayNumber(entry.monday) - toDayNumber(key)) <= 7 * (weekend.max_consecutive + 1)));
+      if (consecutiveWeekends(near).longest > weekend.max_consecutive) return true;
+    }
+    return caps.some(([period, cap]) => newKeys.some((key) => {
+      const target = weekendMonths({ monday: key, saturday: true, sunday: true }, weekend)[0];
+      const same = (monthKey) => (period === 'month' ? monthKey === target : quarterOf(monthKey) === quarterOf(target));
+      return list.filter((entry) => weekendMonths(entry, weekend).some(same)).length > cap;
+    }));
+  };
+
+  violatesPlanningRules = (employee, dateStr, code) => {
+    const dayNumber = Number(dateStr.slice(8));
+    if (monthOf(dateStr) !== month) return false;
+    const type = typeOfPlannedCode(code);
+    const fixed = fixedPlans.get(employee)?.plan.days.get(dateStr);
+    if (fixed !== undefined) return String(code || '').trim().toUpperCase() !== fixed;
+    const manual = manualCells.get(employee);
+    if (manual) {
+      if (manual.has(dayNumber)) return String(code || '').trim().toUpperCase() !== manual.get(dayNumber);
+      // Leave the rest time before and after a kept shift: late / night never directly before an early one.
+      const before = typeOfPlannedCode(manual.get(dayNumber - 1));
+      const after = typeOfPlannedCode(manual.get(dayNumber + 1));
+      const badStep = (first, second) => (first === 'night' && second && second !== 'night') || (first === 'late' && second === 'early');
+      if (badStep(before, type) || badStep(type, after)) return true;
+    }
+    if (isPoolDutyCode(code)) return false; // DBS and other pools have their own rotation and limits
+    if (isForbiddenShift(employee, code)) return true;
+    const week = preferencesForDate(employee, dateStr)?.week_exception;
+    if (week && optimization.wishes.week_exception_binding) {
+      const weekday = weekdayOf(dateStr);
+      if (week.blocked_days.includes(weekday)) return true;
+      if (week.weekend === 'avoid' && WEEKEND_WEEKDAYS.includes(weekday)) return true;
+    }
+    if (type === 'night' || type === 'late') {
+      const monday = mondayOf(dateStr);
+      const weekMonth = weekMonthOf(monday);
+      const quota = quotasOf(employee)[type];
+      if (type === 'night' || quota) {
+        const weeks = weeksOf(employee);
+        const ownWeek = weeks.get(monday);
+        if (!(ownWeek?.[type] > 0)) {
+          if (type === 'night') {
+            if (countQuotaWeeks(weeks, 'night', weekMonth) >= MAX_NIGHT_WEEKS_PER_MONTH) return true;
+            const minimumGap = optimization.blocks.min_weeks_between_nights;
+            if (optimization.blocks.min_weeks_between_nights_binding && nightGapOf(weeks, monday) < minimumGap) return true;
+          }
+          if (quota) {
+            const state = quotaState(employee, type, weekMonth, weeks);
+            const binding = type === 'night' ? optimization.wishes.night_quota_binding : optimization.wishes.late_quota_binding;
+            if (state.done >= state.target && (binding || quotaStrictPass)) return true;
+          }
+        }
+      }
+    }
+    return violatesBindingLimit(employee, dateStr, type);
+  };
+  // Free weeks between this week and the nearest other night week (Infinity = none).
+  const nightGapOf = (weeks, monday) => {
+    let gap = Infinity;
+    for (const week of weeks.values()) {
+      if (!isNightWeek(week) || week.monday === monday) continue;
+      gap = Math.min(gap, Math.abs(toDayNumber(week.monday) - toDayNumber(monday)) / 7 - 1);
+    }
+    return gap;
+  };
+  // Order of the candidates: -1 = open quantity wish, 0 = neutral, 1 = night distance not reached, 2 = target reached.
+  const getQuotaRank = (employee, dateStr, definition, reasons = []) => {
+    const type = normalizePlanningShiftTypeKey(definition.shift_type);
+    if (type !== 'night' && type !== 'late') return 0;
+    const quota = quotasOf(employee)[type];
+    if (type === 'late' && !quota) return 0;
+    const monday = mondayOf(dateStr);
+    const weeks = weeksOf(employee);
+    const gapTooSmall = type === 'night' && planContext.loaded && nightGapOf(weeks, monday) < optimization.blocks.min_weeks_between_nights;
+    if (gapTooSmall) reasons.push('Abstand zum letzten Nachtblock unterschritten (nur wenn die Nachtbesetzung sonst nicht erreicht wird)');
+    if (!quota) return gapTooSmall ? 1 : 0;
+    const state = quotaState(employee, type, weekMonthOf(monday), weeks);
+    const label = type === 'night' ? 'Nachtschichtwochen' : 'Spätschichtwochen';
+    if (state.done >= state.target) {
+      reasons.push(`Mengenwunsch ${label} erreicht (${state.done}/${state.target} im Monat)`);
+      return 2;
+    }
+    reasons.push(`Mengenwunsch ${label} offen (${state.done}/${state.target} im Monat)`);
+    return gapTooSmall ? 0 : -1;
+  };
+
+  // Weekend load of this plan plus the fairness history, as deviation from the expected share.
+  const historyWindow = new Set(planContext.historyWindow.filter((key) => key < month));
+  // Months of the same run that were already planned count as well.
+  for (const key of planContext.months) if (key < month) historyWindow.add(key);
+  const weekendAvailability = new Map();
+  const weekendAvailabilityOf = (employee) => {
+    if (!weekendAvailability.has(employee)) {
+      const blocked = exclusionBlockedWeekdaysByEmployee.get(employee);
+      const comparable = !isFixedPlanEmployee(employee) && !holidayOnlyEmployees.has(employee) && !isDbsPoolMember(employee)
+        && !(blocked?.has(6) && blocked?.has(0)) && !individualLimits.get(employee)?.exempt_from_weekend_fairness
+        && !(isHardStrength(prefStrength.blocked_days) && [6, 0].every((weekday) => isDayBlockedByEmployeePreference(empPrefsMap.get(employee), weekday)));
+      let current = 0;
+      for (let day = 1; day <= numDays; day++) {
+        if (isWeekend(year, mon, day) && !isEmployeeAbsentOnDate(employee, `${month}-${String(day).padStart(2, '0')}`)) current += 0.5;
+      }
+      const before = historyWeekendLists.get(employee)
+        .filter((weekend) => historyWindow.has(weekendMonths(weekend, optimization.weekend)[0]))
+        .reduce((sum, weekend) => sum + weekendLoad(weekend, optimization.weekend), 0);
+      weekendAvailability.set(employee, { comparable, current, before: before * (optimization.weights.history / 100) });
+    }
+    return weekendAvailability.get(employee);
+  };
+  const historyWeekendCount = [...historyWindow].filter((key) => planContext.history.has(key)).length * 4.35 * (optimization.weights.history / 100);
+  const getWeekendDeviation = (employee) => {
+    if (!planContext.loaded || !optimization.enabled || optimization.weights.weekend_fairness === 0) return null;
+    const own = weekendAvailabilityOf(employee);
+    if (!own.comparable) return null;
+    const loadOf = (name) => weekendAvailabilityOf(name).before + empStats[name].workedWeekendBlocks.size;
+    let load = 0;
+    let available = 0;
+    for (const name of activeEmployees) {
+      const entry = weekendAvailabilityOf(name);
+      if (!entry.comparable) continue;
+      load += loadOf(name);
+      available += entry.current + historyWeekendCount;
+    }
+    return loadOf(employee) - (available > 0 ? load / available : 0) * (own.current + historyWeekendCount);
+  };
+
+  // Cells that are decided before every other shift of the day. Absences always win.
+  const placeFixedCells = ({ day, dateStr, dow, weekend, holidayName }) => {
+    const placed = new Set();
+    const place = (employee, code, reasons, conflictType) => {
+      const definition = shiftDefs.find((entry) => String(entry.code || '').trim().toUpperCase() === code);
+      placed.add(employee);
+      empSeriesCode[employee] = null;
+      empSeriesRemaining[employee] = 0;
+      empSeriesTotalDays[employee] = 0;
+      if (!definition) {
+        conflicts.push({ day, date: dateStr, shift: code, employee, severity: 'critical', type: conflictType, message: `${employee}: Die Schicht ${code} ist nicht aktiv und kann am ${dateStr} nicht eingeplant werden.` });
+        return;
+      }
+      if (isEmployeeAbsentOnDate(employee, dateStr)) return;
+      const previousType = typeOfPlannedCode(empDayAssignment[employee][day - 1]);
+      const ownType = normalizePlanningShiftTypeKey(definition.shift_type);
+      if ((previousType === 'night' && ownType !== 'night') || (previousType === 'late' && ownType === 'early')) {
+        conflicts.push({ day, date: dateStr, shift: code, employee, severity: 'warning', type: 'fixed_shift_rest', message: `${employee}: ${code} am ${dateStr} entfällt, weil die Ruhezeit nach der ${previousType === 'night' ? 'Nachtschicht' : 'Spätschicht'} vom Vortag sonst unterschritten würde.` });
+        return;
+      }
+      assignShiftToEmployee({ emp: employee, shiftDef: definition, day, dateStr, weekend, holidayName, explanationReasons: reasons });
+      empSeriesCode[employee] = null;
+      empSeriesRemaining[employee] = 0;
+      empSeriesTotalDays[employee] = 0;
+    };
+    for (const [employee, { rule, plan }] of fixedPlans) {
+      const code = plan.days.get(dateStr);
+      placed.add(employee);
+      empRequiredFreeDays[employee] = 0;
+      if (!code) continue;
+      place(employee, code, [`Feste Planungsregel: ${code === rule.config.block_shift ? `vollständige Woche ${code} (${rule.config.blocks_per_month}× pro Monat)` : `Grundschicht ${code}`}`, 'Hat Vorrang vor Wünschen, Optimierung und Stundenausgleich'], 'special_rule_unfulfillable');
+      empRequiredFreeDays[employee] = 0;
+      empForcedNextShiftCode[employee] = null;
+    }
+    for (const [employee, cells] of manualCells) {
+      if (!cells.has(day)) continue;
+      const before = shifts.length;
+      place(employee, cells.get(day), ['Manuell gesetzte Schicht aus dem letzten Entwurf beibehalten'], 'manual_shift_unavailable');
+      if (shifts.length > before) planReport.keptManualShifts.push({ employee, day, date: dateStr, code: cells.get(day) });
+      else conflicts.push({ day, date: dateStr, shift: cells.get(day), employee, severity: 'warning', type: 'manual_shift_dropped', message: `${employee}: Die manuell gesetzte Schicht ${cells.get(day)} am ${dateStr} konnte nicht beibehalten werden (Abwesenheit oder Ruhezeit).` });
+    }
+    return placed;
+  };
+  // Final proof of the special rules on the finished plan.
+  const auditFixedPlans = () => {
+    for (const [employee, { rule, plan }] of fixedPlans) {
+      const deviations = [];
+      for (const [dateKey, code] of plan.days) {
+        const day = Number(dateKey.slice(8));
+        if (day < planningStartDay || day > planningEndDay) continue;
+        const actual = String(empDayAssignment[employee][day] || '').trim().toUpperCase() || null;
+        if (actual !== code && !conflicts.some((conflict) => conflict.type === 'fixed_shift_rest' && conflict.employee === employee && conflict.day === day)) deviations.push(`${dateKey}: ${actual || 'frei'} statt ${code || 'frei'}`);
+      }
+      if (deviations.length === 0) continue;
+      conflicts.push({ day: 1, date: `${month}-01`, shift: rule.config.block_shift, employee, severity: 'critical', type: 'special_rule_violation', message: `${employee}: Der Plan weicht von der festen Planungsregel ab (${deviations.slice(0, 5).join('; ')}${deviations.length > 5 ? ` und ${deviations.length - 5} weitere` : ''}).` });
+    }
   };
 
   const isEmployeeBlockedByExclusionOnDay = (employeeName, dow) => (
@@ -1875,31 +2291,6 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     return isDayBlockedByEmployeePreference(empPrefsMap.get(employeeName), dow) ? softPenalty(prefStrength.blocked_days) : 0;
   };
 
-  const getEmployeeNightModel = (employeeName) => {
-    return resolveEmployeeNightModel({
-      planningMode: rotation.night_planning_mode,
-      employeeNightModel: empPrefsMap.get(employeeName)?.night_model,
-    });
-  };
-  // A seven-night block carried over from the previous month must not turn
-  // into four or more consecutive NK shifts for a short-night employee.
-  for (const employee of activeEmployees) {
-    if (getEmployeeNightModel(employee) !== NIGHT_MODELS.SHORT) continue;
-    const carriedDefinition = [...shiftDefs, ...(shortNightDefinition ? [shortNightDefinition] : [])]
-      .find((definition) => String(definition.code || '').trim().toUpperCase() === String(empSeriesCode[employee] || '').trim().toUpperCase());
-    if (normalizePlanningShiftTypeKey(carriedDefinition?.shift_type) !== 'night' || empSeriesRemaining[employee] <= 0) continue;
-    const alreadyWorked = Math.max(empSeriesTotalDays[employee] - empSeriesRemaining[employee], 0);
-    const allowedRemaining = Math.max(shortNightSeriesDays - alreadyWorked, 0);
-    if (empSeriesRemaining[employee] <= allowedRemaining) continue;
-    empSeriesRemaining[employee] = allowedRemaining;
-    empSeriesTotalDays[employee] = Math.min(empSeriesTotalDays[employee], shortNightSeriesDays);
-    if (allowedRemaining === 0) {
-      empSeriesCode[employee] = null;
-      empSeriesTotalDays[employee] = 0;
-      empRequiredFreeDays[employee] = Math.max(empRequiredFreeDays[employee], Number(rotation.short_night_free_days_after ?? rotation.free_days_after_night) || 0);
-      empRecoveryReason[employee] = 'Kurze Nachtschicht';
-    }
-  }
   // DBS pool members can have their own rule for the time outside DBS: which shifts and how many
   // days per month. Without a rule they are planned like everybody else.
   // Every DBS pool member is bound by this rule outside the own DBS week: only
@@ -1934,10 +2325,8 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     if (code === dbsPlanningConfig.shiftCode) return true;
     const typeKey = normalizePlanningShiftTypeKey(definition?.shift_type);
     const typeToken = typeKey === 'night' ? 'NIGHT' : typeKey === 'late' ? 'LATE' : typeKey === 'early' ? 'EARLY' : '';
-    // Short night blocks (NK) are shorter than seven days; the long N block is not allowed outside DBS.
-    const usesShortNight = typeKey === 'night' && getEmployeeNightModel(employee) === NIGHT_MODELS.SHORT;
     // DBS members never run a Saturday/weekend block (6 or 7 days) outside DBS: only weekday blocks.
-    if (!usesShortNight && getShiftSeriesDays(definition) >= 6) return false;
+    if (getShiftSeriesDays(definition) >= 6) return false;
     if (/(SA|WE)$/.test(code) && code !== dbsPlanningConfig.shiftCode) return false;
     if (rule.otherShiftCodes.length > 0 && !guaranteePass) {
       // Tokens EARLY/LATE/NIGHT (shift type) or legacy shift codes.
@@ -1981,32 +2370,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     if (isDbsDefinition(shiftDef) && dbsRoster.size > 0) {
       return Math.max(getDbsRosterRunLength(employeeName, day), 1);
     }
-    if (normalizePlanningShiftTypeKey(shiftDef?.shift_type) !== 'night') {
-      return getAnchoredSeriesDays(shiftDef, dayOfWeek(year, mon, day));
-    }
-    if (getEmployeeNightModel(employeeName) !== NIGHT_MODELS.SHORT) {
-      return getAnchoredSeriesDays(shiftDef, dayOfWeek(year, mon, day));
-    }
-
-    // Short blocks may start on every day. Reduce only for the month boundary
-    // or a known hard block; never create four consecutive nights.
-    let blockDays = getNightSeriesDaysForModel({
-      nightModel: NIGHT_MODELS.SHORT,
-      remainingDays: planningEndDay - day + 1,
-      shortSeriesDays: shortNightSeriesDays,
-    });
-    const preferences = empPrefsMap.get(employeeName);
-    for (let offset = 1; offset < blockDays; offset++) {
-      const nextDay = day + offset;
-      const nextDate = `${month}-${String(nextDay).padStart(2, '0')}`;
-      if (isEmployeeAbsentOnDate(employeeName, nextDate)
-        || isEmployeeBlockedByPreferenceOnDay(employeeName, dayOfWeek(year, mon, nextDay))
-        || isEmployeeShiftBlockedOnDate(employeeName, nextDate, shiftDef.code)) {
-        blockDays = offset;
-        break;
-      }
-    }
-    return Math.max(blockDays, 1);
+    return getAnchoredSeriesDays(shiftDef, dayOfWeek(year, mon, day));
   };
 
   const getCreditedAbsenceHours = (absence, weekend) => {
@@ -2016,6 +2380,8 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
   // A public holiday on Monday-Friday on which somebody does not work counts as 8 paid hours
   // (the shift plan screen credits it the same way). Without this the generator would try to fill
   // hours that the plan already credits and report shortfalls that do not exist.
+  // Cells that exceed the configured maximum on purpose to make up hours (see the balance pass).
+  const balanceOverstaffCells = new Set();
   const holidayCreditDays = Object.fromEntries(activeEmployees.map((employee) => [employee, new Set()]));
   const creditHolidayHours = (employee, day) => {
     if (holidayCreditDays[employee].has(day)) return;
@@ -2030,14 +2396,57 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     empStats[employee].actualHours = Number(empHours[employee].toFixed(2));
   };
 
+  const hasPreviousPlan = planReport.previousMonthCarry.employees > 0;
+  // Days whose cells are planned or taken over from the month before; `until` = last planned day at this moment.
+  const isKnownDay = (dateKey, until) => {
+    const dayNumber = toDayNumber(dateKey) - toDayNumber(`${month}-01`) + 1;
+    if (dayNumber > until) return false;
+    return dayNumber >= planningStartDay || (dayNumber >= CARRIED_FROM && (dayNumber >= 1 || hasPreviousPlan));
+  };
+  const workCodeOn = (employee, dateKey) => {
+    const code = String(empDayAssignment[employee]?.[toDayNumber(dateKey) - toDayNumber(`${month}-01`) + 1] || '').trim().toUpperCase();
+    return shiftDefs.some((definition) => String(definition.code || '').trim().toUpperCase() === code) ? code : '';
+  };
+  const seriesDaysOfCode = (code) => getShiftSeriesDays(shiftDefs.find((definition) => String(definition.code || '').trim().toUpperCase() === code));
+  const isWeekDutyCode = (code) => dbsPlanningConfig.enabled && String(code || '').trim().toUpperCase() === String(dbsPlanningConfig.shiftCode || '').toUpperCase();
+  const keepsHolidayCell = (employee, day) => fixedPlans.has(employee) || manualCells.get(employee)?.has(day) === true;
+  const releaseOpenHolidays = (fromDay, toDay) => {
+    for (let day = Math.max(fromDay, planningStartDay); day <= toDay; day++) {
+      const dateStr = `${month}-${String(day).padStart(2, '0')}`;
+      if (!openHolidays[dateStr]) continue;
+      for (const employee of activeEmployees) {
+        const code = workCodeOn(employee, dateStr);
+        if (!code || keepsHolidayCell(employee, day)) continue;
+        if (worksThroughHoliday({ dateKey: dateStr, codeOn: (dateKey) => workCodeOn(employee, dateKey), isKnown: (dateKey) => isKnownDay(dateKey, toDay), seriesDaysOf: seriesDaysOfCode, minDays: optimization.holidays.min_days, isWeekDuty: isWeekDutyCode(code) })) continue;
+        const definition = shiftDefs.find((entry) => String(entry.code || '').trim().toUpperCase() === code);
+        const index = shifts.findIndex((entry) => entry.employee_name === employee && Number(entry.day) === day);
+        if (index >= 0) shifts.splice(index, 1);
+        delete empDayAssignment[employee][day];
+        const ownHours = specialPoolsByShift.get(code)?.get(employee)?.durationHours;
+        const hours = Number.isFinite(ownHours) && ownHours > 0
+          ? getHolidayAdjustedShiftHours({ baseHours: ownHours, month, day, holidayName: holidayMap[dateStr] || null, definition })
+          : getShiftHoursForDay(definition, day);
+        const stats = empStats[employee];
+        empHours[employee] = Math.max(empHours[employee] - hours, 0);
+        stats.actualHours = Number(empHours[employee].toFixed(2));
+        stats.total = Math.max(stats.total - 1, 0);
+        const type = normalizePlanningShiftTypeKey(definition.shift_type);
+        if (type === 'night') stats.nights = Math.max(stats.nights - 1, 0);
+        if (type === 'early') stats.earlyCount = Math.max(stats.earlyCount - 1, 0);
+        if (type === 'late') stats.lateCount = Math.max(stats.lateCount - 1, 0);
+        planReport.totalShiftsPlanned = Math.max(planReport.totalShiftsPlanned - 1, 0);
+        if (isWeekend(year, mon, day)) {
+          stats.weekends = Math.max(stats.weekends - 1, 0);
+          const other = dayOfWeek(year, mon, day) === 6 ? day + 1 : day - 1;
+          if (!empDayAssignment[employee][other]) stats.workedWeekendBlocks.delete(getWeekendBlockKey(year, mon, day));
+        } else creditHolidayHours(employee, day);
+        balanceOverstaffCells.delete(`${employee}|${day}`);
+        explanations[`${employee}_${day}`] = { employee, day, code: null, reasons: [`${openHolidays[dateStr]}: bleibt frei. An Feiertagen plant der Generator nur Personen, die ${optimization.holidays.min_days === 7 ? 'die ganze Woche' : 'sieben Tage oder sechs Tage mit Samstag'} arbeiten; alle anderen planen die Vorgesetzten.`] };
+      }
+    }
+  };
+
   const assignShiftToEmployee = ({ emp, shiftDef, day, dateStr, weekend, holidayName, explanationReasons = [], score = null, eligibleCount = null }) => {
-    const usesShortNight = normalizePlanningShiftTypeKey(shiftDef.shift_type) === 'night'
-      && getEmployeeNightModel(emp) === NIGHT_MODELS.SHORT
-      && shortNightDefinition;
-    // Keep the N series internally so a short block continues correctly, but
-    // persist NK so every plan view can clearly distinguish the short model.
-    const assignedShiftDef = usesShortNight ? shortNightDefinition : shiftDef;
-    const assignedShiftCode = assignedShiftDef.code;
     const previousWorkedShiftType = empLastWorkedShiftType[emp];
     const configuredSeriesDays = getShiftSeriesDays(shiftDef);
     const continuingBlock = empSeriesRemaining[emp] > 0 && empSeriesCode[emp] === shiftDef.code;
@@ -2077,13 +2486,13 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       empSeriesTotalDays[emp] = 0;
     }
 
-    shifts.push({ employee_name: emp, day, shift_code: assignedShiftCode });
+    shifts.push({ employee_name: emp, day, shift_code: shiftDef.code });
     assignedToday.add(emp);
-    empDayAssignment[emp][day] = assignedShiftCode;
+    empDayAssignment[emp][day] = shiftDef.code;
     assignedByShiftTypeToday[shiftDef.shift_type] = Number(assignedByShiftTypeToday[shiftDef.shift_type] || 0) + 1;
     assignedByDefToday[shiftDef.code] = Number(assignedByDefToday[shiftDef.code] || 0) + 1;
     empLastShiftType[emp] = shiftDef.shift_type;
-    empLastWorkedShiftCode[emp] = assignedShiftCode;
+    empLastWorkedShiftCode[emp] = shiftDef.code;
     empLastWorkedShiftType[emp] = shiftDef.shift_type;
     empLastWorkedDay[emp] = day;
     if (empForcedNextShiftCode[emp] === shiftDef.code) empForcedNextShiftCode[emp] = null;
@@ -2097,13 +2506,11 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     if (shiftDef.shift_type === 'night' && blockEndsToday) {
       const targetWeekday = Math.max(0, Math.min(6, Number.parseInt(rotation.night_next_workday, 10) || 0));
       const currentWeekday = dayOfWeek(year, mon, day);
-      const daysUntilTarget = usesShortNight ? 0 : ((targetWeekday - currentWeekday + 7) % 7 || 7);
-      const recoveryDays = usesShortNight
-        ? Number(rotation.short_night_free_days_after ?? rotation.free_days_after_night)
-        : Number(rotation.free_days_after_night);
+      const daysUntilTarget = (targetWeekday - currentWeekday + 7) % 7 || 7;
+      const recoveryDays = Number(rotation.free_days_after_night);
       empRequiredFreeDays[emp] = Math.max(empRequiredFreeDays[emp], recoveryDays, daysUntilTarget - 1);
-      empRecoveryReason[emp] = usesShortNight ? 'Kurze Nachtschicht' : 'Nachtschicht';
-      empForcedNextShiftCode[emp] = usesShortNight ? null : (rotation.night_next_shift_code || null);
+      empRecoveryReason[emp] = 'Nachtschicht';
+      empForcedNextShiftCode[emp] = rotation.night_next_shift_code || null;
     }
     if (weekend && rotation.free_days_after_weekend > 0 && blockEndsToday) {
       empRequiredFreeDays[emp] = Math.max(empRequiredFreeDays[emp], rotation.free_days_after_weekend);
@@ -2112,21 +2519,21 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     if (blockEndsToday && Number(shiftDef.mode_free_days_after) > 0) {
       empRequiredFreeDays[emp] = Math.max(empRequiredFreeDays[emp], Number(shiftDef.mode_free_days_after));
       empRecoveryReason[emp] = `${shiftDef.active_mode_label || 'Schichtmodus'}: Erholung nach ${shiftDef.code}`;
-    } else if (blockEndsToday && assignedShiftDef.free_days_after !== null && assignedShiftDef.free_days_after !== undefined) {
+    } else if (blockEndsToday && shiftDef.free_days_after !== null && shiftDef.free_days_after !== undefined) {
       // Per-shift "Freie Tage nach der Schicht" (NULL = global rules). Precedence:
       // active mode (above) -> definition value (here) -> global rules.
-      const definitionFreeDays = Math.max(0, Math.min(14, Number.parseInt(String(assignedShiftDef.free_days_after), 10) || 0));
-      const keepsMondayAnchor = shiftDef.shift_type === 'night' && !usesShortNight
+      const definitionFreeDays = Math.max(0, Math.min(14, Number.parseInt(String(shiftDef.free_days_after), 10) || 0));
+      const keepsMondayAnchor = shiftDef.shift_type === 'night'
         ? Math.max((((Math.max(0, Math.min(6, Number.parseInt(rotation.night_next_workday, 10) || 0)) - dayOfWeek(year, mon, day) + 7) % 7) || 7) - 1, 0)
         : 0;
       empRequiredFreeDays[emp] = Math.max(definitionFreeDays, keepsMondayAnchor);
-      empRecoveryReason[emp] = `Erholung nach ${assignedShiftDef.code} (Schichtdefinition)`;
+      empRecoveryReason[emp] = `Erholung nach ${shiftDef.code} (Schichtdefinition)`;
     }
 
     const ownPoolHours = specialPoolsByShift.get(String(shiftDef.code || '').trim().toUpperCase())?.get(emp)?.durationHours;
     const shiftHours = Number.isFinite(ownPoolHours) && ownPoolHours > 0
-      ? getHolidayAdjustedShiftHours({ baseHours: ownPoolHours, month, day, holidayName: holidayMap[`${month}-${String(day).padStart(2, '0')}`] || null, definition: assignedShiftDef })
-      : getShiftHoursForDay(assignedShiftDef, day);
+      ? getHolidayAdjustedShiftHours({ baseHours: ownPoolHours, month, day, holidayName: holidayMap[`${month}-${String(day).padStart(2, '0')}`] || null, definition: shiftDef })
+      : getShiftHoursForDay(shiftDef, day);
     if (shiftDef.shift_type === 'night') empStats[emp].nights++;
     if (weekend) {
       empStats[emp].weekends++;
@@ -2146,7 +2553,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     if (shiftDef.shift_type === 'early') empStats[emp].earlyCount++;
     if (shiftDef.shift_type === 'late') empStats[emp].lateCount++;
     empStats[emp].total++;
-    empStats[emp].specialShiftCounts[assignedShiftCode] = Number(empStats[emp].specialShiftCounts[assignedShiftCode] || 0) + 1;
+    empStats[emp].specialShiftCounts[shiftDef.code] = Number(empStats[emp].specialShiftCounts[shiftDef.code] || 0) + 1;
     empHours[emp] += shiftHours;
     empStats[emp].actualHours = Number(empHours[emp].toFixed(2));
     planReport.totalShiftsPlanned++;
@@ -2154,7 +2561,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     const expKey = `${emp}_${day}`;
     const allReasons = [
       'Verfügbar (kein Urlaub/Abwesenheit, nicht ausgeschlossen)',
-      `Schicht: ${assignedShiftDef.name} (${assignedShiftCode})`,
+      `Schicht: ${shiftDef.name} (${shiftDef.code})`,
     ];
     if (seriesDays > 1) {
       allReasons.push(`Serienplanung: Tag ${dayInSeries}/${seriesDays}`);
@@ -2184,7 +2591,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
   const coloPoolKeys = new Set(coloPlanningConfig.enabled
     ? coloPlanningConfig.employeePool.map((employee) => coloNameKey(employee))
     : []);
-  const coloShiftTypeByCode = new Map([...shiftDefs, ...(shortNightDefinition ? [shortNightDefinition] : [])]
+  const coloShiftTypeByCode = new Map(shiftDefs
     .map((definition) => [String(definition.code || '').trim().toUpperCase(), normalizePlanningShiftTypeKey(definition.shift_type)]));
   const isColoPoolEmployee = (employee) => coloPoolKeys.has(coloNameKey(employee));
 
@@ -2545,13 +2952,9 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       }
     }
     if (normalizePlanningShiftTypeKey(shiftDef.shift_type) === 'night') {
-      if (getEmployeeNightModel(employee) === NIGHT_MODELS.SHORT) {
-        recoveryDays = Math.max(recoveryDays, Number(rotation.short_night_free_days_after ?? rotation.free_days_after_night) || 0);
-      } else {
-        const targetWeekday = Math.max(0, Math.min(6, Number.parseInt(rotation.night_next_workday, 10) || 0));
-        const daysUntilTarget = ((targetWeekday - dayOfWeek(year, mon, lastDay) + 7) % 7) || 7;
-        recoveryDays = Math.max(recoveryDays, Number(rotation.free_days_after_night) || 0, daysUntilTarget - 1);
-      }
+      const targetWeekday = Math.max(0, Math.min(6, Number.parseInt(rotation.night_next_workday, 10) || 0));
+      const daysUntilTarget = ((targetWeekday - dayOfWeek(year, mon, lastDay) + 7) % 7) || 7;
+      recoveryDays = Math.max(recoveryDays, Number(rotation.free_days_after_night) || 0, daysUntilTarget - 1);
     }
     for (let current = day; current <= lastDay + recoveryDays; current++) {
       if (reserved.has(current)) return `DBS-Rotation: Tag ${current} ist für DBS reserviert`;
@@ -2577,7 +2980,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     const weekend = isWeekend(year, mon, day);
     const dow = dayOfWeek(year, mon, day);
     const holidayName = holidayMap[dateStr] || null;
-    selectStaffingForDay(dow, holidayName, dateStr);
+    selectStaffingForDay(dow, staffingHoliday(dateStr), dateStr);
 
     const absenceCreditedToday = new Set();
     for (const employee of activeEmployees) {
@@ -2600,6 +3003,11 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     holidaySkipToday = new Set();
   assignedByShiftTypeToday = { early: 0, late: 0, night: 0, special: 0 };
     assignedByDefToday = {};
+    const fixedToday = placeFixedCells({ day, dateStr, dow, weekend, holidayName });
+    for (const employee of fixedToday) {
+      const index = availableForDay.indexOf(employee);
+      if (index >= 0) availableForDay.splice(index, 1);
+    }
     // Employees who can only work one shift type today (hard wish, fixed type, DBS rule).
     const exclusiveEmployees = [];
     for (const employee of availableForDay) {
@@ -2644,10 +3052,12 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     // Saturday and Sunday get (global Saturday / Sunday / holiday minimums).
     const weekendLimitsFor = (offset) => {
       const targetDay = day + offset;
-      if (dow !== 1 || targetDay > planningEndDay) return null;
-      const targetDate = `${month}-${String(targetDay).padStart(2, '0')}`;
+      // The block that starts this Monday also has to cover a weekend that already belongs to the next month, so the limits
+      // of that weekend count here too. Otherwise too many people start a weekend block and are cut off on the 1st.
+      if (dow !== 1 || (targetDay > planningEndDay && planningEndDay < numDays)) return null;
+      const targetDate = addDays(dateStr, offset);
       const staffing = buildStaffingForContext({
-        context: resolveStaffingDayContext({ dayOfWeek: dayOfWeek(year, mon, targetDay), holidayName: holidayMap[targetDate] || null }),
+        context: resolveStaffingDayContext({ dayOfWeek: dayOfWeek(year, mon, targetDay), holidayName: staffingHoliday(targetDate) }),
         weekdayRules: weekdayStaffingRules,
         weekdayMaximums: weekdayStaffingMaximums,
         dayLimitMap: staffingDayLimitMap,
@@ -2670,7 +3080,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     const availableEmployeeSet = new Set(availableForDay);
     const availableShiftCodes = new Set(shiftSlots.map((slot) => slot.code));
     for (const employee of activeEmployees) {
-      if (empSeriesRemaining[employee] <= 0) continue;
+      if (empSeriesRemaining[employee] <= 0 || fixedToday.has(employee)) continue;
       const rosterMismatch = dbsRoster.size > 0 && (
         (dbsRoster.get(day) === employee && String(empSeriesCode[employee] || '').toUpperCase() !== dbsPlanningConfig.shiftCode)
         || (dbsRoster.get(day) !== employee && String(empSeriesCode[employee] || '').toUpperCase() === dbsPlanningConfig.shiftCode)
@@ -2702,8 +3112,9 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     // A bank holiday on the coming Saturday / Sunday (Christmas, Easter ...): weekend blocks are not the ones that get cut.
     const holidayWeekendAhead = Array.from({ length: 7 - ((dow + 6) % 7) }, (_, index) => day + index + 1)
       .some((aheadDay) => aheadDay <= numDays && isWeekend(year, mon, aheadDay) && Boolean(bankHolidayMap[`${month}-${String(aheadDay).padStart(2, '0')}`]));
+    const openSundayTomorrow = dow === 6 && Boolean(openHolidays[`${month}-${String(day + 1).padStart(2, '0')}`]);
     for (const typeKey of ['early', 'late', 'night']) {
-      const typeMaximum = getShiftTypeMaximum(typeKey);
+      const typeMaximum = Math.max(getShiftTypeMaximum(typeKey) - Number(assignedByShiftTypeToday[typeKey] || 0), 0);
       if (!Number.isFinite(typeMaximum)) continue;
       const running = availableForDay.filter((employee) => empSeriesRemaining[employee] > 0
         && availableShiftCodes.has(empSeriesCode[employee])
@@ -2721,6 +3132,9 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         if (keepsThroughHoliday(left) !== keepsThroughHoliday(right)) return Number(keepsThroughHoliday(right)) - Number(keepsThroughHoliday(left));
         // People whose block still has to cover the coming weekend (…SA / …WE) are kept first: cutting them would leave
         // Saturday / Sunday (Christmas, Easter ...) without early / late staff while weekday-only blocks stay.
+        // Sunday is a holiday: only people who work on this Saturday may work on it, so blocks that reach Sunday stay first.
+        const reachesSunday = (employee) => (openSundayTomorrow && empSeriesRemaining[employee] > 1 ? 1 : 0);
+        if (reachesSunday(left) !== reachesSunday(right)) return reachesSunday(right) - reachesSunday(left);
         const coversWeekend = (employee) => (holidayWeekendAhead && /(SA|WE)$/.test(String(empSeriesCode[employee] || '').trim().toUpperCase()) ? 1 : 0);
         if (coversWeekend(left) !== coversWeekend(right)) return coversWeekend(right) - coversWeekend(left);
         const openHours = (employee) => employeeTargetHours[employee] - empHours[employee];
@@ -2730,7 +3144,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       for (const employee of keepOrder.slice(typeMaximum)) {
         // A weekend block (…SA / …WE) is only paused for this holiday and continues tomorrow, so the weekend stays covered
         // and the week does not break apart; everything else ends as before.
-        if (empSeriesRemaining[employee] > 1 && /(SA|WE)$/.test(String(empSeriesCode[employee] || '').trim().toUpperCase())) {
+        if (!openSundayTomorrow && empSeriesRemaining[employee] > 1 && /(SA|WE)$/.test(String(empSeriesCode[employee] || '').trim().toUpperCase())) {
           holidaySkipToday.add(employee);
           const index = availableForDay.indexOf(employee);
           if (index >= 0) availableForDay.splice(index, 1);
@@ -2765,7 +3179,11 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       return typeRank(left) - typeRank(right) || shiftSlots.indexOf(left) - shiftSlots.indexOf(right);
     });
     // Phase 0 places the running blocks of every definition, phase 1 the minimum, phase 2 the rest.
-    for (const [phase, slotOrder] of [shiftSlots, minimumFirstOrder, shiftSlots].entries()) for (const shiftDef of slotOrder) {
+    // An optional target staffing adds a step in between: every shift type is brought to its target before hours decide.
+    const staffingContextToday = resolveStaffingDayContext({ dayOfWeek: dow, holidayName });
+    const targetToday = Object.fromEntries(['early', 'late', 'night'].map((type) => [type, staffingTargetFor(staffingContextToday, type)]));
+    const planningPhases = [[0, shiftSlots], [1, minimumFirstOrder], ...(Object.values(targetToday).some((target) => target > 0) ? [[1.5, minimumFirstOrder]] : []), [2, shiftSlots]];
+    for (const [phase, slotOrder] of planningPhases) for (const shiftDef of slotOrder) {
       // A missing DBS roster entry is intentional (for example Peter's free
       // Sunday). Regular early/weekend staffing covers that day instead.
       if (isDbsDefinition(shiftDef) && !dbsRoster.has(day)) continue;
@@ -2794,10 +3212,10 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
           conflicts.push({
             day,
             date: dateStr,
-            shift: 'N/NK',
+            shift: 'N',
             severity: 'critical',
             type: 'night_staffing_cap',
-            message: `Gemeinsame Nachtobergrenze von ${sharedNightStaffCap} Mitarbeitenden erreicht; keine weitere N- oder NK-Zuweisung möglich`,
+            message: `Obergrenze von ${sharedNightStaffCap} Mitarbeitenden in der Nachtschicht erreicht; keine weitere Zuweisung möglich`,
           });
           break;
         }
@@ -2819,18 +3237,20 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         const minimumLeft = Math.max((Number(staffingRules[phaseTypeKey]) || 0) - Number(assignedByShiftTypeToday[phaseTypeKey] || 0), 0);
         neededStaff = Math.min(neededStaff, alreadyPlannedForDefinition + minimumLeft);
       }
+      if (phase === 1.5) {
+        // Weekend days are staffed by blocks that start on Monday, so the target only opens places of plain weekday blocks.
+        const targetLeft = Math.max((targetToday[phaseTypeKey] || 0) - Number(assignedByShiftTypeToday[phaseTypeKey] || 0), 0);
+        if (targetLeft === 0 || (dow === 1 && getShiftSeriesDays(shiftDef) >= 6 && phaseTypeKey !== 'night')) continue;
+        neededStaff = alreadyPlannedForDefinition + targetLeft;
+      }
 
       const hasConfiguredNightTransition = availableForDay.some((employee) => empForcedNextShiftCode[employee] === shiftDef.code);
       const isBoundaryBootstrap = planningStartDay === 1
         && day === 1
         && dow !== 1
         && Math.max(continuingEmployees.length, alreadyPlannedForDefinition) < baseNeededStaff;
-      const hasShortNightCandidate = normalizePlanningShiftTypeKey(shiftDef.shift_type) === 'night'
-        && availableForDay.some((employee) => getEmployeeNightModel(employee) === NIGHT_MODELS.SHORT
-          && !assignedToday.has(employee)
-          && !isEmployeeShiftBlockedOnDate(employee, dateStr, shiftDef.code));
       const hasDbsRosterStart = isDbsDefinition(shiftDef) && dbsRoster.has(day);
-      if (!canStartShiftSeries({ day, dayOfWeek: dow, definition: shiftDef }) && !hasConfiguredNightTransition && !isBoundaryBootstrap && !hasShortNightCandidate && !hasDbsRosterStart) {
+      if (!canStartShiftSeries({ day, dayOfWeek: dow, definition: shiftDef }) && !hasConfiguredNightTransition && !isBoundaryBootstrap && !hasDbsRosterStart) {
         const requiredStaff = Math.max(Number.parseInt(String(shiftDef.min_staff ?? 0), 10) || 0, 0);
         if (phase === 1 && continuingEmployees.length < requiredStaff) {
           conflicts.push({
@@ -2845,18 +3265,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         continue;
       }
 
-      // MIXED night model: after the planned slots, short-block employees fill up to the shift maximum.
-      const nightFill = phase === 1
-        ? { fillTarget: neededStaff, extraSlots: 0 }
-        : resolveNightFillTarget({
-          planningMode: rotation.night_planning_mode,
-          shiftType: shiftDef.shift_type,
-          neededStaff,
-          maxStaff: sharedNightStaffCap,
-          holidayCapacity: remainingHolidayCapacity,
-        });
-      for (let slot = Math.max(continuingEmployees.length, alreadyPlannedForDefinition); slot < nightFill.fillTarget; slot++) {
-        const isExtraNightSlot = slot >= neededStaff;
+      for (let slot = Math.max(continuingEmployees.length, alreadyPlannedForDefinition); slot < neededStaff; slot++) {
         if (normalizePlanningShiftTypeKey(shiftDef.shift_type) === 'night'
           && sharedNightStaffCap > 0
           && Number(assignedByShiftTypeToday.night || 0) >= sharedNightStaffCap) {
@@ -2868,7 +3277,6 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
           && !(continuationLockedEmployees.has(employee) && empSeriesCode[employee] !== shiftDef.code)
           && isPoolEmployeeWorkingOnWeekday(shiftDef, employee, dow)
           && !isEmployeeShiftBlockedOnDate(employee, dateStr, shiftDef.code)
-          && (!isExtraNightSlot || getEmployeeNightModel(employee) === NIGHT_MODELS.SHORT)
         ));
         const matchingSkillCandidates = featureFlags.skillsEnabled && (shiftSkillSignals.ratedSkills.length > 0 || shiftSkillSignals.legacySkills.length > 0)
           ? candidates.filter((employee) => {
@@ -2877,8 +3285,6 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
             })
           : [];
 
-        // Filling up to the maximum is optional: no short-block candidate left is not a conflict.
-        if (candidates.length === 0 && isExtraNightSlot) break;
         if (candidates.length === 0) {
           conflicts.push({
             day,
@@ -2908,7 +3314,6 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
           const isRestrictedPoolShift = restrictedPoolShiftCodes.has(normalizedShiftCode);
           const fixedShiftType = fixedShiftTypeByEmployee.get(employee);
           const seriesDays = getPlannedSeriesDays(employee, shiftDef, day);
-          const nightModel = getEmployeeNightModel(employee);
           const isRosterDbsAssignment = isDbsDefinition(shiftDef) && dbsRoster.get(day) === employee;
           let hardBlocked = false;
           // Wishes with strength < 100 % do not block; they add a penalty so the
@@ -2930,7 +3335,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
           if (seriesDays > 1) {
             for (let offset = 1; offset < seriesDays && day + offset <= planningEndDay; offset++) {
               const blockDate = `${month}-${String(day + offset).padStart(2, '0')}`;
-              if (holidayNoWorkBlocked(employee, blockDate)) {
+              if (holidayNoWorkBlocked(employee, blockDate, shiftDef.code)) {
                 hardBlocked = true;
                 reasons.push(`Block ${shiftDef.code} wuerde den gewuenschten freien Feiertag ${holidayMap[blockDate]} erreichen`);
                 break;
@@ -2996,12 +3401,24 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
           // Night refusal (unwanted_shifts) is resolved above via getShiftWishEvaluation.
 
           if (shiftDef.shift_type === 'night'
-            && nightModel === NIGHT_MODELS.SEVEN_DAY
             && !canStartShiftSeries({ day, dayOfWeek: dow, definition: shiftDef })
             && !hasConfiguredNightTransition
             && !isBoundaryBootstrap) {
             hardBlocked = true;
-            reasons.push('Nachtmodell 7 Tage: Neue Nachtserie kann nur montags beginnen');
+            reasons.push('Neue Nachtserie kann nur montags beginnen');
+          }
+
+          // The month starts in the middle of a week: somebody who already worked another shift type in this week
+          // (days of the month before) only gets a new block when nobody else is left.
+          if (isBoundaryBootstrap) {
+            const ownType = normalizePlanningShiftTypeKey(shiftDef.shift_type);
+            const mixesWeek = Array.from({ length: (dow + 6) % 7 }, (_, index) => -index)
+              .map((earlier) => coloShiftTypeByCode.get(String(empDayAssignment[employee]?.[earlier] || '').trim().toUpperCase()))
+              .some((type) => type && type !== ownType);
+            if (mixesWeek) {
+              score -= 2_000_000;
+              reasons.push('Hat in dieser Woche schon eine andere Schichtart gearbeitet');
+            }
           }
 
           const individualNightLimit = Number.parseInt(String(prefs?.max_nights_per_month ?? ''), 10);
@@ -3020,10 +3437,17 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
           const isNightBlock = normalizePlanningShiftTypeKey(shiftDef.shift_type) === 'night';
           // The DBS roster owner keeps the duty through the weekend: the weekly rotation of the admin pool decides, the generic
           // weekend limit / spacing of normal blocks does not apply to it.
-          if (!isRosterDbsAssignment && wouldExceedEmployeeWeekendLimit(employee, blockDays, { skipSpacing: isNightBlock })) {
+          const reachesNextMonth = day + seriesDays - 1 > numDays && planningEndDay === numDays;
+          const nextMonthWeekend = reachesNextMonth
+            ? Array.from({ length: day + seriesDays - 1 - numDays }, (_, index) => numDays + 1 + index).filter((later) => isWeekend(year, mon, later)).map((later) => getWeekendBlockKey(year, mon, later)).slice(0, 1)
+            : [];
+          if (!isRosterDbsAssignment && !isNightBlock && nextMonthWeekend.length > 0 && !(empSeriesRemaining[employee] > 0) && violatesWeekendSpacing(employee, nextMonthWeekend)) {
+            hardBlocked = true;
+            reasons.push('Mindestabstand der Wochenenden: der Block würde am Wochenende nach dem Monatswechsel wieder arbeiten');
+          } else if (!isRosterDbsAssignment && wouldExceedEmployeeWeekendLimit(employee, blockDays, { skipSpacing: isNightBlock })) {
             hardBlocked = true;
             reasons.push('Harte Wochenendgrenze würde durch den geplanten Block überschritten');
-          } else if (isNightBlock && violatesWeekendSpacing(employee, newWeekendKeysFor(employee, blockDays))) {
+          } else if (isNightBlock && violatesWeekendSpacing(employee, [...newWeekendKeysFor(employee, blockDays), ...nextMonthWeekend])) {
             // Every night block contains a weekend. The night minimum must hold, so the spacing only counts as a
             // strong penalty here: people without a recent weekend are taken first, the others only when needed.
             score -= 4000;
@@ -3058,10 +3482,10 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
             const previousType = normalizePlanningShiftTypeKey(previousDefinition?.shift_type);
             if (day > 1 && previousType !== 'late') {
               hardBlocked = true;
-              reasons.push('Regelverstoss: Vor Nachtschicht ist Spaetschicht vorgeschrieben');
+              reasons.push('Regelverstoß: Vor Nachtschicht ist Spätschicht vorgeschrieben');
             } else if (previousType === 'late') {
               score += 250_000;
-              reasons.push('Nachtschicht-Transit: Vortag war Spaetschicht');
+              reasons.push('Nachtschicht-Transit: Vortag war Spätschicht');
             }
           }
 
@@ -3075,11 +3499,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
             reasons.push(`Max. Arbeitstage in Folge erreicht (${empConsecutiveWork[employee]} + Block ${Math.max(seriesDays, 1)} > ${effectiveWorkdayLimit})`);
           }
 
-          // A short night block contains up to three shifts, so the monthly safety
-          // ceiling must use the same unit as the employee's chosen block model.
-          const rotationNightLimit = nightModel === NIGHT_MODELS.SHORT
-            ? Math.max(Number(rotation.max_nights_per_month) || 0, 0) * shortNightSeriesDays
-            : Math.max(Number(rotation.max_nights_per_month) || 0, 0);
+          const rotationNightLimit = nightLimitWithQuota(employee, dateStr);
           if (shiftDef.shift_type === 'night'
             && rotationNightLimit > 0
             && stats.nights + seriesDays > rotationNightLimit) {
@@ -3100,9 +3520,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
             if (prevDef && prevDef.shift_type === shiftDef.shift_type) consecutiveSame++;
             else break;
           }
-          const effectiveSameShiftLimit = shiftDef.shift_type === 'night' && nightModel === NIGHT_MODELS.SHORT
-            ? shortNightSeriesDays
-            : Math.max(rotation.max_consecutive_same, seriesDays);
+          const effectiveSameShiftLimit = Math.max(rotation.max_consecutive_same, seriesDays);
           if (consecutiveSame >= effectiveSameShiftLimit) {
             hardBlocked = true;
             reasons.push(`Max. gleiche Schichtart in Folge erreicht (${consecutiveSame}/${effectiveSameShiftLimit})`);
@@ -3275,7 +3693,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
               reasons.push(`Exklusiver Schichtwunsch: nur ${exclusivePreferredShiftType}`);
               if (isBoundaryBootstrap && seriesDays < getShiftSeriesDays(shiftDef)) {
                 score -= Math.max(planConfig.soft_wishes_priority, 1) * 800 * shiftPreferenceStrengthFactor;
-                reasons.push('Exklusiver Schichtwunsch wird fuer den naechsten vollstaendigen Wochenblock reserviert');
+                reasons.push('Exklusiver Schichtwunsch wird für den nächsten vollständigen Wochenblock reserviert');
               }
             } else if (exclusivePreferredShiftType) {
               score -= Math.max(planConfig.soft_wishes_priority, 1) * 400 * shiftPreferenceStrengthFactor;
@@ -3381,6 +3799,13 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
             }
           }
 
+          const quotaRank = getQuotaRank(employee, dateStr, shiftDef, reasons);
+          const weekendDeviation = plannedWeekendKey && fairnessRules.balance_weekends && !stats.workedWeekendBlocks.has(plannedWeekendKey)
+            ? getWeekendDeviation(employee) : null;
+          if (weekendDeviation !== null) {
+            if (weekendDeviation <= -0.75) reasons.push('Wochenendverteilung: bisher weniger Wochenenddienste als der erwartete Anteil');
+            if (weekendDeviation >= 0.75) reasons.push('Wochenendverteilung: bereits mehr Wochenenddienste als der erwartete Anteil');
+          }
           const weekTypeConflict = !hardBlocked && hasOtherTypeInWeek(employee, day, normalizePlanningShiftTypeKey(shiftDef.shift_type));
           if (weekTypeConflict) reasons.push('Schichtartwechsel innerhalb der Woche (nur wenn kein anderer Kandidat passt)');
           return {
@@ -3389,6 +3814,8 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
             reasons,
             hardBlocked,
             weekTypeConflict,
+            quotaRank,
+            weekendDeviation,
             mutualShared,
             togetherCount,
             mentorRank,
@@ -3420,7 +3847,6 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         });
 
         const eligibleScored = scored.filter((entry) => Number.isFinite(entry.score));
-        if (eligibleScored.length === 0 && isExtraNightSlot) break;
         if (eligibleScored.length === 0) {
           const blockedPreview = scored
             .filter((entry) => entry.hardBlocked && entry.reasons.length > 0)
@@ -3450,6 +3876,8 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
           // Fixed groups (Marco + Mustafa, night team): the free place next to a partner goes to the group member.
           if (left.togetherCount !== right.togetherCount) return right.togetherCount - left.togetherCount;
           if (left.mentorRank !== right.mentorRank) return left.mentorRank - right.mentorRank;
+          // Quantity wishes (night / late weeks per month or quarter): open wishes first, people at their target last.
+          if (left.quotaRank !== right.quotaRank) return left.quotaRank - right.quotaRank;
           // Late/night slots go to the people who can work nothing else first; everybody else has early
           // as the overflow pool.
           if (left.lateNightPriority !== right.lateNightPriority) return left.lateNightPriority ? -1 : 1;
@@ -3462,6 +3890,10 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
             const other = left.nightFavored ? right : left;
             if (favored.nightLoad <= other.nightLoad) return favored === left ? -1 : 1;
           }
+          // Night blocks contain a weekend as well, but the night count above decides first.
+          // Weekend blocks go to the people whose weekend load (this plan plus history) is clearly below their share.
+          const weekendDifference = left.weekendDeviation === null || right.weekendDeviation === null ? 0 : left.weekendDeviation - right.weekendDeviation;
+          if (left.nightLoad === null && Math.abs(weekendDifference) >= 0.75) return weekendDifference;
           // Contractual hours remain the first fairness guard. Within one
           // shift's worth of open hours, honour the selected shift wish.
           const targetGapDifference = (right.targetHoursGap + right.varietyHours) - (left.targetHoursGap + left.varietyHours);
@@ -3470,6 +3902,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
           if ((left.blockHasHoliday || right.blockHasHoliday) && Math.abs(left.holidayLoad - right.holidayLoad) >= 0.5) return left.holidayLoad - right.holidayLoad;
           // Night slots: the lower (weighted) night count wins, Patrick Brode's 1.5 bonus makes him the first pick more often.
           if (left.nightLoad !== null && right.nightLoad !== null && Math.abs(left.nightLoad - right.nightLoad) >= 0.5) return left.nightLoad - right.nightLoad;
+          if (left.nightLoad !== null && Math.abs(weekendDifference) >= 0.75) return weekendDifference;
           // People who have submitted wishes are placed before those without: their wishes can only be honoured while the
           // slots are still open, everybody else is flexible.
           if (left.submittedWishes !== right.submittedWishes) return left.submittedWishes ? -1 : 1;
@@ -3503,7 +3936,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
           winner.reasons.push('Einziger zulässiger Kandidat');
         }
         if (isBoundaryBootstrap) {
-          winner.reasons.push('Uebergangsblock am Monatsanfang bis zur ersten Montagkante');
+          winner.reasons.push('Übergangsblock am Monatsanfang bis zur ersten Montagkante');
         }
 
         assignShiftToEmployee({
@@ -3565,6 +3998,9 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       }
     }
 
+    // The week is complete: whoever does not work through it gets its holidays off.
+    if (dow === 0 || day === planningEndDay) releaseOpenHolidays(day - ((dow + 6) % 7), day);
+
     for (const employee of employees) {
       if (shiftExcludedSet.has(employee)) {
         const expKey = `${employee}_${day}`;
@@ -3578,6 +4014,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     }
   }
 
+  quotaStrictPass = true;
   // Coverage planning is shift-centric. This mandatory employee-centric pass
   // closes individual contractual-hour gaps without changing fixed week blocks.
   const regularCatchupDefinitions = shiftDefs.filter((definition) => {
@@ -3599,7 +4036,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     return ['E1SA', 'E1WE', 'E2SA', 'E2WE', 'L1WE'].includes(code) && getShiftSeriesDays(definition) > 1;
   });
   const shiftDefinitionByCode = new Map(
-    [...shiftDefs, ...(shortNightDefinition ? [shortNightDefinition] : [])]
+    shiftDefs
       .map((definition) => [String(definition.code || '').trim().toUpperCase(), definition])
   );
   const getAssignedShiftDefinition = (employee, day) => {
@@ -3623,8 +4060,22 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     const reasons = explanations[`${employee}_${day}`]?.reasons || [];
     return reasons.some((reason) => String(reason).includes('Erholungstag'));
   };
+  // Hard week rule: Monday to Sunday one person works one shift type (early, late or night). A second type in the
+  // same week is never planned, not even on a single day (e.g. late Mon-Wed and early Thu is not allowed).
+  const weekHasOtherShiftType = (employee, day, currentType) => {
+    if (!['early', 'late', 'night'].includes(currentType)) return false;
+    const weekday = dayOfWeek(year, mon, day);
+    const weekStart = day - ((weekday + 6) % 7);
+    for (let other = weekStart; other < weekStart + 7; other++) {
+      if (other === day || other < CARRIED_FROM || other > numDays) continue;
+      const otherType = getAssignedShiftType(employee, other);
+      if (['early', 'late', 'night'].includes(otherType) && otherType !== currentType) return true;
+    }
+    return false;
+  };
   const wouldViolateAdjacentTransition = (employee, day, shiftDef) => {
     const currentType = normalizePlanningShiftTypeKey(shiftDef?.shift_type);
+    if (weekHasOtherShiftType(employee, day, currentType)) return true;
     const previousType = getAssignedShiftType(employee, day - 1);
     const nextType = getAssignedShiftType(employee, day + 1);
 
@@ -3636,7 +4087,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     // Night never starts straight after a full seven-day early or late block (e.g. Sunday early, Monday night).
     if (currentType === 'night' && (previousType === 'early' || previousType === 'late')) {
       let previousRunDays = 0;
-      for (let d = day - 1; d >= 1 && getAssignedShiftType(employee, d) === previousType; d -= 1) previousRunDays += 1;
+      for (let d = day - 1; d >= CARRIED_FROM && getAssignedShiftType(employee, d) === previousType; d -= 1) previousRunDays += 1;
       if (isNightStartForbiddenAfterRun({ previousType, previousRunDays })) return true;
     }
 
@@ -3696,7 +4147,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     if (requiredFreeDays <= 0) return false;
     const isWorked = (candidateDay) => candidateDay === day || Boolean(empDayAssignment[employee][candidateDay]);
     let start = day;
-    while (start > 1 && isWorked(start - 1)) start--;
+    while (start > CARRIED_FROM && isWorked(start - 1)) start--;
     let end = day;
     while (end < numDays && isWorked(end + 1)) end++;
     let runHasWeekend = false;
@@ -3706,10 +4157,10 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         if (end + offset <= numDays && empDayAssignment[employee][end + offset]) return true;
       }
     }
-    for (let previousEnd = start - 2; previousEnd >= Math.max(start - requiredFreeDays, 1); previousEnd--) {
+    for (let previousEnd = start - 2; previousEnd >= Math.max(start - requiredFreeDays, CARRIED_FROM); previousEnd--) {
       if (!empDayAssignment[employee][previousEnd]) continue;
       let previousStart = previousEnd;
-      while (previousStart > 1 && empDayAssignment[employee][previousStart - 1]) previousStart--;
+      while (previousStart > CARRIED_FROM && empDayAssignment[employee][previousStart - 1]) previousStart--;
       for (let current = previousStart; current <= previousEnd; current++) {
         if (isWeekend(year, mon, current)) return true;
       }
@@ -3767,12 +4218,10 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       reasons,
     };
   };
-  // Cells that exceed the configured maximum on purpose to make up hours (see the balance pass).
-  const balanceOverstaffCells = new Set();
-  const ELASTIC_EXTRA_STAFF = 2;
+  const ELASTIC_EXTRA_STAFF = optimization.generator.extra_staff;
   const capacityWithin = (employee, day, definition, extra = 0) => {
     const dateStr = `${month}-${String(day).padStart(2, '0')}`;
-    selectStaffingForDay(dayOfWeek(year, mon, day), holidayMap[dateStr] || null, dateStr);
+    selectStaffingForDay(dayOfWeek(year, mon, day), staffingHoliday(dateStr), dateStr);
     if (isEmployeeShiftBlockedOnDate(employee, dateStr, definition.code)) return false;
     if (wouldExceedEmployeeWeekendLimit(employee, [day], { skipSpacing: normalizePlanningShiftTypeKey(definition?.shift_type) === 'night' })) return false;
     // Upgrading an already planned day (E1SA -> E1WE) does not add a day outside DBS.
@@ -3815,6 +4264,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       }
     };
     const canTakeBlock = (employee, start, end, newCode) => {
+      if (isFixedPlanEmployee(employee)) return false;
       const definition = shiftDefinitionByCode.get(newCode);
       const oldCode = empDayAssignment[employee][start];
       if (!definition) return false;
@@ -3825,7 +4275,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       for (let day = start; day <= end; day++) {
         if (!applicable.includes(dayOfWeek(year, mon, day))) return false;
         const wish = getShiftWishEvaluation(employee, planDate(day), newCode, definition.shift_type);
-        if (wish.hardBlocked) return false;
+        if (wish.hardBlocked || violatesPlanningRules(employee, planDate(day), newCode)) return false;
         if (wish.penalty > getShiftWishEvaluation(employee, planDate(day), oldCode, shiftDefinitionByCode.get(oldCode)?.shift_type).penalty) return false;
       }
       // An employee keeps a stated shift wish: no swap away from a preferred shift.
@@ -3954,7 +4404,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         if (!(employeeTargetHours[employee] - empHours[employee] >= 8)) break;
         let best = null;
         for (const donor of activeEmployees) {
-          if (donor === employee || lateNightOnlyEmployees.has(donor) || dbsMembers.has(donor)) continue;
+          if (donor === employee || lateNightOnlyEmployees.has(donor) || dbsMembers.has(donor) || isFixedPlanEmployee(donor)) continue;
           const donorPrefs = preferencesForDate(donor, `${month}-01`);
           for (const run of lateRunsOf(donor)) {
             const lateDefinition = lateWeekdayDefinitions.find((definition) => String(definition.code).trim().toUpperCase() === run.code);
@@ -3972,7 +4422,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
               if (empHours[employee] + segmentHours > employeeTargetHours[employee] + 8) continue;
               if (!canTakeLateDays(employee, lateDefinition, segment.days)) continue;
               let neighbours = 0;
-              for (let previous = segment.days[0] - 1; previous >= 1 && empDayAssignment[employee][previous]; previous--) neighbours++;
+              for (let previous = segment.days[0] - 1; previous >= CARRIED_FROM && empDayAssignment[employee][previous]; previous--) neighbours++;
               for (let next = segment.days[segment.days.length - 1] + 1; next <= numDays && empDayAssignment[employee][next]; next++) neighbours++;
               if (neighbours + segment.days.length > Math.max(rotation.max_consecutive_workdays || 6, 5)) continue;
 
@@ -4040,7 +4490,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
   for (const { employee, relaxedPass, guarantee = false } of catchupRuns) {
     relaxedWishPass = relaxedPass;
     guaranteePass = guarantee;
-    earlyFallbackPass = guarantee && (carriedHourBalance[employee] + empHours[employee] - employeeOfficialTargetHours[employee] < -10
+    earlyFallbackPass = guarantee && optimization.generator.early_fallback && (carriedHourBalance[employee] + empHours[employee] - employeeOfficialTargetHours[employee] < -10
       || empHours[employee] < employeeOfficialTargetHours[employee] - 8);
     if (relaxedPass && !guarantee && !(employeeTargetHours[employee] - empHours[employee] >= 1)) continue;
     // Balance pass: everybody who is more than half a shift below the planning target and whose year balance is
@@ -4050,7 +4500,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         || empHours[employee] < employeeOfficialTargetHours[employee] - MAX_HOURS_BELOW_TARGET))) continue;
     const fixedShiftType = fixedShiftTypeByEmployee.get(employee);
     const prefs = preferencesForDate(employee, `${month}-01`);
-    const candidateDefinitions = (guaranteePass ? [...regularCatchupDefinitions, ...saturdayCatchupDefinitions] : regularCatchupDefinitions)
+    const candidateDefinitions = (guaranteePass && optimization.generator.fill_weekends ? [...regularCatchupDefinitions, ...saturdayCatchupDefinitions] : regularCatchupDefinitions)
       .filter((definition) => !fixedShiftType || fixedShiftType === normalizePlanningShiftTypeKey(definition.shift_type))
       .filter((definition) => !isHardBlockedForPass(evaluateShiftWishForPrefs(prefs, definition.code), definition.code))
       .filter((definition) => isOutsideDbsAllowed(employee, definition, 1))
@@ -4094,8 +4544,10 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         const dow = dayOfWeek(year, mon, day);
         if (isEmployeeAbsentOnDate(employee, dateStr)) continue;
         if (guaranteePass && dow === 0) continue;
+        if (dow === 6 && violatesWeekendRecoveryForAddedDay(employee, day)) continue; // the free days after a Saturday must stay possible
+        if (openHolidays[dateStr] && dow !== 6) continue; // single days are never added on a holiday
         // Weekdays an employee asked to keep free are only given up when the month is far below target (last resort).
-        const mayUseBlockedWeekday = guaranteePass && empHours[employee] < employeeOfficialTargetHours[employee] - MAX_HOURS_BELOW_TARGET;
+        const mayUseBlockedWeekday = guaranteePass && optimization.generator.use_blocked_weekdays && empHours[employee] < employeeOfficialTargetHours[employee] - MAX_HOURS_BELOW_TARGET;
         if (!mayUseBlockedWeekday && isEmployeeBlockedByPreferenceOnDay(employee, dow)) continue;
         if (isEmployeeShiftBlockedOnDate(employee, dateStr, catchupDefinition.code)) continue;
         if (isRecoveryProtectedDay(employee, day)) continue;
@@ -4105,7 +4557,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         if (!normalizeWeekdaySetting(catchupDefinition.applicable_days, [1, 2, 3, 4, 5]).includes(dow)) continue;
 
         let adjacentWorkdays = 0;
-        for (let previous = day - 1; previous >= 1 && empDayAssignment[employee][previous]; previous--) adjacentWorkdays++;
+        for (let previous = day - 1; previous >= CARRIED_FROM && empDayAssignment[employee][previous]; previous--) adjacentWorkdays++;
         for (let next = day + 1; next <= numDays && empDayAssignment[employee][next]; next++) adjacentWorkdays++;
         const exceedsWorkdayLimit = adjacentWorkdays + 1 > Math.max(rotation.max_consecutive_workdays || 6, 5);
         if (exceedsWorkdayLimit) continue;
@@ -4244,7 +4696,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       const missingHours = employeeTargetHours[employee] - empHours[employee];
       const blockCandidates = [];
 
-      for (const blockDefinition of targetCatchupSeriesDefinitions) {
+      for (const blockDefinition of optimization.generator.fill_weekends ? targetCatchupSeriesDefinitions : []) {
         const blockCode = String(blockDefinition.code || '').trim().toUpperCase();
         const blockType = normalizePlanningShiftTypeKey(blockDefinition.shift_type);
         const seriesDays = getShiftSeriesDays(blockDefinition);
@@ -4361,7 +4813,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
           if (hasOtherTypeInWeek(employee, day, normalizePlanningShiftTypeKey(definition.shift_type))) continue;
 
           let previousStreak = 0;
-          for (let previous = day - 1; previous >= 1 && empDayAssignment[employee][previous]; previous--) previousStreak++;
+          for (let previous = day - 1; previous >= CARRIED_FROM && empDayAssignment[employee][previous]; previous--) previousStreak++;
           let nextStreak = 0;
           for (let next = day + 1; next <= numDays && empDayAssignment[employee][next]; next++) nextStreak++;
           const projectedStreak = previousStreak + 1 + nextStreak;
@@ -4425,7 +4877,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     const rotationWeekendLimit = Number.parseInt(String(rotation.max_weekends_per_month ?? ''), 10);
     const individualWeekendLimit = Number.parseInt(String(prefs?.max_weekends_per_month ?? ''), 10);
     const carriedConsecutiveWork = Number.parseInt(String(carryState[employee]?.consecutiveWork ?? 0), 10) || 0;
-    while (empHours[employee] < employeeTargetHours[employee]) {
+    while (optimization.generator.fill_weekends && empHours[employee] < employeeTargetHours[employee]) {
       const missingHours = employeeTargetHours[employee] - empHours[employee];
       const weekendCandidates = [];
 
@@ -4546,7 +4998,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
           const firstDayAfterRecovery = !neighborCode && day > planningStartDay && isRecoveryProtectedDay(employee, day - 1);
           if (!neighborCode && !firstDayAfterRecovery) continue;
           let adjacentWorkdays = 0;
-          for (let previous = day - 1; previous >= 1 && empDayAssignment[employee][previous]; previous--) adjacentWorkdays++;
+          for (let previous = day - 1; previous >= CARRIED_FROM && empDayAssignment[employee][previous]; previous--) adjacentWorkdays++;
           for (let next = day + 1; next <= numDays && empDayAssignment[employee][next]; next++) adjacentWorkdays++;
           if (adjacentWorkdays + 1 > Math.max(rotation.max_consecutive_workdays || 6, 5)) continue;
           const neighborType = neighborCode ? normalizePlanningShiftTypeKey(shiftDefinitionByCode.get(String(neighborCode).trim().toUpperCase())?.shift_type) : null;
@@ -4628,6 +5080,8 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     });
   }
 
+  releaseOpenHolidays(planningStartDay, planningEndDay);
+
   // Re-audit configured minimum staffing after all target-hour catch-up passes.
   // Earlier slot failures can become obsolete when catch-up shifts are added.
   const transientCoverageTypes = new Set(['understaffed', 'no_eligible_candidate', 'series_understaffed']);
@@ -4668,7 +5122,6 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         && dbsPoolEntries.length > 0) continue;
 
       const definitionCodes = new Set(definitions.map((definition) => String(definition.code || '').trim().toUpperCase()));
-      if (shiftType === 'night' && shortNightDefinition) definitionCodes.add(String(shortNightDefinition.code || 'NK').trim().toUpperCase());
       const actual = assignmentsToday.filter((entry) => definitionCodes.has(String(entry.shift_code || '').trim().toUpperCase())).length;
       if (actual >= required) continue;
 
@@ -4733,13 +5186,8 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
           freeDaysAfterWeekend: rotation.free_days_after_weekend,
           maxConsecutiveWorkdays: rotation.max_consecutive_workdays,
           maxWeekendsPerMonth: rotation.max_weekends_per_month,
-          maxNightsPerMonth: shiftType === 'night'
-            ? (normalizeNightPlanningMode(rotation.night_planning_mode) === NIGHT_PLANNING_MODES.SEVEN_DAY_ONLY
-              ? rotation.max_nights_per_month
-              : Number(rotation.max_nights_per_month || 0) * shortNightSeriesDays)
-            : null,
+          maxNightsPerMonth: shiftType === 'night' ? rotation.max_nights_per_month : null,
           restrictedPool,
-          shortNightSeriesDays,
           respectEmployeeWishes: planConfig.respect_employee_wishes,
         },
       }).map((suggestion) => ({ ...suggestion, shiftCode: suggestionDefinition?.code || null, coverageDays }));
@@ -4757,7 +5205,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         missing: required - actual,
         severity: 'critical',
         type: 'understaffed',
-        message: `${dateStr}: ${shiftType} ist mit ${actual}/${required} Personen unterbesetzt.${emptyPoolHint}`,
+        message: `${dateStr}: ${{ early: 'Frühschicht', late: 'Spätschicht', night: 'Nachtschicht', special: 'Sonderdienst' }[shiftType] || shiftType} ist mit ${actual}/${required} Personen unterbesetzt.${emptyPoolHint}`,
         suggestions,
       });
     }
@@ -4772,7 +5220,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
   // a draft with an overstaffed definition, a refused night, or a short-night
   // run longer than three consecutive days.
   for (let day = planningStartDay; day <= planningEndDay; day++) {
-    selectStaffingForDay(dayOfWeek(year, mon, day), holidayMap[`${month}-${String(day).padStart(2, '0')}`] || null, `${month}-${String(day).padStart(2, '0')}`);
+    selectStaffingForDay(dayOfWeek(year, mon, day), staffingHoliday(`${month}-${String(day).padStart(2, '0')}`), `${month}-${String(day).padStart(2, '0')}`);
     const assignmentsToday = shifts.filter((entry) => Number(entry.day) === day);
     for (const definition of shiftDefs) {
       const code = String(definition.code || '').trim().toUpperCase();
@@ -4835,12 +5283,12 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       conflicts.push({
         day,
         date: `${month}-${String(day).padStart(2, '0')}`,
-        shift: 'N/NK',
+        shift: 'N',
         severity: 'critical',
         type: 'night_staffing_cap',
         assigned: sharedNightAssignments,
         maxStaff: sharedNightStaffCap,
-        message: `N und NK zusammen: ${sharedNightAssignments}/${sharedNightStaffCap} Personen eingeplant; gemeinsame Nachtobergrenze überschritten.`,
+        message: `Nachtschicht: ${sharedNightAssignments}/${sharedNightStaffCap} Personen eingeplant; Obergrenze überschritten.`,
       });
     }
   }
@@ -4862,24 +5310,6 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         message: `${employee}: Nachtschicht wurde trotz harter Abwahl eingeplant.`,
       });
     }
-
-    if (getEmployeeNightModel(employee) === NIGHT_MODELS.SHORT) {
-      let consecutiveNights = 0;
-      for (let day = planningStartDay; day <= planningEndDay; day++) {
-        consecutiveNights = nightDays.has(day) ? consecutiveNights + 1 : 0;
-        if (consecutiveNights > shortNightSeriesDays) {
-          conflicts.push({
-            employee,
-            day,
-            date: `${month}-${String(day).padStart(2, '0')}`,
-            severity: 'critical',
-            type: 'short_night_limit_reached',
-            message: `${employee}: Das Nachtmodell Kurz erlaubt maximal ${shortNightSeriesDays} aufeinanderfolgende Nachtschichten.`,
-          });
-          break;
-        }
-      }
-    }
   }
 
   // Night top-up: the night minimum must hold on every day. A new 7-day night block can only start on Monday, so a
@@ -4892,13 +5322,12 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     earlyFallbackPass = false;
     const nightDefinitions = shiftDefs.filter((definition) => normalizePlanningShiftTypeKey(definition.shift_type) === 'night');
     const freeDaysAfterNight = Math.max(Number(rotation.free_days_after_night) || 0, 0);
-    const maxNightsPerMonth = Number(rotation.max_nights_per_month) > 0 ? Number(rotation.max_nights_per_month) : Infinity;
     const nightCountOn = (day) => activeEmployees.filter((employee) => coloShiftTypeByCode.get(String(empDayAssignment[employee]?.[day] || '').trim().toUpperCase()) === 'night').length;
     if (nightDefinitions.length > 0) {
       for (let day = planningStartDay; day <= planningEndDay; day++) {
         const dow = dayOfWeek(year, mon, day);
         const dateOf = (targetDay) => `${month}-${String(targetDay).padStart(2, '0')}`;
-        selectStaffingForDay(dow, holidayMap[dateOf(day)] || null, dateOf(day));
+        selectStaffingForDay(dow, staffingHoliday(dateOf(day)), dateOf(day));
         const required = Math.max(Number(staffingRules.night) || 0, 0);
         if (required === 0) continue;
         let guard = 0;
@@ -4906,21 +5335,22 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
           // the open run: from today until Sunday (or the end of the period) as long as the night is short
           let runEnd = day;
           while (runEnd < planningEndDay && dayOfWeek(year, mon, runEnd) !== 0) {
-            selectStaffingForDay(dayOfWeek(year, mon, runEnd + 1), holidayMap[dateOf(runEnd + 1)] || null, dateOf(runEnd + 1));
+            selectStaffingForDay(dayOfWeek(year, mon, runEnd + 1), staffingHoliday(dateOf(runEnd + 1)), dateOf(runEnd + 1));
             if (nightCountOn(runEnd + 1) >= Math.max(Number(staffingRules.night) || 0, 0)) break;
             runEnd++;
           }
-          selectStaffingForDay(dow, holidayMap[dateOf(day)] || null, dateOf(day));
+          selectStaffingForDay(dow, staffingHoliday(dateOf(day)), dateOf(day));
           let best = null;
           for (const employee of activeEmployees) {
             const fixedType = fixedShiftTypeByEmployee.get(employee);
             if (fixedType && fixedType !== 'night') continue;
             const length = runEnd - day + 1;
-            if (empStats[employee].nights + length > maxNightsPerMonth) continue;
+            const nightLimit = nightLimitWithQuota(employee, dateOf(day)) || Infinity;
+            if (empStats[employee].nights + length > nightLimit) continue;
             const prefs = empPrefsMap.get(employee);
             const ownNightLimit = Number.parseInt(String(prefs?.max_nights_per_month ?? ''), 10);
             if (isHardStrength(prefStrength.max_nights) && Number.isInteger(ownNightLimit) && empStats[employee].nights + length > ownNightLimit) continue;
-            const definition = (getEmployeeNightModel(employee) === NIGHT_MODELS.SHORT && shortNightDefinition) ? shortNightDefinition : nightDefinitions[0];
+            const definition = nightDefinitions[0];
             if (!definition) continue;
             const applicableDays = normalizeWeekdaySetting(definition.applicable_days, [0, 1, 2, 3, 4, 5, 6]);
             const days = Array.from({ length }, (_, offset) => day + offset);
@@ -4938,7 +5368,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
             const before = getAssignedShiftType(employee, day - 1);
             if (before && before !== 'night') continue; // would hang on to a different shift type
             let connectedBefore = 0;
-            for (let previous = day - 1; previous >= 1 && empDayAssignment[employee][previous]; previous--) connectedBefore++;
+            for (let previous = day - 1; previous >= CARRIED_FROM && empDayAssignment[employee][previous]; previous--) connectedBefore++;
             if (connectedBefore + length > Math.max(rotation.max_consecutive_workdays || 6, 7)) continue;
             // the free days after the block must be really free
             let recoveryFree = true;
@@ -4952,7 +5382,8 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
             if (!days.every((target) => capacityWithin(employee, target, definition, 0) || capacityWithin(employee, target, definition, ELASTIC_EXTRA_STAFF))) continue;
             const openHours = employeeTargetHours[employee] - empHours[employee];
             const wantsNight = (prefs?.preferred_shifts || []).some((code) => normalizePlanningShiftTypeKey(shiftDefinitionByCode.get(String(code).trim().toUpperCase())?.shift_type) === 'night');
-            const score = openHours + (wantsNight ? 80 : 0) + (isNightTeamMember(employee) ? 120 : 0) - empStats[employee].nights * 8;
+            const quotaRank = getQuotaRank(employee, dateOf(day), definition);
+            const score = openHours - quotaRank * 200 + (wantsNight ? 80 : 0) + (isNightTeamMember(employee) ? 120 : 0) - empStats[employee].nights * 8;
             if (!best || score > best.score) best = { employee, definition, days, score };
           }
           if (!best) break;
@@ -4999,7 +5430,8 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     for (let day = planningStartDay; day <= planningEndDay; day++) {
       const dow = dayOfWeek(year, mon, day);
       const dateStr = `${month}-${String(day).padStart(2, '0')}`;
-      selectStaffingForDay(dow, holidayMap[dateStr] || null, dateStr);
+      if (openHolidays[dateStr]) continue; // the supervisors plan this day themselves
+      selectStaffingForDay(dow, staffingHoliday(dateStr), dateStr);
       const tasks = getColoTaskRequirements(dow, coloPlanningConfig);
       for (const type of ['early', 'late']) {
         const required = tasks.filter((task) => task.shiftType === type).reduce((sum, task) => sum + task.required, 0);
@@ -5021,7 +5453,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
             const fixedShiftType = fixedShiftTypeByEmployee.get(employee);
             const prefs = preferencesForDate(employee, dateStr);
             let adjacentWorkdays = 0;
-            for (let previous = day - 1; previous >= 1 && empDayAssignment[employee][previous]; previous--) adjacentWorkdays++;
+            for (let previous = day - 1; previous >= CARRIED_FROM && empDayAssignment[employee][previous]; previous--) adjacentWorkdays++;
             for (let next = day + 1; next <= numDays && empDayAssignment[employee][next]; next++) adjacentWorkdays++;
             if (adjacentWorkdays + 1 > Math.max(rotation.max_consecutive_workdays || 6, 5)) continue;
             const weekStartDay = day - ((dow + 6) % 7);
@@ -5195,7 +5627,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         if (isDayBlockedByEmployeePreference(empPrefsMap.get(employee), dow)) continue; // a wished-off weekday stays free, also when the wish is soft
         if (isRecoveryProtectedDay(employee, day)) continue;
         let connected = 0;
-        for (let previous = day - 1; previous >= 1 && empDayAssignment[employee][previous]; previous--) connected++;
+        for (let previous = day - 1; previous >= CARRIED_FROM && empDayAssignment[employee][previous]; previous--) connected++;
         for (let next = day + 1; next <= numDays && empDayAssignment[employee][next]; next++) connected++;
         if (connected + 1 > Math.max(rotation.max_consecutive_workdays || 6, 5)) continue;
         const candidates = [shiftDefinitionByCode.get(String(previousCode).trim().toUpperCase()), shiftDefinitionByCode.get(String(nextCode).trim().toUpperCase()),
@@ -5273,7 +5705,12 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
       while (end + 1 < days.length && days[end + 1] === days[end] + 1) end++;
       const run = days.slice(index, end + 1);
       index = end + 1;
-      if (run[0] <= planningStartDay || run[run.length - 1] >= planningEndDay) continue;
+      // A weekend block starts on Monday. Days added at the end of the month (Thursday, Friday ...) are no such block: with a
+      // weekend code the next month would continue them as one and staff the weekend with too many people.
+      const lastMonday = numDays - ((dayOfWeek(year, mon, numDays) + 6) % 7);
+      const startsLateInLastWeek = planningEndDay === numDays && run[run.length - 1] === numDays && run[0] > lastMonday
+        && Array.from({ length: run[0] - lastMonday }, (_, offset) => `${month}-${String(lastMonday + offset).padStart(2, '0')}`).some((dateStr) => !openHolidays[dateStr]);
+      if (run[0] <= planningStartDay || (run[run.length - 1] >= planningEndDay && !startsLateInLastWeek)) continue;
       if (run.some((day) => isWeekend(year, mon, day))) continue;
       for (const day of run) {
         const code = String(empDayAssignment[employee][day] || '').trim().toUpperCase();
@@ -5287,11 +5724,17 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         if (cell) cell.shift_code = plainDefinition.code;
         if (explanations[`${employee}_${day}`]) explanations[`${employee}_${day}`].code = plainDefinition.code;
         planReport.weekendCodeRenamed.push({ employee, day, from: code, to: plainDefinition.code });
+        // What the next month takes over follows the new code.
+        if (day === numDays && empSeriesRemaining[employee] > 0 && String(empSeriesCode[employee] || '').trim().toUpperCase() === code) {
+          empSeriesCode[employee] = plainDefinition.code;
+          empSeriesRemaining[employee] = Math.max(getAnchoredSeriesDays(plainDefinition, dayOfWeek(year, mon, day)) - 1, 0);
+        }
       }
     }
   }
 
   // Adopted absences stay in the plan as they were (code unchanged); only a free cell is taken.
+  releaseOpenHolidays(planningStartDay, planningEndDay); // what the last passes have added
   planReport.adoptedAbsences = [];
   for (const entry of adoptedAbsenceCells) {
     if (entry.day < planningStartDay || entry.day > planningEndDay) continue;
@@ -5309,13 +5752,18 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     startDay: planningStartDay,
     endDay: planningEndDay,
     shifts,
-    shiftDefinitions: [...shiftDefs, ...(shortNightDefinition ? [shortNightDefinition] : [])],
+    shiftDefinitions: shiftDefs,
     config: coloPlanningConfig,
     preferencesByEmployee: empPrefsMap,
     respectEmployeeWishes: planConfig.respect_employee_wishes,
     dbsShiftCode: dbsPlanningConfig.enabled ? dbsPlanningConfig.shiftCode : null,
   });
-  conflicts.push(...coloRolePlan.conflicts);
+  // Open holidays: missing Colo tasks belong to the places the supervisors still plan, they are no warning.
+  const openHolidayColo = {};
+  for (const conflict of coloRolePlan.conflicts) {
+    if (!openHolidays[conflict.date]) { conflicts.push(conflict); continue; }
+    openHolidayColo[conflict.date] = (openHolidayColo[conflict.date] || 0) + (Number(conflict.missing) || 1);
+  }
   planReport.colo = coloRolePlan.summary;
 
   for (const employee of activeEmployees) {
@@ -5426,6 +5874,96 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
 
   relaxedWishPass = relaxedBeforeNormalization;
 
+  auditFixedPlans();
+
+  // Rules and values of this month for the optimiser and the evaluation. Nothing here changes the plan.
+  const buildRuntime = () => ({
+    month,
+    numDays,
+    employees: activeEmployees,
+    comparableForWeekends: new Set(activeEmployees.filter((employee) => weekendAvailabilityOf(employee).comparable)),
+    historyRows,
+    historyWindow: new Set(planContext.historyWindow),
+    typeOf: typeOfPlannedCode,
+    codes: [...shiftTypeByCodeForWeeks.keys()],
+    definitions: shiftDefinitionByCode,
+    rotation,
+    minWeekendGapWeeks,
+    planningSettings: optimization,
+    strengths: prefStrength,
+    respectWishes: Boolean(planConfig.respect_employee_wishes),
+    preferences: empPrefsMap,
+    preferencesForDate,
+    limitsOf,
+    quotasOf,
+    holidays: holidayMap,
+    bankHolidays: bankHolidayMap,
+    openHolidays,
+    openHolidayColo,
+    hasPreviousPlan,
+    minimumStaffOn: (dateKey) => buildStaffingForContext({
+      context: resolveStaffingDayContext({ dayOfWeek: weekdayOf(dateKey), holidayName: holidayMap[dateKey] || null }),
+      weekdayRules: weekdayStaffingRules, weekdayMaximums: weekdayStaffingMaximums, dayLimitMap: staffingDayLimitMap,
+    }).rules,
+    seriesDaysOf: seriesDaysOfCode,
+    isWeekDutyCode,
+    keepsHolidayCell,
+    holidayLoadBefore: holidayShiftsBefore,
+    isAbsent: isEmployeeAbsentOnDate,
+    absenceTypeOf: (employee, dateKey) => getEmployeeAbsenceOnDate(employee, dateKey)?.type || null,
+    // Hours a free day is credited with (vacation, sickness, training, public holiday on a weekday).
+    freeDayHours: (employee, dateKey) => {
+      const weekend = WEEKEND_WEEKDAYS.includes(weekdayOf(dateKey));
+      const credit = getCreditedAbsenceHours(getEmployeeAbsenceOnDate(employee, dateKey), weekend);
+      return credit > 0 ? credit : (holidayMap[dateKey] && !weekend ? HOLIDAY_CREDIT_HOURS : 0);
+    },
+    shiftHours: (code, dateKey) => getShiftHoursForDay(shiftDefinitionByCode.get(code), Number(dateKey.slice(8))),
+    targetHours: employeeOfficialTargetHours,
+    planningTargetHours: employeeTargetHours,
+    carriedHourBalance,
+    maxHoursBelowTarget: MAX_HOURS_BELOW_TARGET,
+    nightLimitOf: (employee) => (optimization.wishes.night_quota_may_exceed_limit && quotasOf(employee).night
+      ? Math.max(Number(rotation.max_nights_per_month) || 0, MAX_NIGHT_WEEKS_PER_MONTH * 7) : Math.max(Number(rotation.max_nights_per_month) || 0, 0)),
+    // May this person work this shift on this day, apart from the shifts around it?
+    canWork: (employee, dateKey, code) => {
+      const definition = shiftDefinitionByCode.get(code);
+      if (!definition || isEmployeeAbsentOnDate(employee, dateKey)) return false;
+      const weekday = weekdayOf(dateKey);
+      if (isEmployeeBlockedByPreferenceOnDay(employee, weekday)) return false;
+      const type = normalizePlanningShiftTypeKey(definition.shift_type);
+      const fixedType = fixedShiftTypeByEmployee.get(employee);
+      if (fixedType && fixedType !== type) return false;
+      if (violatesHolidayOnly(employee, dateKey, code) || holidayNoWorkBlocked(employee, dateKey, code) || violatesFullWeekend(employee, code)) return false;
+      if (isForbiddenShift(employee, code)) return false;
+      const prefs = preferencesForDate(employee, dateKey);
+      const week = prefs?.week_exception;
+      if (week && optimization.wishes.week_exception_binding
+        && (week.blocked_days.includes(weekday) || (week.weekend === 'avoid' && WEEKEND_WEEKDAYS.includes(weekday)))) return false;
+      // A quantity wish for the type overrides the list of preferred shifts (the number itself is checked by the optimiser).
+      const quota = quotasOf(employee)[type];
+      return !evaluateShiftWishForPrefs(prefs, code).violations.some((violation) => violation.hard
+        && !(violation.type === 'not_preferred' && quota?.amount > 0 && !prefs?.monthly_override && !prefs?.week_override));
+    },
+    wishPenalty: (employee, dateKey, code) => evaluateShiftWishForPrefs(preferencesForDate(employee, dateKey), code).penalty / 50000
+      + getBlockedDayPenalty(employee, weekdayOf(dateKey)) / 50000,
+    prefersShift: (employee, dateKey, code) => isShiftPreferredByEmployeePreference(preferencesForDate(employee, dateKey), code),
+    fixedEmployees: new Set([...fixedPlans.keys(), ...holidayOnlyEmployees, ...activeEmployees.filter(isDbsPoolMember)]),
+    lockedCells: new Set([
+      ...balanceOverstaffCells,
+      ...planReport.lateOverflow.map((entry) => `${entry.employee}|${entry.day}`),
+      ...planReport.keptManualShifts.map((entry) => `${entry.employee}|${entry.day}`),
+      ...coloRolePlan.assignments.map((entry) => `${entry.employee_name}|${Number(String(entry.date).slice(8, 10))}`),
+    ]),
+    neverTogether: neverTogetherByEmployee,
+    inexperienced: new Set(inexperiencedEmployees),
+    fullWeekend: fullWeekendEmployees,
+    colleagues: preferredColleaguesEnabled ? preferredColleagueMap : new Map(),
+    together: togetherPartnersByEmployee,
+    nightFavored: new Set(activeEmployees.filter((employee) => isNightFavored(employee))),
+    holidayFavored: new Set(activeEmployees.filter((employee) => isHolidayFavored(employee))),
+    previousRows: existingRows,
+  });
+
   const targetShortfalls = activeEmployees
     .filter((employee) => !holidayOnlyEmployees.has(employee))
     .map((employee) => ({ employee, actualHours: Number(empHours[employee].toFixed(2)), targetHours: employeeTargetHours[employee] }))
@@ -5453,6 +5991,18 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     };
   }
 
+  // Later passes (night top-up, Colo and gap repair) may have closed a gap that was reported before: count again.
+  for (let index = conflicts.length - 1; index >= 0; index--) {
+    const conflict = conflicts[index];
+    if (['understaffed', 'no_eligible_candidate', 'series_understaffed'].includes(conflict.type) && openHolidays[conflict.date]) { conflicts.splice(index, 1); continue; } // reported as open, not as a gap
+    if (conflict.type !== 'understaffed' || !conflict.day || !conflict.shiftType) continue;
+    const actual = shifts.filter((entry) => Number(entry.day) === Number(conflict.day)
+      && normalizePlanningShiftTypeKey(shiftDefinitionByCode.get(String(entry.shift_code || '').trim().toUpperCase())?.shift_type) === conflict.shiftType).length;
+    if (actual === conflict.actual) continue;
+    if (actual >= conflict.required) { conflicts.splice(index, 1); continue; }
+    conflict.message = String(conflict.message).replace(`${conflict.actual}/${conflict.required}`, `${actual}/${conflict.required}`);
+    Object.assign(conflict, { actual, missing: conflict.required - actual });
+  }
   planReport.conflictsCount = conflicts.length;
   const shiftCodeByEmployeeDay = new Map(shifts.map((entry) => [`${entry.employee_name}|${entry.day}`, String(entry.shift_code || '').trim().toUpperCase()]));
   planReport.preferredColleagues = {
@@ -5481,6 +6031,14 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
   if (planReport.previousMonthCarry.employees === 0 && !isPartialPeriod) {
     conflicts.push({ day: 1, date: `${month}-01`, shift: '', severity: 'warning', type: 'previous_month_missing', message: carryRule });
   }
+  if (planReport.previousMonthCarry.unknownCodes.length > 0) {
+    conflicts.push({ day: 1, date: `${month}-01`, shift: '', severity: 'warning', type: 'previous_month_codes', codes: planReport.previousMonthCarry.unknownCodes,
+      message: `Im Plan ${carryMonthLabel} stehen Kürzel, die der Generator nicht kennt: ${planReport.previousMonthCarry.unknownCodes.join(', ')}. Diese Tage zählen für den Übergang als frei. Bitte die Kürzel prüfen oder als Schicht anlegen.` });
+  }
+  if (planReport.previousMonthCarry.unknownNames.length > 0) {
+    conflicts.push({ day: 1, date: `${month}-01`, shift: '', severity: 'warning', type: 'previous_month_names', names: planReport.previousMonthCarry.unknownNames,
+      message: `Im Plan ${carryMonthLabel} stehen Namen, die keinem Mitarbeitenden zugeordnet sind: ${planReport.previousMonthCarry.unknownNames.join(', ')}. Für sie konnte der Übergang nicht fortgesetzt werden.` });
+  }
   planReport.rulesApplied = [
     carryRule,
     `Rotationsregeln: Max ${rotation.max_consecutive_workdays} Arbeitstage, ${rotation.max_nights_per_month} Nächte/Monat`,
@@ -5491,7 +6049,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     `Monatliche Zielzeit: ${targetHours} Stunden (Werktage Mo–Fr, Ø ${configuredMonthlyTargetHours} h; kein Übertrag zwischen Monaten)`,
     targetShortfalls.length > 0
       ? `Monatliche Unterstunden: ${targetShortfalls.length} Mitarbeiter unter Zielzeit`
-      : 'Monatliche Zielzeit erreicht oder uebertroffen',
+      : 'Monatliche Zielzeit erreicht oder übertroffen',
     `Fairnessregeln: Nächte=${fairnessRules.balance_nights ? 'Ja' : 'Nein'}, Wochenenden=${fairnessRules.balance_weekends ? 'Ja' : 'Nein'}`,
     `Wünsche berücksichtigt: ${planConfig.respect_employee_wishes ? 'Ja' : 'Nein'} (Gewichtung ${planConfig.soft_wishes_priority}%)`,
     `Wunschstärken: Unerwünschte Schichten ${prefStrength.unwanted_shifts}%, Wunschschichten ${prefStrength.preferred_shifts}%, Feiertage ${prefStrength.holidays}%, Sperrtage ${prefStrength.blocked_days}%, Nächte ${prefStrength.max_nights}%, Wochenenden ${prefStrength.max_weekends}%, Wunschkollegen ${prefStrength.colleagues}% (100% = verbindlich; Urlaub/Abwesenheit und Admin-Ausschlüsse immer verbindlich)`,
@@ -5505,23 +6063,54 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
     `Fairness Priorität: ${planConfig.fairness_priority}%`,
   ];
 
-  return {
+  // Later passes (fillers, exchanges, weekend repairs) change cells after the day loop has counted them. What the next
+  // month must know (days in a row, open recovery) is therefore read from the final cells, never from the counters alone.
+  const readFinalBoundary = (employee) => {
+    const cells = empDayAssignment[employee] || {};
+    const codeOf = (dayNumber) => String(cells[dayNumber] || '').trim().toUpperCase();
+    const definitionOf = (dayNumber) => (codeOf(dayNumber) ? shiftDefs.find((definition) => definition.code === codeOf(dayNumber)) : null);
+    let consecutiveWork = 0;
+    while (consecutiveWork < numDays + 6 && definitionOf(numDays - consecutiveWork)) consecutiveWork += 1;
+    let lastDay = numDays;
+    while (lastDay > Math.max(numDays - 14, 0) && !definitionOf(lastDay)) lastDay -= 1;
+    const definition = definitionOf(lastDay);
+    const seriesOpen = lastDay === numDays && empSeriesRemaining[employee] > 0 && empSeriesCode[employee] === codeOf(numDays);
+    if (!definition || seriesOpen) return { consecutiveWork, requiredFreeDays: seriesOpen ? 0 : empRequiredFreeDays[employee], recoveryReason: empRecoveryReason[employee], definition, seriesOpen };
+    const isNight = normalizePlanningShiftTypeKey(definition.shift_type) === 'night';
+    let needed = 0;
+    let reason = null;
+    if (isNight) {
+      needed = Number(rotation.free_days_after_night) || 0;
+      reason = 'Nachtschicht';
+    } else if (isWeekend(year, mon, lastDay)) {
+      needed = Number(rotation.free_days_after_weekend) || 0;
+      reason = 'Wochenendarbeit';
+    } else if (consecutiveWork >= Math.max(Number(rotation.max_consecutive_workdays) || 0, 1)) {
+      needed = Number(rotation.min_free_after_streak) || 0;
+      reason = 'Arbeitsserie';
+    }
+    const open = Math.max(needed - (numDays - lastDay), 0);
+    const tracked = Number(empRequiredFreeDays[employee]) || 0;
+    return { consecutiveWork, requiredFreeDays: Math.max(open, tracked), recoveryReason: open > tracked ? reason : empRecoveryReason[employee], definition, seriesOpen };
+  };
+
+  const generated = {
     month,
     shifts,
     explanations,
     conflicts,
     fairness,
     planReport,
-    carryState: Object.fromEntries(activeEmployees.map((employee) => [employee, {
+    carryState: Object.fromEntries(activeEmployees.map((employee) => [employee, readFinalBoundary(employee)]).map(([employee, boundary]) => [employee, {
       recentCodes: Object.fromEntries(Array.from({ length: 7 }, (_, index) => numDays - index)
         .filter((dayNumber) => dayNumber >= 1 && empDayAssignment[employee]?.[dayNumber])
         .map((dayNumber) => [dayNumber - numDays, String(empDayAssignment[employee][dayNumber]).trim().toUpperCase()])),
-      consecutiveWork: empConsecutiveWork[employee],
-      lastShiftType: empLastShiftType[employee],
-      requiredFreeDays: empRequiredFreeDays[employee],
-      recoveryReason: empRecoveryReason[employee],
-      seriesCode: empSeriesCode[employee],
-      seriesRemaining: empSeriesRemaining[employee],
+      consecutiveWork: boundary.consecutiveWork,
+      lastShiftType: boundary.definition?.shift_type || empLastShiftType[employee],
+      requiredFreeDays: boundary.requiredFreeDays,
+      recoveryReason: boundary.recoveryReason,
+      seriesCode: boundary.seriesOpen || boundary.consecutiveWork === 0 ? empSeriesCode[employee] : null,
+      seriesRemaining: boundary.seriesOpen ? empSeriesRemaining[employee] : 0,
       seriesTotalDays: empSeriesTotalDays[employee],
       lastWeekendKey: [...workedWeekendKeysOf(employee)].sort().at(-1) || null,
       lastWorkedShiftCode: empLastWorkedShiftCode[employee],
@@ -5542,7 +6131,7 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         endDay: planningEndDay,
         days: planningDays,
       },
-      shiftDefinitions: [...shiftDefs, ...(shortNightDefinition ? [shortNightDefinition] : [])].map((definition) => ({
+      shiftDefinitions: shiftDefs.map((definition) => ({
         code: definition.code,
         name: definition.name,
         type: definition.shift_type,
@@ -5604,9 +6193,12 @@ export async function generateShiftPlan(year, mon, numDays, createdBy, options =
         durationHours: getShiftDurationHours(definition),
         seriesDays: getShiftSeriesDays(definition),
       })),
+      optimization,
       generatedAt: new Date().toISOString(),
     },
   };
+  Object.defineProperty(generated, 'runtime', { value: buildRuntime(), enumerable: false });
+  return generated;
 }
 
 /* ------------------------------------------------ */
@@ -5671,7 +6263,7 @@ router.get('/drafts/year/:year', async (req, res) => {
 router.get('/drafts/year/:year/full', async (req, res) => {
   try {
     const year = Number.parseInt(req.params.year, 10);
-    if (!year || year < 2027 || year > 2040) return res.status(400).json({ ok: false, error: 'Ungueltiges Planungsjahr' });
+    if (!year || year < 2027 || year > 2040) return res.status(400).json({ ok: false, error: 'Ungültiges Planungsjahr' });
     const { rows } = await pool.query(
       `SELECT DISTINCT ON (d.month)
               d.id, d.month, d.version, d.status, d.title, d.note, d.created_by, d.created_at,
@@ -5746,7 +6338,7 @@ async function loadDraftCostControl(draft) {
 router.get('/drafts/:id', requireReadableDraft, async (req, res) => {
   try {
     const { rows } = await pool.query('SELECT * FROM shiftplan_drafts WHERE id = $1', [parseInt(req.params.id)]);
-    if (!rows.length) return res.status(404).json({ ok: false, error: 'Draft nicht gefunden' });
+    if (!rows.length) return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden' });
     const draft = rows[0];
     const draftEmployees = deduplicateEmployees([
       ...(Array.isArray(draft.shifts_json) ? draft.shifts_json.map((entry) => entry.employee_name) : []),
@@ -5811,7 +6403,10 @@ router.post('/drafts/generate', requirePageAccess('shiftplan_control', 'write'),
     const numDays = daysInMonth(year, mon);
     const createdBy = req.user?.displayName || req.user?.email || req.user?.loginName || 'system';
 
-    const result = await generateShiftPlan(year, mon, numDays, createdBy, { varietySeed: newVarietySeed() });
+    const varietySeed = newVarietySeed();
+    const planContext = await loadPlanContext({ query: (text, params) => pool.query(text, params), months: [month], keepManual: req.body?.keepManual === true });
+    const result = await generateShiftPlan(year, mon, numDays, createdBy, { varietySeed, planContext });
+    await finalizeGeneratedPlans([{ month, result }], { context: planContext, seed: varietySeed });
 
     // Compute next version number
     const verRes = await pool.query(
@@ -5878,16 +6473,23 @@ router.post('/drafts/generate-week', requirePageAccess('shiftplan_control', 'wri
     const createdBy = req.user?.displayName || req.user?.email || req.user?.loginName || 'system';
 const generatedPlans = [];
     let carryState = null;
+    const planContext = await loadPlanContext({
+      query: (text, params) => pool.query(text, params),
+      months: segments.map((segment) => `${segment.year}-${String(segment.mon).padStart(2, '0')}`),
+      keepManual: req.body?.keepManual === true,
+    });
     for (const segment of segments) {
       const month = `${segment.year}-${String(segment.mon).padStart(2, '0')}`;
       const result = await generateShiftPlan(segment.year, segment.mon, daysInMonth(segment.year, segment.mon), createdBy, {
         startDay: segment.startDay,
         endDay: segment.endDay,
         carryState,
+        planContext,
       });
       carryState = result.carryState;
       generatedPlans.push({ month, segment, result });
     }
+    await finalizeGeneratedPlans(generatedPlans, { context: planContext, partial: true });
 
     const client = await pool.connect();
     const generated = [];
@@ -5942,17 +6544,49 @@ const generatedPlans = [];
   }
 });
 
+/** Evaluation with the cells as they stand now (also after manual changes), together with the other months of the same run. */
+async function evaluateDraft(draft) {
+  const snapshot = draft.config_snapshot || {};
+  const context = snapshot.planReport?.evaluationContext;
+  const entry = (row) => ({ month: row.month, shifts: row.shifts_json || [], conflicts: row.conflicts || [] });
+  if (!context) {
+    const types = Object.fromEntries((snapshot.shiftDefinitions || []).map((definition) => [String(definition.code || '').trim().toUpperCase(), normalizePlanningShiftTypeKey(definition.type)]));
+    const fallback = buildFallbackContext({ month: draft.month, shifts: draft.shifts_json || [], types, holidays: buildBankHolidayMap(Number(draft.month.slice(0, 4))), settings: readOptimizationSettings(null) });
+    return { ...evaluatePlans(fallback, [entry(draft)]), limited: true };
+  }
+  const batchId = snapshot.planningBatch?.id;
+  const siblings = batchId ? (await pool.query(
+    `SELECT DISTINCT ON (month) month, shifts_json, conflicts FROM shiftplan_drafts
+      WHERE config_snapshot->'planningBatch'->>'id' = $1 AND id <> $2 AND month = ANY($3::text[]) AND status <> 'failed' ORDER BY month, version DESC`,
+    [batchId, draft.id, context.months.filter((month) => month !== draft.month)],
+  )).rows : [];
+  const plans = [draft, ...siblings].map(entry).sort((left, right) => left.month.localeCompare(right.month));
+  const months = context.months.filter((month) => plans.some((plan) => plan.month === month));
+  return { ...evaluatePlans({ ...context, months }, plans), limited: false };
+}
+
+router.get('/drafts/:id/evaluation', requirePageAccess('shiftplan_control', 'view'), requireReadableDraft, async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT id, month, shifts_json, conflicts, config_snapshot FROM shiftplan_drafts WHERE id = $1', [Number.parseInt(req.params.id, 10)]);
+    if (!rows[0]) return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden' });
+    const report = rows[0].config_snapshot?.planReport || {};
+    return res.json({ ok: true, month: rows[0].month, evaluation: await evaluateDraft(rows[0]), summary: report.summary || null, optimization: report.optimization || null, contextWarnings: report.contextWarnings || [] });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 router.get('/drafts/:id/schedule', requireReadableDraft, async (req, res) => {
   try {
     const draftId = Number.parseInt(req.params.id, 10);
-    if (!Number.isInteger(draftId) || draftId <= 0) return res.status(400).json({ ok: false, error: 'Ungueltige Draft-ID' });
+    if (!Number.isInteger(draftId) || draftId <= 0) return res.status(400).json({ ok: false, error: 'Ungültige Entwurfsnummer' });
     const { rows } = await pool.query(
       `SELECT id, month, version, status, title, description, note, created_by, created_at, shifts_json
          FROM shiftplan_drafts
         WHERE id = $1`,
       [draftId],
     );
-    if (!rows[0]) return res.status(404).json({ ok: false, error: 'Draft nicht gefunden' });
+    if (!rows[0]) return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden' });
     res.json({ ok: true, draft: rows[0] });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
@@ -5980,7 +6614,7 @@ router.patch('/drafts/:id/status', requirePageAccess('shiftplan_control', 'write
       params = [parseInt(req.params.id), status, note];
     }
     const { rows } = await pool.query(sql, params);
-    if (!rows.length) return res.status(404).json({ ok: false, error: 'Draft nicht gefunden' });
+    if (!rows.length) return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden' });
     res.json({ ok: true, draft: rows[0] });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
@@ -6007,7 +6641,7 @@ router.get('/drafts/:id/feedback', requireReadableDraft, async (req, res) => {
 router.get('/drafts/:id/votes', requireReadableDraft, async (req, res) => {
   try {
     const draftId = Number.parseInt(req.params.id, 10);
-    if (!Number.isInteger(draftId)) return res.status(400).json({ ok: false, error: 'Ungueltiger Draft.' });
+    if (!Number.isInteger(draftId)) return res.status(400).json({ ok: false, error: 'Ungültiger Entwurf.' });
     const [summaryResult, currentResult] = await Promise.all([
       pool.query(
         `SELECT
@@ -6041,7 +6675,7 @@ router.put('/drafts/:id/vote', requireVerifiedIdentity, requireReadableDraft, as
       return res.status(400).json({ ok: false, error: 'Vote muss approve oder needs_changes sein.' });
     }
     const draftResult = await pool.query('SELECT id FROM shiftplan_drafts WHERE id = $1', [draftId]);
-    if (!draftResult.rowCount) return res.status(404).json({ ok: false, error: 'Draft nicht gefunden.' });
+    if (!draftResult.rowCount) return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden.' });
     await pool.query(
       `INSERT INTO shiftplan_draft_votes (draft_id, user_id, vote)
        VALUES ($1, $2, $3)
@@ -6084,7 +6718,7 @@ router.post('/drafts/:id/feedback', requireVerifiedIdentity, requireReadableDraf
       `SELECT id FROM shiftplan_drafts WHERE id = $1`,
       [draftId]
     );
-    if (!draftResult.rowCount) return res.status(404).json({ ok: false, error: 'Draft nicht gefunden.' });
+    if (!draftResult.rowCount) return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden.' });
 
     const actorName = req.user?.displayName
       || [req.user?.first_name, req.user?.last_name].filter(Boolean).join(' ')
@@ -6148,7 +6782,7 @@ router.patch('/drafts/:id/metadata', requirePageAccess('shiftplan_control', 'wri
         RETURNING *`,
       params
     );
-    if (!rows.length) return res.status(404).json({ ok: false, error: 'Draft nicht gefunden oder bereits aktiviert' });
+    if (!rows.length) return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden oder bereits aktiviert' });
     res.json({ ok: true, draft: rows[0] });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
@@ -6228,113 +6862,245 @@ function dropColoMarks(snapshot, month, cells) {
   return remaining.length === snapshot.coloAssignments.length ? snapshot : { ...snapshot, coloAssignments: remaining };
 }
 
-router.patch('/drafts/:id/shifts', requirePageAccess('shiftplan_control', 'write'), requireOwnedDraft, async (req, res) => {
+function actorNameOf(req) {
+  return String(req.user?.displayName || [req.user?.first_name, req.user?.last_name].filter(Boolean).join(' ') || req.user?.email || req.user?.loginName || 'Unbekannt').slice(0, 160);
+}
+
+/** Rule check of a draft with its current cells (absences of the month and holidays included). */
+async function checkDraftCells(draft, { shifts = draft.shifts_json, absences = null, client = pool } = {}) {
+  return checkDraft({
+    month: draft.month,
+    shifts,
+    snapshot: draft.config_snapshot || {},
+    absences: absences || await loadDraftAbsences(draft.month, client),
+    holidays: buildHessenHolidayMap(Number(draft.month.slice(0, 4))),
+  });
+}
+
+/**
+ * The only way shifts of a draft are changed: one or many cells in one step. The row is locked, so two people who
+ * edit at the same time never overwrite each other, and every changed cell is recorded with the person who did it.
+ * buildCells(draft) returns { cells } or { error }.
+ */
+async function saveDraftCells(req, res, buildCells, extend = () => ({})) {
+  const draftId = Number.parseInt(req.params.id, 10);
+  const client = await pool.connect();
+  let saved = null;
+  let result = null;
+  let issues = [];
+  let caused = [];
   try {
-    const draftId = parseInt(req.params.id, 10);
-    const employeeName = String(req.body?.employeeName || '').trim();
-    const day = Number.parseInt(req.body?.day, 10);
-    const shiftCode = req.body?.shiftCode == null ? '' : String(req.body.shiftCode).trim().toUpperCase();
-
-    if (!employeeName || !Number.isInteger(day) || day < 1 || day > 31) {
-      return res.status(400).json({ ok: false, error: 'employeeName und day sind erforderlich' });
+    await client.query('BEGIN');
+    const stop = async (status, body) => { await client.query('ROLLBACK').catch(() => {}); return res.status(status).json({ ok: false, ...body }); };
+    const { rows } = await client.query('SELECT * FROM shiftplan_drafts WHERE id = $1 FOR UPDATE', [draftId]);
+    const draft = rows[0];
+    if (!draft) return await stop(404, { error: 'Entwurf nicht gefunden' });
+    if (draft.status === 'activated') return await stop(400, { error: 'Dieser Entwurf ist bereits der aktive Schichtplan und kann hier nicht mehr geändert werden.' });
+    const parsed = await buildCells(draft, client);
+    if (parsed.error) return await stop(400, { error: parsed.error });
+    result = applyCellChanges(draft.shifts_json, parsed.cells);
+    if (result.outdated.length > 0) {
+      return await stop(409, { code: 'DRAFT_CHANGED', outdated: result.outdated, error: 'Jemand anderes hat diese Tage gerade geändert. Der Entwurf wurde neu geladen, bitte prüfe ihn und versuche es noch einmal.' });
     }
-
-    const { rows } = await pool.query('SELECT id, month, status, shifts_json, fairness, config_snapshot FROM shiftplan_drafts WHERE id = $1', [draftId]);
-    if (!rows.length) return res.status(404).json({ ok: false, error: 'Draft nicht gefunden' });
-    if (rows[0].status === 'activated') return res.status(400).json({ ok: false, error: 'Aktivierte Drafts koennen nicht bearbeitet werden' });
-
-    const shifts = Array.isArray(rows[0].shifts_json) ? rows[0].shifts_json : [];
-    const snapshot = rows[0].config_snapshot && typeof rows[0].config_snapshot === 'object' ? rows[0].config_snapshot : {};
-    const previous = shifts.find((entry) => entry.employee_name === employeeName && Number(entry.day) === day);
-    const nextShifts = shifts.filter((entry) => !(entry.employee_name === employeeName && Number(entry.day) === day));
-    if (shiftCode) {
-      nextShifts.push({ employee_name: employeeName, day, shift_code: shiftCode, manual_override: true });
+    const absences = await loadDraftAbsences(draft.month, client);
+    const before = await checkDraftCells(draft, { absences });
+    issues = before;
+    saved = draft;
+    if (result.changes.length > 0) {
+      const actor = actorNameOf(req);
+      const shifts = sortDraftShifts(result.shifts);
+      let snapshot = dropColoMarks(draft.config_snapshot || {}, draft.month, result.changes.filter((change) => !change.after));
+      let fairness = draft.fairness;
+      const explanations = draft.explanations && typeof draft.explanations === 'object' && !Array.isArray(draft.explanations) ? { ...draft.explanations } : null;
+      for (const change of result.changes) {
+        const hours = getDraftShiftHours(snapshot, draft.month, change.day, change.after) - getDraftShiftHours(snapshot, draft.month, change.day, change.before);
+        fairness = applyDraftHoursChange(fairness, change.employeeName, hours, (change.after ? 1 : 0) - (change.before ? 1 : 0));
+        if (explanations) explanations[`${change.employeeName}_${change.day}`] = { employee: change.employeeName, day: change.day, code: change.after || null, reasons: [`Von Hand geändert von ${actor}: ${change.before || 'frei'} → ${change.after || 'frei'}`] };
+      }
+      saved = (await client.query(
+        `UPDATE shiftplan_drafts
+            SET shifts_json = $2::jsonb, config_snapshot = $3::jsonb, fairness = $4::jsonb, explanations = COALESCE($5::jsonb, explanations),
+                note = COALESCE(note, 'Manuell angepasst'),
+                -- A release only counts for the plan that was released: a later change needs a new look.
+                status = CASE WHEN status = 'approved' THEN 'in_review' ELSE status END,
+                approved_by = CASE WHEN status = 'approved' THEN NULL ELSE approved_by END,
+                approved_at = CASE WHEN status = 'approved' THEN NULL ELSE approved_at END
+          WHERE id = $1 RETURNING *`,
+        [draftId, JSON.stringify(shifts), JSON.stringify(snapshot), JSON.stringify(fairness), explanations ? JSON.stringify(explanations) : null],
+      )).rows[0];
+      await client.query(
+        `INSERT INTO shiftplan_draft_changes (draft_id, change_group, employee_name, day, previous_code, new_code, changed_by_user_id, changed_by_name)
+         SELECT $1, $2::uuid, cell.employee_name, cell.day, cell.previous_code, cell.new_code, $4, $5
+           FROM jsonb_to_recordset($3::jsonb) AS cell(employee_name text, day int, previous_code text, new_code text)`,
+        [draftId, randomUUID(), JSON.stringify(result.changes.map((change) => ({ employee_name: change.employeeName, day: change.day, previous_code: change.before, new_code: change.after }))), getAuthenticatedUserId(req), actor],
+      );
+      issues = await checkDraftCells(saved, { shifts, absences });
+      caused = newIssues(before, issues);
     }
-    sortDraftShifts(nextShifts);
-
-    const nextSnapshot = shiftCode ? snapshot : dropColoMarks(snapshot, rows[0].month, [{ employeeName, day }]);
-    const deltaHours = getDraftShiftHours(snapshot, rows[0].month, day, shiftCode) - getDraftShiftHours(snapshot, rows[0].month, day, previous?.shift_code);
-    const nextFairness = applyDraftHoursChange(rows[0].fairness, employeeName, deltaHours, (shiftCode ? 1 : 0) - (previous ? 1 : 0));
-
-    const { rows: updatedRows } = await pool.query(
-      `UPDATE shiftplan_drafts
-          SET shifts_json = $2::jsonb,
-              config_snapshot = $3::jsonb,
-              fairness = $4::jsonb,
-              note = COALESCE(note, 'Manuell angepasst')
-        WHERE id = $1
-        RETURNING *`,
-      [draftId, JSON.stringify(nextShifts), JSON.stringify(nextSnapshot), JSON.stringify(nextFairness)]
-    );
-
-    res.json({ ok: true, draft: { ...updatedRows[0], cost_control: await loadDraftCostControl(updatedRows[0]) }, previousShiftCode: previous?.shift_code || '' });
+    await client.query('COMMIT');
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('Draft change error:', err);
+    return res.status(500).json({ ok: false, error: err.message });
+  } finally {
+    client.release();
+  }
+  try {
+    // Same visibility rule as when the draft is opened: people marked "Nicht planen" stay hidden.
+    const visible = stripDoNotPlan(saved, await loadDoNotPlanKeys((text, params) => pool.query(text, params)));
+    return res.json({ ok: true, draft: { ...visible, cost_control: await loadDraftCostControl(visible) }, changes: result.changes, issues, newIssues: caused, ...extend(result.changes) });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+}
+
+/* ------------------------------------------------ */
+/* CHANGE SHIFTS OF A DRAFT (everybody in the team)  */
+/* Body: { changes: [{ employeeName, day, shiftCode, previous? }] } */
+/* previous = code the person saw; a cell somebody    */
+/* else has changed since then is never overwritten.  */
+/* ------------------------------------------------ */
+
+router.patch('/drafts/:id/cells', requireVerifiedIdentity, requireReadableDraft, (req, res) => saveDraftCells(req, res, async (draft, client) => {
+  const manual = await loadManualEmployeesForDraftMonth(draft.month, client);
+  return parseCellChanges(req.body?.changes, draft, { extraEmployees: manual.map((entry) => entry.employee_name) });
+}));
+
+router.get('/drafts/:id/check', requireReadableDraft, async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT id, month, shifts_json, config_snapshot FROM shiftplan_drafts WHERE id = $1', [Number.parseInt(req.params.id, 10)]);
+    if (!rows[0]) return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden' });
+    return res.json({ ok: true, issues: await checkDraftCells(rows[0]) });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
   }
 });
 
-/* ------------------------------------------------ */
-/* SWAP TWO SHIFTS OF A DRAFT                       */
-/* Body: { a: { employeeName, day }, b: { ... } }   */
-/* Exchanges the two cells (also an empty cell      */
-/* = moving a shift). Hours are updated atomically. */
-/* ------------------------------------------------ */
-
-router.patch('/drafts/:id/swap', requirePageAccess('shiftplan_control', 'write'), requireOwnedDraft, async (req, res) => {
+/** What a person should look at: staffing, Colo, open holidays, people far above the average. Never changes the plan. */
+router.get('/drafts/:id/hints', requireReadableDraft, async (req, res) => {
   try {
-    const draftId = parseInt(req.params.id, 10);
-    const readCell = (cell) => ({ employeeName: String(cell?.employeeName || '').trim(), day: Number.parseInt(cell?.day, 10) });
-    const a = readCell(req.body?.a);
-    const b = readCell(req.body?.b);
-    const valid = (cell) => cell.employeeName && Number.isInteger(cell.day) && cell.day >= 1 && cell.day <= 31;
-    if (!valid(a) || !valid(b)) return res.status(400).json({ ok: false, error: 'Beide Zellen (employeeName, day) sind erforderlich' });
-    if (a.employeeName === b.employeeName && a.day === b.day) return res.status(400).json({ ok: false, error: 'Es muessen zwei unterschiedliche Zellen gewaehlt werden' });
-
-    const { rows } = await pool.query('SELECT id, month, status, shifts_json, fairness, config_snapshot FROM shiftplan_drafts WHERE id = $1', [draftId]);
-    if (!rows.length) return res.status(404).json({ ok: false, error: 'Draft nicht gefunden' });
-    if (rows[0].status === 'activated') return res.status(400).json({ ok: false, error: 'Aktivierte Drafts koennen nicht bearbeitet werden' });
-
-    const shifts = Array.isArray(rows[0].shifts_json) ? rows[0].shifts_json : [];
-    const snapshot = rows[0].config_snapshot && typeof rows[0].config_snapshot === 'object' ? rows[0].config_snapshot : {};
-    const month = rows[0].month;
-    const find = (cell) => shifts.find((entry) => entry.employee_name === cell.employeeName && Number(entry.day) === cell.day);
-    const codeA = String(find(a)?.shift_code || '').trim().toUpperCase();
-    const codeB = String(find(b)?.shift_code || '').trim().toUpperCase();
-    if (!codeA && !codeB) return res.status(400).json({ ok: false, error: 'Beide Zellen sind leer - es gibt nichts zu tauschen' });
-    if (codeA === codeB && a.employeeName === b.employeeName) return res.status(400).json({ ok: false, error: 'Beide Zellen haben dieselbe Schicht' });
-
-    const without = (cell) => (entry) => !(entry.employee_name === cell.employeeName && Number(entry.day) === cell.day);
-    let nextShifts = shifts.filter(without(a)).filter(without(b));
-    if (codeB) nextShifts.push({ employee_name: a.employeeName, day: a.day, shift_code: codeB, manual_override: true });
-    if (codeA) nextShifts.push({ employee_name: b.employeeName, day: b.day, shift_code: codeA, manual_override: true });
-    sortDraftShifts(nextShifts);
-
-    let nextFairness = rows[0].fairness;
-    const apply = (cell, oldCode, newCode) => {
-      const delta = getDraftShiftHours(snapshot, month, cell.day, newCode) - getDraftShiftHours(snapshot, month, cell.day, oldCode);
-      nextFairness = applyDraftHoursChange(nextFairness, cell.employeeName, delta, (newCode ? 1 : 0) - (oldCode ? 1 : 0));
-    };
-    apply(a, codeA, codeB);
-    apply(b, codeB, codeA);
-    // A Colo mark stays with the person and day only when the cell still holds a shift.
-    const emptied = [!codeB ? a : null, !codeA ? b : null].filter(Boolean);
-    const nextSnapshot = dropColoMarks(snapshot, month, emptied);
-
-    const { rows: updatedRows } = await pool.query(
-      `UPDATE shiftplan_drafts
-          SET shifts_json = $2::jsonb,
-              config_snapshot = $3::jsonb,
-              fairness = $4::jsonb,
-              note = COALESCE(note, 'Manuell angepasst')
-        WHERE id = $1
-        RETURNING *`,
-      [draftId, JSON.stringify(nextShifts), JSON.stringify(nextSnapshot), JSON.stringify(nextFairness)]
-    );
-    res.json({ ok: true, draft: { ...updatedRows[0], cost_control: await loadDraftCostControl(updatedRows[0]) }, swapped: { a: { ...a, before: codeA, after: codeB }, b: { ...b, before: codeB, after: codeA } } });
+    const { rows } = await pool.query('SELECT id, month, shifts_json, fairness, config_snapshot FROM shiftplan_drafts WHERE id = $1', [Number.parseInt(req.params.id, 10)]);
+    if (!rows[0]) return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden' });
+    const query = (text, params) => pool.query(text, params);
+    const stored = await pool.query('SELECT value FROM app_settings WHERE key = $1', [OPTIMIZATION_KEY]);
+    const settings = readOptimizationSettings(stored.rows[0]?.value ?? null).hints;
+    const issues = await checkDraftCells(rows[0]); // staffing is counted with everybody, also with people who are hidden below
+    const draft = stripDoNotPlan(rows[0], await loadDoNotPlanKeys(query));
+    const snapshot = draft.config_snapshot || {};
+    const names = [...new Set((draft.shifts_json || []).map((shift) => shift.employee_name))];
+    const lookup = buildEmployeeNameLookup(names);
+    const earlier = settings.enabled && settings.frequency && settings.window_months > 1
+      ? await loadMonthPlans(query, Array.from({ length: settings.window_months - 1 }, (_, index) => addMonths(draft.month, -(index + 1)))) : new Map();
+    const history = [...earlier].map(([month, shifts]) => ({ month, shifts: shifts.map((shift) => ({ ...shift, employee_name: findEmployeeName(shift.employee_name, lookup) })).filter((shift) => shift.employee_name) }));
+    const context = snapshot.planReport?.evaluationContext;
+    const wishes = {};
+    const excluded = [...notPlannedNamesOf(draft)];
+    for (const [employee, entry] of Object.entries(context?.employees || {})) {
+      if (entry.fixedPlan) excluded.push(employee);
+      const preferences = entry.preferences || {};
+      const codes = [...(preferences.preferred_shifts || []), ...(preferences.monthly_preferences?.[draft.month]?.preferred_shifts || [])];
+      const wanted = new Set(codes.map((code) => context.types?.[String(code).toUpperCase()] || null).filter(Boolean));
+      for (const type of ['late', 'night']) if (Number(entry.quotas?.[type]?.amount) > 0) wanted.add(type);
+      if (wanted.size > 0) wishes[employee] = wanted;
+    }
+    return res.json({ ok: true, month: draft.month, hints: buildDraftHints({
+      month: draft.month, shifts: draft.shifts_json || [], snapshot, issues, history, settings, excluded, wishes, holidays: buildHessenHolidayMap(Number(draft.month.slice(0, 4))),
+    }) });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
+    console.error('Draft hints error:', err);
+    return res.status(500).json({ ok: false, error: err.message });
   }
 });
+
+/** How the generator built this plan, step by step, with the reason of every shift. Administrators only. */
+router.get('/drafts/:id/explanation', (req, res, next) => (isAdminRequest(req) ? next() : res.status(403).json({ ok: false, error: 'Die Erklärung der Planerstellung ist nur für Administratoren verfügbar' })), requireReadableDraft, async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT * FROM shiftplan_drafts WHERE id = $1', [Number.parseInt(req.params.id, 10)]);
+    if (!rows[0]) return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden' });
+    return res.json({ ok: true, explanation: explainPlan(stripDoNotPlan(rows[0], await loadDoNotPlanKeys((text, params) => pool.query(text, params)))) });
+  } catch (err) {
+    console.error('Draft explanation error:', err);
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+router.get('/drafts/:id/changes', requireReadableDraft, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, change_group, employee_name, day, previous_code, new_code, changed_by_name, created_at,
+              COUNT(*) OVER ()::int AS total
+         FROM shiftplan_draft_changes WHERE draft_id = $1 ORDER BY id DESC LIMIT 500`,
+      [Number.parseInt(req.params.id, 10)],
+    );
+    return res.json({ ok: true, total: rows[0]?.total || 0, changes: rows.map(({ total, ...change }) => change) });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+/** Cells of all months that were planned together with this draft: basis of the statistics (no wishes, no limits). */
+router.get('/drafts/:id/statistics', requireReadableDraft, async (req, res) => {
+  try {
+    const columns = `id, month, version, shifts_json, fairness, config_snapshot->'shiftDefinitions' AS definitions,
+                     config_snapshot->'excludedEmployeeNames' AS excluded, config_snapshot->'planningBatch'->>'id' AS batch_id`;
+    const own = (await pool.query(`SELECT ${columns} FROM shiftplan_drafts WHERE id = $1`, [Number.parseInt(req.params.id, 10)])).rows[0];
+    if (!own) return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden' });
+    const siblings = own.batch_id ? (await pool.query(
+      `SELECT DISTINCT ON (month) ${columns} FROM shiftplan_drafts
+        WHERE config_snapshot->'planningBatch'->>'id' = $1 AND month <> $2 AND status <> 'failed' ORDER BY month, version DESC`,
+      [own.batch_id, own.month],
+    )).rows : [];
+    const hidden = await loadDoNotPlanKeys((text, params) => pool.query(text, params));
+    const months = [];
+    for (const row of [own, ...siblings].sort((left, right) => left.month.localeCompare(right.month))) {
+      const visible = stripDoNotPlan({ ...row, absences: await loadDraftAbsences(row.month) }, hidden);
+      months.push({
+        id: row.id,
+        month: row.month,
+        shifts: (visible.shifts_json || []).map((shift) => ({ employee_name: shift.employee_name, day: Number(shift.day), shift_code: shift.shift_code })),
+        hours: Object.fromEntries(Object.entries(visible.fairness || {}).map(([name, entry]) => [name, { target: Number(entry?.targetHours) || 0, actual: Number(entry?.actualHours) || 0 }])),
+        types: Object.fromEntries((row.definitions || []).map((definition) => [String(definition.code || '').trim().toUpperCase(), normalizePlanningShiftTypeKey(definition.type)])),
+        excluded: Array.isArray(row.excluded) ? row.excluded : [],
+        // Only the dates: the reason of an absence is nobody else's business.
+        absences: (visible.absences || []).map((absence) => ({ employee_name: absence.employee_name, start_date: absence.start_date, end_date: absence.end_date })),
+        holidays: Object.fromEntries(Object.entries(buildBankHolidayMap(Number(row.month.slice(0, 4)))).filter(([dateKey]) => dateKey.startsWith(row.month))),
+      });
+    }
+    return res.json({ ok: true, month: own.month, months });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// Single cell and exchange of two cells: earlier interfaces of the planners, same rules and same log as above.
+router.patch('/drafts/:id/shifts', requirePageAccess('shiftplan_control', 'write'), requireOwnedDraft, (req, res) => {
+  const employeeName = String(req.body?.employeeName || '').trim();
+  const day = Number.parseInt(req.body?.day, 10);
+  if (!employeeName || !Number.isInteger(day) || day < 1 || day > 31) return res.status(400).json({ ok: false, error: 'employeeName und day sind erforderlich' });
+  let previousShiftCode = '';
+  return saveDraftCells(req, res, async (draft) => {
+    previousShiftCode = (draft.shifts_json || []).find((entry) => entry.employee_name === employeeName && Number(entry.day) === day)?.shift_code || '';
+    return parseCellChanges([{ employeeName, day, shiftCode: req.body?.shiftCode }], draft, { extraEmployees: [employeeName] });
+  }, () => ({ previousShiftCode }));
+});
+
+/* Body: { a: { employeeName, day }, b: { ... } }; an empty cell = moving a shift. */
+router.patch('/drafts/:id/swap', requirePageAccess('shiftplan_control', 'write'), requireOwnedDraft, (req, res) => {
+  const readCell = (cell) => ({ employeeName: String(cell?.employeeName || '').trim(), day: Number.parseInt(cell?.day, 10) });
+  const a = readCell(req.body?.a);
+  const b = readCell(req.body?.b);
+  const valid = (cell) => cell.employeeName && Number.isInteger(cell.day) && cell.day >= 1 && cell.day <= 31;
+  if (!valid(a) || !valid(b)) return res.status(400).json({ ok: false, error: 'Beide Zellen (employeeName, day) sind erforderlich' });
+  if (a.employeeName === b.employeeName && a.day === b.day) return res.status(400).json({ ok: false, error: 'Es müssen zwei unterschiedliche Zellen gewählt werden' });
+  let codes = ['', ''];
+  return saveDraftCells(req, res, async (draft) => {
+    codes = [a, b].map((cell) => String((draft.shifts_json || []).find((entry) => entry.employee_name === cell.employeeName && Number(entry.day) === cell.day)?.shift_code || '').trim().toUpperCase());
+    if (!codes[0] && !codes[1]) return { error: 'Beide Zellen sind leer - es gibt nichts zu tauschen' };
+    if (codes[0] === codes[1]) return { error: 'Beide Zellen haben dieselbe Schicht' };
+    return parseCellChanges([{ ...a, shiftCode: codes[1] }, { ...b, shiftCode: codes[0] }], draft, { extraEmployees: [a.employeeName, b.employeeName] });
+  }, () => ({ swapped: { a: { ...a, before: codes[0], after: codes[1] }, b: { ...b, before: codes[1], after: codes[0] } } }));
+});
+
 /* ------------------------------------------------ */
 /* COLO MARK OF A DRAFT CELL                        */
 /* Body: { employeeName, day, assigned, comment? }  */
@@ -6354,9 +7120,9 @@ router.patch('/drafts/:id/colo', requirePageAccess('shiftplan_control', 'write')
     }
 
     const { rows } = await pool.query('SELECT id, month, status, shifts_json, config_snapshot FROM shiftplan_drafts WHERE id = $1', [draftId]);
-    if (!rows.length) return res.status(404).json({ ok: false, error: 'Draft nicht gefunden' });
+    if (!rows.length) return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden' });
     const draft = rows[0];
-    if (draft.status === 'activated') return res.status(400).json({ ok: false, error: 'Aktivierte Drafts koennen nicht bearbeitet werden' });
+    if (draft.status === 'activated') return res.status(400).json({ ok: false, error: 'Aktivierte Entwürfe können nicht bearbeitet werden' });
 
     const parsedMonth = parseDraftMonthId(draft.month);
     if (!parsedMonth || day > daysInMonth(parsedMonth.year, parsedMonth.month)) {
@@ -6399,13 +7165,33 @@ router.post('/drafts/:id/activate', requirePageAccess('shiftplan_control', 'writ
     const actor = req.user?.displayName || req.user?.email || req.user?.loginName || 'system';
 
     // Load draft
-    const { rows: draftRows } = await client.query('SELECT * FROM shiftplan_drafts WHERE id = $1', [draftId]);
-    if (!draftRows.length) { await client.query('ROLLBACK').catch(() => {}); return res.status(404).json({ ok: false, error: 'Draft nicht gefunden' }); }
+    const { rows: draftRows } = await client.query('SELECT * FROM shiftplan_drafts WHERE id = $1 FOR UPDATE', [draftId]);
+    if (!draftRows.length) { await client.query('ROLLBACK').catch(() => {}); return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden' }); }
     const draft = draftRows[0];
 
     if (draft.status === 'activated') {
       await client.query('ROLLBACK').catch(() => {});
-      return res.status(400).json({ ok: false, error: 'Dieser Draft wurde bereits aktiviert' });
+      return res.status(400).json({ ok: false, error: 'Dieser Entwurf wurde bereits aktiviert' });
+    }
+
+    // A plan with unsolved mandatory requirements is no valid plan. It only goes live after an explicit, logged confirmation.
+    // Edited drafts are checked with their current cells: the report of the generator describes the plan before the changes.
+    let planSummary = draft.config_snapshot?.planReport?.summary;
+    const edited = (await client.query('SELECT 1 FROM shiftplan_draft_changes WHERE draft_id = $1 LIMIT 1', [draftId])).rowCount > 0;
+    if (edited) {
+      const remaining = (Array.isArray(draft.conflicts) ? draft.conflicts : []).filter((conflict) => isUnsolvedRequirement(conflict) && !RECHECKED_CONFLICTS.has(conflict.type));
+      const current = (await checkDraftCells(draft, { client })).filter((issue) => issue.severity === 'critical');
+      const unsolved = [...groupConflictMessages(remaining), ...current.map((issue) => issue.message)];
+      planSummary = { ...planSummary, status: unsolved.length > 0 ? 'unsolved' : 'valid', unsolved };
+    }
+    if (planSummary?.status === 'unsolved' && req.body?.acceptUnsolved !== true) {
+      await client.query('ROLLBACK').catch(() => {});
+      return res.status(409).json({
+        ok: false,
+        code: 'UNSOLVED_REQUIREMENTS',
+        error: 'Der Plan erfüllt nicht alle verbindlichen Anforderungen und wurde nicht aktiviert.',
+        unsolved: planSummary.unsolved,
+      });
     }
 
     const shifts = draft.shifts_json; // JSONB array
@@ -6414,7 +7200,7 @@ router.post('/drafts/:id/activate', requirePageAccess('shiftplan_control', 'writ
 
     if (!parsedDraftMonth) {
       await client.query('ROLLBACK').catch(() => {});
-      return res.status(400).json({ ok: false, error: 'Ungültiges Draft-Monatsformat' });
+      return res.status(400).json({ ok: false, error: 'Ungültiger Monat im Entwurf' });
     }
 
     // Build month label matching existing schema (e.g. "2026-04" or "April 2026")
@@ -6469,6 +7255,9 @@ router.post('/drafts/:id/activate', requirePageAccess('shiftplan_control', 'writ
     );
 
     await client.query('COMMIT');
+    if (planSummary?.status === 'unsolved') {
+      await logSettingsChange('shiftplan', `draft:${draftId}.activate`, null, JSON.stringify(planSummary.unsolved), String(actor).slice(0, 120), 'Aktiviert trotz nicht erfüllter verbindlicher Anforderungen');
+    }
 
     let contactSync = null;
     let userProvisioning = null;
@@ -6490,7 +7279,7 @@ router.post('/drafts/:id/activate', requirePageAccess('shiftplan_control', 'writ
       console.warn('[SHIFTPLAN CONTROL] Constraint recompute failed:', constraintErr.message);
     });
 
-    res.json({ ok: true, message: `Draft für ${liveMonthLabel} wurde als aktiver Schichtplan übernommen`, activatedBy: actor, liveMonthLabel, contactSync, userProvisioning });
+    res.json({ ok: true, message: `Entwurf für ${liveMonthLabel} wurde als aktiver Schichtplan übernommen`, activatedBy: actor, liveMonthLabel, contactSync, userProvisioning });
     // The people concerned and the admin(s) are told what changed (never blocks the activation).
     void notifyPlanActivated({
       db: pool,
@@ -6521,7 +7310,7 @@ router.delete('/drafts/:id', requirePageAccess('shiftplan_control', 'write'), re
       `DELETE FROM shiftplan_drafts WHERE id = $1 AND status != 'activated' RETURNING *`,
       [parseInt(req.params.id)]
     );
-    if (!rows.length) return res.status(400).json({ ok: false, error: 'Draft nicht gefunden oder bereits aktiviert' });
+    if (!rows.length) return res.status(400).json({ ok: false, error: 'Entwurf nicht gefunden oder bereits aktiviert' });
     res.json({ ok: true, deleted: rows[0] });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
@@ -6784,6 +7573,59 @@ function addPlanningSettingsSheet(workbook, drafts) {
     });
   });
   ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 4 }];
+}
+
+/** Optional sheets of the management export: how the generator built the plans, and the reason of every single shift. */
+function addExplanationSheets(workbook, drafts) {
+  const story = workbook.addWorksheet('Planerstellung');
+  const reasons = workbook.addWorksheet('Gründe je Schicht');
+  const small = { name: 'Calibri', size: 10 };
+  const line = { bottom: { style: 'thin', color: { argb: 'D1D5DB' } } };
+  const head = (ws, row, values) => values.forEach((value, index) => Object.assign(ws.getCell(row, index + 1), {
+    value, font: { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFF' } }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: '1E3A5F' } }, alignment: { vertical: 'middle', wrapText: true },
+  }));
+  const put = (ws, row, values, bold = false) => values.forEach((value, index) => Object.assign(ws.getCell(row, index + 1), {
+    value: typeof value === 'number' ? value : sanitizeCellText(value), font: { ...small, bold: bold || (index === 0 && ws === story) }, alignment: { vertical: 'top', wrapText: true }, border: line,
+  }));
+  story.getCell(1, 1).value = 'So ist der Plan entstanden';
+  story.getCell(2, 1).value = 'Die Schritte des Generators in ihrer Reihenfolge, die verwendeten Einstellungen und woher die Schichten kommen.';
+  story.getCell(2, 1).font = { name: 'Calibri', size: 9, color: { argb: '6B7280' } };
+  [34, 70, 90].forEach((width, index) => { story.getColumn(index + 1).width = width; });
+  reasons.getCell(1, 1).value = 'Warum steht diese Schicht im Plan?';
+  reasons.getCell(2, 1).value = 'Eine Zeile je Schicht. Über den Filter in der Kopfzeile lassen sich Person, Tag oder Herkunft auswählen.';
+  reasons.getCell(2, 1).font = { name: 'Calibri', size: 9, color: { argb: '6B7280' } };
+  [30, 13, 12, 10, 26, 110].forEach((width, index) => { reasons.getColumn(index + 1).width = width; });
+  head(reasons, 4, ['Mitarbeiter', 'Datum', 'Wochentag', 'Schicht', 'Herkunft', 'Gründe']);
+  let row = 4;
+  let reasonRow = 5;
+  for (const draft of drafts) {
+    const explained = explainPlan(draft);
+    const [year, mon] = draft.month.split('-').map(Number);
+    head(story, row, [`${MONTH_NAMES_DE[mon]} ${year}, Fassung ${draft.version}`, 'Was passiert hier?', 'In diesem Plan']);
+    row += 1;
+    explained.steps.forEach((step, index) => { put(story, row, [`${index + 1}. ${step.title}`, step.text, step.facts.join('\n')]); row += 1; });
+    head(story, row, ['Woher kommen die Schichten?', 'Bedeutung', `Anzahl (gesamt ${explained.total})`]);
+    row += 1;
+    for (const origin of explained.origins) { put(story, row, [origin.label, origin.text, origin.count]); story.getCell(row, 3).alignment = { horizontal: 'left', vertical: 'top' }; row += 1; }
+    if (explained.settings.length > 0) {
+      head(story, row, ['Verwendete Einstellungen', 'Wert', '']);
+      row += 1;
+      for (const setting of explained.settings) { put(story, row, [setting.label, setting.value]); row += 1; }
+    }
+    row += 1;
+    for (const cell of explained.cells) {
+      const date = new Date(Date.UTC(year, mon - 1, cell.day));
+      put(reasons, reasonRow, [cell.employee, `${String(cell.day).padStart(2, '0')}.${String(mon).padStart(2, '0')}.${year}`, date.toLocaleDateString('de-DE', { weekday: 'long', timeZone: 'UTC' }), cell.code, cell.origin, cell.reasons.join('; ') || 'Kein Grund gespeichert']);
+      reasonRow += 1;
+    }
+  }
+  // Fixed heights: not every spreadsheet program adapts the height of wrapped text by itself.
+  const linesOf = (value, width) => String(value ?? '').split('\n').reduce((sum, part) => sum + Math.max(Math.ceil(part.length / width), 1), 0);
+  for (let index = 4; index < row; index++) story.getRow(index).height = 6 + 13.5 * Math.max(...[34, 70, 90].map((width, column) => linesOf(story.getCell(index, column + 1).value, width)));
+  for (let index = 5; index < reasonRow; index++) reasons.getRow(index).height = 5 + 13.5 * linesOf(reasons.getCell(index, 6).value, 112);
+  story.views = [{ state: 'frozen', ySplit: 2 }];
+  reasons.views = [{ state: 'frozen', xSplit: 1, ySplit: 4 }];
+  reasons.autoFilter = { from: { row: 4, column: 1 }, to: { row: Math.max(reasonRow - 1, 4), column: 6 } };
 }
 
 /** Employees who are not planned regularly (do-not-plan list): they stay out of every hours list. */
@@ -7234,6 +8076,15 @@ async function addManagementSheets(workbook, drafts, absenceInfo = new Map(), op
       if (!shiftsByEmployee.has(shift.employee_name)) shiftsByEmployee.set(shift.employee_name, {});
       shiftsByEmployee.get(shift.employee_name)[shift.day] = shift.shift_code;
     }
+    // The new wishes are rated with the state at generation time over all exported months of the run.
+    const evaluationContext = draft.config_snapshot?.planReport?.evaluationContext;
+    const batchId = draft.config_snapshot?.planningBatch?.id;
+    let evaluated = new Map();
+    if (includeWishes && evaluationContext) {
+      const group = drafts.filter((entry) => evaluationContext.months.includes(entry.month) && (entry === draft || (batchId && entry.config_snapshot?.planningBatch?.id === batchId)));
+      const result = evaluatePlans({ ...evaluationContext, months: evaluationContext.months.filter((month) => group.some((entry) => entry.month === month)) }, group.map((entry) => ({ month: entry.month, shifts: entry.shifts_json || [], conflicts: [] })));
+      evaluated = new Map(result.employees.map((person) => [person.employee, person]));
+    }
     const notPlanned = notPlannedNamesOf(draft);
     const employees = [...new Set([...shiftsByEmployee.keys(), ...Object.keys(draft.fairness || {})])]
       .filter((name) => !notPlanned.has(name))
@@ -7253,6 +8104,9 @@ async function addManagementSheets(workbook, drafts, absenceInfo = new Map(), op
         definitions,
         colleagueWishes: colleagueWishes.filter((wish) => wish.employee === employee),
         vacations: absenceInfo.get(draft.month)?.vacations?.get(employee) || [],
+        evaluation: evaluated.get(employee) || null,
+        weekExceptionDays: new Set(Array.from({ length: daysInMonth(year, mon) }, (_, index) => index + 1).filter((day) => evaluated.has(employee)
+          && evaluationContext.employees[employee].preferences.week_preferences[mondayOf(`${draft.month}-${String(day).padStart(2, '0')}`)])),
       });
       summaryRows.push({
         monthKey: draft.month,
@@ -7732,6 +8586,7 @@ export async function buildExcelWorkbook(drafts, period = null, options = {}) {
 
   // Slider values and staffing limits of every draft (management / full exports).
   if (!isTeam) addPlanningSettingsSheet(workbook, drafts);
+  if (isManagement && options.includeExplanation === true) addExplanationSheets(workbook, drafts);
 
   // If multiple months, add summary sheet
   if (drafts.length > 1) {
@@ -7926,7 +8781,8 @@ const THEME_BAD = 'B91C1C';
 function exportVariant(req) {
   return req.query?.variant === 'management' ? 'management' : 'team';
 }
-// ?include=hours,wishes,wishStatus chooses the content of the management export (default: everything).
+// ?include=hours,wishes,wishStatus,explanation chooses the content of the management export
+// (default: everything except the explanation of the plan, which is only added when it is asked for).
 function exportOptions(req) {
   const variant = exportVariant(req);
   const exportedBy = req.user?.displayName || req.user?.email || req.user?.loginName || '';
@@ -7934,7 +8790,7 @@ function exportOptions(req) {
   const raw = req.query?.include;
   if (raw === undefined) return { variant, exportedBy, includeHours: true, includeWishes: true, includeWishStatus: true };
   const parts = new Set(String(raw).split(',').map((part) => part.trim()).filter(Boolean));
-  return { variant, exportedBy, includeHours: parts.has('hours'), includeWishes: parts.has('wishes'), includeWishStatus: parts.has('wishStatus') };
+  return { variant, exportedBy, includeHours: parts.has('hours'), includeWishes: parts.has('wishes'), includeWishStatus: parts.has('wishStatus'), includeExplanation: parts.has('explanation') };
 }
 function variantFileSuffix(variant) {
   return variant === 'management' ? 'Leitung' : 'Team';
@@ -7949,7 +8805,7 @@ function managementExportGuard(req, res, next) {
 router.get('/drafts/:id/excel', managementExportGuard, requireReadableDraft, async (req, res) => {
   try {
     const { rows } = await pool.query('SELECT * FROM shiftplan_drafts WHERE id = $1', [parseInt(req.params.id)]);
-    if (!rows.length) return res.status(404).json({ ok: false, error: 'Draft nicht gefunden' });
+    if (!rows.length) return res.status(404).json({ ok: false, error: 'Entwurf nicht gefunden' });
     const draft = rows[0];
 
     const variant = exportVariant(req);
@@ -7978,7 +8834,7 @@ router.get('/drafts/groups/:groupId/excel', managementExportGuard, async (req, r
     const { rows } = await pool.query(
       'SELECT * FROM shiftplan_drafts WHERE id = ANY($1::int[]) ORDER BY month',
       [group.drafts.map(draft => draft.id)]);
-    if (!rows.length) return res.status(404).json({ ok: false, error: 'Keine Monats-Drafts vorhanden' });
+    if (!rows.length) return res.status(404).json({ ok: false, error: 'Keine Monatsentwürfe vorhanden' });
     const groupTitle = rows.find(row => row.title)?.title || null;
     const groupDescription = rows.find(row => row.description)?.description || null;
     const variant = exportVariant(req);
@@ -8011,7 +8867,7 @@ router.get('/drafts/year-excel/:year', managementExportGuard, async (req, res) =
       [`${year}-%`]
     );
 
-    if (!rows.length) return res.status(404).json({ ok: false, error: `Keine Drafts für ${year} gefunden` });
+    if (!rows.length) return res.status(404).json({ ok: false, error: `Keine Entwürfe für ${year} gefunden` });
 
     const variant = exportVariant(req);
     const workbook = await buildExcelWorkbook(rows, null, exportOptions(req));
@@ -8221,6 +9077,25 @@ router.delete('/manual-employees', requirePageAccess('shiftplan_control', 'write
 /* GENERATE DRAFTS FOR FULL YEAR                    */
 /* ------------------------------------------------ */
 
+/** Which months already have a valid plan, and which one is next? Preselects the month on the generator page. */
+router.get('/planning-continuation', requirePageAccess('shiftplan_control', 'view'), async (_req, res) => {
+  try {
+    const months = PLANNING_YEARS.flatMap((year) => Array.from({ length: 12 }, (_, index) => `${year}-${String(index + 1).padStart(2, '0')}`));
+    const labels = new Map(months.map((month) => [formatShiftMonthLabel(Number(month.slice(0, 4)), Number(month.slice(5))), month]));
+    // Single entries (a person added by hand, one early vacation mark) are no plan: several people with several days are.
+    const { rows } = await pool.query(
+      `SELECT month, COUNT(*)::int AS people FROM (
+         SELECT month, employee_name FROM shifts WHERE month = ANY($1::text[]) AND COALESCE(source, 'import') <> 'manual' GROUP BY month, employee_name HAVING COUNT(*) >= 5
+       ) AS planned GROUP BY month`,
+      [[...labels.keys()]],
+    );
+    const planned = rows.filter((row) => Number(row.people) >= 3).map((row) => labels.get(row.month)).filter(Boolean).sort();
+    return res.json({ ok: true, planned, next: months.find((month) => !planned.includes(month)) || null });
+  } catch (error) {
+    return res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
 router.post(['/drafts/generate-year', '/drafts/generate-quarter'], requirePageAccess('shiftplan_control', 'write'), async (req, res) => {
   const year = Number(req.body?.year);
   const quarter = req.path.endsWith('generate-quarter') ? Number(req.body?.quarter) : null;
@@ -8230,7 +9105,7 @@ router.post(['/drafts/generate-year', '/drafts/generate-quarter'], requirePageAc
     const result = await generatePeriodDrafts({ year, quarter, note: req.body?.note,
       title: req.body?.title, description: req.body?.description,
       createdBy: req.user?.displayName || req.user?.email || req.user?.loginName || 'system', ownerId: getAuthenticatedUserId(req),
-      pool, generateMonth: generateShiftPlan });
+      pool, generateMonth: generateShiftPlan, keepManual: req.body?.keepManual === true });
     res.json(result);
   } catch (error) {
     console.error('Period generation error:', error);
@@ -8253,7 +9128,7 @@ router.post('/drafts/generate-months', requirePageAccess('shiftplan_control', 'w
     const result = await generatePeriodDrafts({ year, months, note: req.body?.note,
       title: req.body?.title, description: req.body?.description,
       createdBy: req.user?.displayName || req.user?.email || req.user?.loginName || 'system', ownerId: getAuthenticatedUserId(req),
-      pool, generateMonth: generateShiftPlan });
+      pool, generateMonth: generateShiftPlan, keepManual: req.body?.keepManual === true });
     res.json(result);
   } catch (error) {
     console.error('Period generation error:', error);

@@ -65,6 +65,8 @@ export const WEEKLY_ACTION_STATUSES = Object.freeze(["open", "in_progress", "blo
 export const DISPLAY_NAME_MODES = Object.freeze(["full", "first_last_initial", "initials", "hidden"]);
 
 export const TV_SLIDE_CATEGORIES = Object.freeze([
+  "daily_briefing",
+  "meeting",
   "shift_overview",
   "operational_performance",
   "workforce_performance",
@@ -80,6 +82,8 @@ export const TV_SLIDE_CATEGORIES = Object.freeze([
 // Suggested defaults only (section 39 of the spec) — every value is
 // configurable per display profile; these are just the seed.
 export const TV_SLIDE_DEFAULT_DURATIONS_SECONDS = Object.freeze({
+  daily_briefing: 30,
+  meeting: 30,
   shift_overview: 20,
   operational_performance: 25,
   workforce_performance: 25,

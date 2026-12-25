@@ -4,7 +4,6 @@ import { describe, it } from 'node:test';
 import {
   MAX_SHIFT_MODES,
   normalizeFreeDaysAfter,
-  normalizeShortNightSeriesDays,
   sanitizeShiftModes,
 } from '../lib/shiftDefinitionInput.js';
 
@@ -42,7 +41,7 @@ describe('sanitizeShiftModes', () => {
   });
 });
 
-describe('normalizeFreeDaysAfter / normalizeShortNightSeriesDays', () => {
+describe('normalizeFreeDaysAfter', () => {
   it('maps empty values to null and clamps to 0..14', () => {
     assert.equal(normalizeFreeDaysAfter(null), null);
     assert.equal(normalizeFreeDaysAfter(''), null);
@@ -52,13 +51,5 @@ describe('normalizeFreeDaysAfter / normalizeShortNightSeriesDays', () => {
     assert.equal(normalizeFreeDaysAfter('3'), 3);
     assert.equal(normalizeFreeDaysAfter(99), 14);
     assert.equal(normalizeFreeDaysAfter(-4), 0);
-  });
-
-  it('clamps the short night series to 1..7 with default 3', () => {
-    assert.equal(normalizeShortNightSeriesDays(undefined), 3);
-    assert.equal(normalizeShortNightSeriesDays('abc'), 3);
-    assert.equal(normalizeShortNightSeriesDays(0), 1);
-    assert.equal(normalizeShortNightSeriesDays(4), 4);
-    assert.equal(normalizeShortNightSeriesDays(20), 7);
   });
 });

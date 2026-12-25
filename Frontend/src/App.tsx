@@ -21,7 +21,7 @@ if (typeof window !== "undefined" && /^\/odin-go\/shiftplan\/?$/.test(window.loc
  *  - Jarvis extension: iframe with ?embed=1
  *  - Web access (managers): same workspace behind the admin-password login
  */
-const WORKSPACE_HOME = "/odin-go/shiftplan";
+const WORKSPACE_HOME = "/odin-go/start";
 
 /* Old standalone-shell URLs → matching workspace tab (bookmarks keep working). */
 const LEGACY_REDIRECTS: Array<[string, string]> = [
@@ -36,7 +36,7 @@ const LEGACY_REDIRECTS: Array<[string, string]> = [
   ["admin-settings", "/odin-go/admin-settings"],
   ["shiftplan-control", "/odin-go/generator"],
   ["users", "/odin-go/users"],
-  ["wellbeing", "/odin-go/admin-settings?section=wellbeing"],
+  ["wellbeing", "/odin-go/team-load"],
 ];
 
 /* Redirect that keeps the query string (embed=1, extension tokens) intact. */

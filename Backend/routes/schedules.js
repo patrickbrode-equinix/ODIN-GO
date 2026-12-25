@@ -13,6 +13,8 @@ import { requireAuth } from "../middleware/authMiddleware.js";
 import { requirePageAccess } from "../middleware/requirePageAccess.js";
 import { recomputeConstraintsInternal } from "./constraints.js"; // [NEW]
 import { parseMonthLabel } from "../lib/monthParser.js";
+import { hasValidPeriod, INVALID_PERIOD } from "../lib/logQuery.js";
+import { queryShiftHistory } from "../services/shiftHistory.js";
 import { syncEmployeeContacts } from "../lib/employeeContactsSync.js";
 import {
   provisionUsersForEmployees,
@@ -171,30 +173,8 @@ router.get(
   requirePageAccess("shiftplan", "view"),
   async (req, res) => {
     try {
-      const { year, month, employee_name, limit = 100 } = req.query;
-      let query = "SELECT * FROM shift_change_log";
-      const params = [];
-      const conditions = [];
-
-      if (year && month) {
-        const parsedMonth = Number(month);
-        const start = `${year}-${String(parsedMonth).padStart(2, "0")}-01`;
-        const end = `${year}-${String(parsedMonth).padStart(2, "0")}-31`;
-        conditions.push(`date >= $${params.length + 1}`);
-        params.push(start);
-        conditions.push(`date <= $${params.length + 1}`);
-        params.push(end);
-      }
-      if (employee_name) {
-        conditions.push(`employee_name = $${params.length + 1}`);
-        params.push(employee_name);
-      }
-      if (conditions.length > 0) query += ` WHERE ${conditions.join(" AND ")}`;
-      query += ` ORDER BY created_at DESC LIMIT $${params.length + 1}`;
-      params.push(Math.min(Math.max(Number(limit) || 100, 1), 500));
-
-      const { rows } = await db.query(query, params);
-      res.json(rows);
+      if (!hasValidPeriod(req.query)) return res.status(400).json(INVALID_PERIOD);
+      res.json(await queryShiftHistory(req.query));
     } catch (error) {
       console.error("HISTORY ERROR:", error);
       res.status(500).json({ error: "Failed to fetch history" });

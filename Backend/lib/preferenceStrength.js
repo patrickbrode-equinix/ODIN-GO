@@ -132,8 +132,11 @@ export function evaluateShiftWishViolations({
   // Wishes for one specific month are an explicit decision of the employee: absolute, whatever the general strength is.
   const monthlyOverride = Boolean(prefs?.monthly_override);
   const add = (type, strengthKey) => {
-    const monthly = monthlyOverride && (type === 'unwanted' || type === 'not_preferred');
-    const strength = monthly ? 100 : (s[strengthKey] ?? DEFAULT_STRENGTHS[strengthKey]);
+    // Week exceptions: an excluded shift is absolute as well, a preferred one binds until the early overflow pool is the
+    // only way to reach the contractual hours (otherwise one full late shift would leave the person without work for a week).
+    const weekPreferred = monthlyOverride && Boolean(prefs?.week_override) && type === 'not_preferred';
+    const monthly = monthlyOverride && !weekPreferred && (type === 'unwanted' || type === 'not_preferred');
+    const strength = monthly || weekPreferred ? 100 : (s[strengthKey] ?? DEFAULT_STRENGTHS[strengthKey]);
     if (isIgnoredStrength(strength)) return;
     const hard = isHardStrength(strength);
     violations.push({ type, strengthKey, hard, monthly, penalty: hard ? 0 : softPenalty(strength) });

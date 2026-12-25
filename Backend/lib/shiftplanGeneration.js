@@ -153,69 +153,10 @@ export function getShiftDurationHours(definition, weekday = null) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 8;
 }
 
-export const NIGHT_MODELS = Object.freeze({
-  SEVEN_DAY: 'SEVEN_DAY',
-  SHORT: 'SHORT',
-});
-
-export const NIGHT_PLANNING_MODES = Object.freeze({
-  SEVEN_DAY_ONLY: 'SEVEN_DAY_ONLY',
-  SHORT_ONLY: 'SHORT_ONLY',
-  MIXED: 'MIXED',
-});
-
-// Existing night planning used seven-day blocks. Keep that behavior as the
-// default for migrated and incomplete preference records.
-export function normalizeNightModel(value) {
-  const normalized = String(value || '').trim().toUpperCase();
-  return normalized === NIGHT_MODELS.SHORT ? NIGHT_MODELS.SHORT : NIGHT_MODELS.SEVEN_DAY;
-}
-
 export function isDbsRosterWeekday(poolEntry, dayOfWeek) {
   if (!Number.isInteger(Number(dayOfWeek))) return false;
   const workingWeekdays = normalizeApplicableDays(poolEntry?.workingWeekdays ?? poolEntry?.working_weekdays ?? []);
   return workingWeekdays.includes(Number(dayOfWeek));
-}
-
-export function normalizeNightPlanningMode(value) {
-  const normalized = String(value || '').trim().toUpperCase();
-  return Object.values(NIGHT_PLANNING_MODES).includes(normalized)
-    ? normalized
-    : NIGHT_PLANNING_MODES.MIXED;
-}
-
-export function resolveEmployeeNightModel({ planningMode, employeeNightModel } = {}) {
-  const mode = normalizeNightPlanningMode(planningMode);
-  if (mode === NIGHT_PLANNING_MODES.SHORT_ONLY) return NIGHT_MODELS.SHORT;
-  if (mode === NIGHT_PLANNING_MODES.SEVEN_DAY_ONLY) return NIGHT_MODELS.SEVEN_DAY;
-  return normalizeNightModel(employeeNightModel);
-}
-
-export function getNightSeriesDaysForModel({ nightModel, remainingDays = 7, shortSeriesDays = 3 } = {}) {
-  const availableDays = Math.max(Number.parseInt(String(remainingDays), 10) || 0, 0);
-  const shortDays = Math.max(1, Math.min(7, Number.parseInt(String(shortSeriesDays), 10) || 3));
-  if (normalizeNightModel(nightModel) === NIGHT_MODELS.SHORT) return Math.min(shortDays, availableDays);
-  return Math.min(7, availableDays);
-}
-
-/**
- * MIXED night planning: seven-day employees fill the planned night slots and
- * short-block employees additionally fill the remaining places up to the
- * maximum staffing of the night shift. Returns the total slot count to fill
- * (>= neededStaff) and how many of them are "extra" short-block-only slots.
- */
-export function resolveNightFillTarget({ planningMode, shiftType, neededStaff = 0, maxStaff = 0, holidayCapacity = null } = {}) {
-  const needed = Math.max(Number.parseInt(String(neededStaff), 10) || 0, 0);
-  if (normalizeNightPlanningMode(planningMode) !== NIGHT_PLANNING_MODES.MIXED
-    || normalizePlanningShiftTypeKey(shiftType) !== 'night') {
-    return { fillTarget: needed, extraSlots: 0 };
-  }
-  let ceiling = Math.max(Number.parseInt(String(maxStaff), 10) || 0, 0);
-  if (holidayCapacity !== null && holidayCapacity !== undefined) {
-    ceiling = Math.min(ceiling, Math.max(Number.parseInt(String(holidayCapacity), 10) || 0, 0));
-  }
-  const fillTarget = Math.max(needed, ceiling);
-  return { fillTarget, extraSlots: fillTarget - needed };
 }
 
 const WEEKDAY_ALIASES = new Map([
@@ -337,7 +278,7 @@ export function getPreferenceShiftCode(code) {
   if (normalized === 'E1SA' || normalized === 'E1WE') return 'E1';
   if (normalized === 'E2SA' || normalized === 'E2WE') return 'E2';
   if (normalized === 'L1WE') return 'L1';
-  if (normalized === 'NK' || normalized === 'NS') return 'N';
+  if (normalized === 'NS') return 'N';
   return normalized;
 }
 
@@ -439,8 +380,6 @@ export function rankSafeSubstituteCandidates({
   const maxWeekendsPerMonth = Number.parseInt(String(rules.maxWeekendsPerMonth ?? ''), 10);
   const maxNightsPerMonth = Number.parseInt(String(rules.maxNightsPerMonth ?? ''), 10);
   const restrictedPool = rules.restrictedPool instanceof Set ? rules.restrictedPool : null;
-  const shortNightSeriesDaysRaw = Number.parseInt(String(rules.shortNightSeriesDays ?? 3), 10);
-  const shortNightSeriesDays = Number.isInteger(shortNightSeriesDaysRaw) && shortNightSeriesDaysRaw > 0 ? shortNightSeriesDaysRaw : 3;
 
   return candidates
     .map((candidate) => {
@@ -459,8 +398,6 @@ export function rankSafeSubstituteCandidates({
       if (fixedShiftType && fixedShiftType !== normalizedType) return null;
       if (isShiftBlockedByEmployeePreference(preferences, shiftCode, rules.respectEmployeeWishes !== false)) return null;
       if (normalizedType === 'night' && isNightShiftRefused(preferences)) return null;
-      if (normalizedType === 'night' && normalizeNightModel(preferences.night_model) === NIGHT_MODELS.SHORT
-        && requiredDays.size > shortNightSeriesDays) return null;
 
       // The substitute must not break a neighbouring shift: rest periods,
       // recovery after nights/weekends and the consecutive-workday limit.

@@ -2,6 +2,7 @@ import express from "express";
 import { isIP } from "node:net";
 import db from "../db.js";
 import { requireApplicationKey, requireAuth, requireVerifiedIdentity } from "../middleware/authMiddleware.js";
+import { currentShiftCode } from "../lib/legacyShiftCodes.js";
 import { parseMonthLabel } from "../lib/monthParser.js";
 
 const router = express.Router();
@@ -25,7 +26,7 @@ export function classifyShiftCode(value) {
   const code = String(value || "").trim().toUpperCase();
   if (/^(?:E|HE)/.test(code)) return "early";
   if (/^(?:L|HL)/.test(code)) return "late";
-  if (code === "N" || code === "NK" || code.startsWith("NACHT")) return "night";
+  if (currentShiftCode(code) === "N" || code.startsWith("NACHT")) return "night";
   return null;
 }
 

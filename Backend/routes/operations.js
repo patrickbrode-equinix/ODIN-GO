@@ -10,6 +10,8 @@ import express from "express";
 import db from "../db.js";
 import { requireAuth } from "../middleware/authMiddleware.js";
 import { requirePageAccess } from "../middleware/requirePageAccess.js";
+import { isActionOverdue } from "../lib/operationsOverdue.js";
+import { listOpenShiftBookEntries } from "../services/shiftBook.js";
 import { getKpiOverview, getKpiHistory } from "../services/operationsKpi.js";
 import { getShiftOverview } from "../services/operationsShiftOverview.js";
 import { getKpiComparisonReport } from "../services/operationsKpiComparison.js";
@@ -97,6 +99,16 @@ router.get("/handovers", async (req, res) => {
   }
 });
 
+/* Open entries of the shift book (page "Übergabe"), so the overview shows what the teams really hand over. */
+router.get("/shift-book", async (_req, res) => {
+  try {
+    res.json({ ok: true, entries: await listOpenShiftBookEntries() });
+  } catch (error) {
+    console.error("OPS SHIFT BOOK READ ERROR:", error);
+    res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
 router.get("/escalations", async (req, res) => {
   const surface = surfaceOf(req);
   const visibilityColumn = surface === "extension" ? "visibility_extension" : "visibility_web";
@@ -156,7 +168,7 @@ router.get("/weekly-actions", async (req, res) => {
     );
     const withOverdue = rows.map((row) => ({
       ...row,
-      overdue: row.dueDate ? new Date(row.dueDate).getTime() < Date.now() && !["completed", "cancelled"].includes(row.status) : false,
+      overdue: isActionOverdue(row),
     }));
     res.json({ ok: true, actions: withOverdue });
   } catch (error) {

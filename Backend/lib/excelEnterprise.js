@@ -66,6 +66,8 @@ export function describeSheet(name) {
     Schichtverteilung: { group: 'analysis', text: 'Anteil von Früh, Spät, Nacht und Wochenende je Mitarbeiter, absolut und in Prozent, als Balken.' },
     'Colo-Abdeckung': { group: 'analysis', text: 'Pro Tag: welche Colo-Aufgaben besetzt sind, was fehlt.' },
     Einstellungen: { group: 'settings', text: 'Regler und Besetzungsgrenzen, mit denen jeder Entwurf erzeugt wurde.' },
+    Planerstellung: { group: 'settings', text: 'Wie der Plan entstanden ist: Schritte des Generators, Einstellungen und Herkunft der Schichten.' },
+    'Gründe je Schicht': { group: 'settings', text: 'Für jede einzelne Schicht der Grund, warum sie so geplant wurde (mit Filter).' },
     Jahresübersicht: { group: 'settings', text: 'Kurzübersicht der enthaltenen Monate (Version, Status, Schichten, Konflikte).' },
     Quartalsübersicht: { group: 'settings', text: 'Kurzübersicht der enthaltenen Monate (Version, Status, Schichten, Konflikte).' },
   };

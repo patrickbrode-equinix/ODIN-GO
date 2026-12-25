@@ -1,23 +1,16 @@
-import { SlidersHorizontal } from "lucide-react";
 import EmployeePreferences from "../settings/EmployeePreferences";
-import { EnterpriseCard } from "../layout/EnterpriseLayout";
+import { useLanguage } from "../../context/LanguageContext";
 
 export default function UserPreferencesPage() {
+  const { language } = useLanguage();
+  const isGerman = language === "de";
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-4 md:p-6">
-      <div>
-        <div className="flex items-center gap-3">
-          <SlidersHorizontal className="h-6 w-6 text-cyan-400" />
-          <h1 className="text-2xl font-bold">Schichtwünsche</h1>
-        </div>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Diese Angaben werden bei der automatischen Dienstplanung berücksichtigt.
-        </p>
-      </div>
-
-      <EnterpriseCard className="flex flex-col gap-4" noPadding={false}>
-        <EmployeePreferences />
-      </EnterpriseCard>
+    <div className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 lg:px-6 lg:py-5">
+      <header className="page-head"><div className="page-head-text">
+        <h1>{isGerman ? "Schichtwünsche" : "Shift wishes"}</h1>
+        <p>{isGerman ? "Trag ein, wie du am liebsten arbeitest. Die automatische Planung berücksichtigt deine Angaben." : "Enter how you prefer to work. The automatic planning considers your entries."}</p>
+      </div></header>
+      <EmployeePreferences />
     </div>
   );
 }

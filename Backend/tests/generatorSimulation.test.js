@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import pool from '../db.js';
 import { generateShiftPlan } from '../routes/shiftplanControl.js';
 import { createFakePlanningDb, createRandom } from './helpers/fakePlanningDb.js';
+import { holidaysForAll } from './helpers/holidaysForAll.js';
 
 // Runs the real generator on 40 generated employees (no database server needed).
 function buildScenario(seed) {
@@ -25,7 +26,7 @@ function buildScenario(seed) {
     user_id: employee.userId, first_name: 'Test', last_name: employee.name, provisioned_employee_name: employee.name,
     preferred_shifts: employee.preferred, unwanted_shifts: employee.unwanted, blocked_days: employee.blocked,
     preferred_holidays: [], preferred_days: [], max_nights_per_month: null, max_weekends_per_month: null,
-    night_model: 'SEVEN_DAY', monthly_preferences: {}, preferred_colleagues: [],
+    monthly_preferences: {}, preferred_colleagues: [],
   }));
   const dbsMembers = employees.filter((employee) => employee.preferred.length === 0 && employee.blocked.length === 0).slice(0, 3);
   db.specialPools = dbsMembers.map((employee, index) => ({
@@ -53,7 +54,7 @@ test('40 generated employees: wishes, DBS rule and holiday credit hold in the re
     seen.add(key);
   }
 
-  const base = (code) => ({ E1SA: 'E1', E1WE: 'E1', E2SA: 'E2', E2WE: 'E2', L1WE: 'L1', NK: 'N' }[code] || code);
+  const base = (code) => ({ E1SA: 'E1', E1WE: 'E1', E2SA: 'E2', E2WE: 'E2', L1WE: 'L1' }[code] || code);
   const durationOf = (code) => Number(db.definitions.find((definition) => definition.code === code)?.duration_hours || 8);
   for (const employee of employees) {
     // A weekday the employee asked to keep free is only used as a last resort: without those shifts the
@@ -157,7 +158,7 @@ test('employees who cannot work early get the late/night slots first and reach (
     const rule = db.staffingRules.find((entry) => entry.shift_type === type);
     rule.min_count = count; rule.max_count = count;
   }
-  const result = await generateShiftPlan(2027, 3, 31, 'test');
+  const result = await generateShiftPlan(2027, 3, 31, 'test', holidaysForAll());
   const typeOf = new Map(db.definitions.map((definition) => [definition.code, definition.shift_type]));
   const shortfalls = [];
   for (const employee of lateOnly) {

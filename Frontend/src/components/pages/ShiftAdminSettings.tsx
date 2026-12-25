@@ -35,6 +35,8 @@ import {
 import type { TranslationKey } from '../../context/LanguageContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
+import { OptimizationSettings } from '../planning/OptimizationSettings';
+import { PeopleRules } from '../planning/PeopleRules';
 import { dedupeEmployeeNames } from '../../utils/employeeNames';
 import { PreferenceWeightSettings } from './PreferenceWeightSettings';
 import { SearchableSelect } from '../ui/SearchableSelect';
@@ -243,18 +245,6 @@ interface RotationRules {
   max_shift_type_changes_per_month: number;
   min_free_weekends_per_month: number;
   min_recovery_days_after_shift_change: number;
-  short_night_mode_enabled?: boolean;
-  short_night_free_days_after?: number;
-}
-
-interface ShortNightOptions {
-  mode: 'SEVEN_DAY_ONLY' | 'SHORT_ONLY' | 'MIXED';
-  enabled: boolean;
-  start_time: string;
-  end_time: string;
-  free_days_after: number;
-  duration_hours?: number;
-  series_days?: number;
 }
 
 interface FairnessRules {
@@ -340,7 +330,7 @@ function toOutsideDbsTypes(value?: string[] | null): string[] {
     else if (code.startsWith("L")) types.add("LATE");
     else if (code.startsWith("N")) types.add("NIGHT");
   }
-  return ["EARLY", "LATE", "NIGHT"].filter((type) => types.has(type));
+  return ["EARLY", "LATE"].filter((type) => types.has(type));
 }
 
 /** Paid hours for own DBS times: presence minus 1 h break from 6 h presence (mirrors the backend). */
@@ -632,7 +622,7 @@ function extractAdvancedPlanningSettings(settings: Record<string, string>): Adva
     })(),
     inexperiencedEmployees: parseEmployeePoolSetting(settings['shiftplan.inexperienced_employees']),
     minWeekendGapWeeks: Math.min(6, Math.max(1, Number.parseInt(String(settings['shiftplan.min_weekend_gap_weeks'] ?? ''), 10) || DEFAULT_ADVANCED_SETTINGS.minWeekendGapWeeks)),
-    ramadanLateExtra: Math.min(10, Math.max(0, Number.parseInt(String(settings['shiftplan.ramadan_late_extra'] ?? ''), 10) || DEFAULT_ADVANCED_SETTINGS.ramadanLateExtra)),
+    ramadanLateExtra: Math.min(10, Math.max(0, Math.trunc(parseNumberSetting(settings['shiftplan.ramadan_late_extra'], DEFAULT_ADVANCED_SETTINGS.ramadanLateExtra)))),
   };
 }
 
@@ -889,28 +879,30 @@ function cleanColoRequirements(requirements: ColoRequirement[]): ColoRequirement
     .filter((entry) => entry.weekdays.length > 0 && entry.staff > 0);
 }
 
-type SettingsGroupId = 'overview' | 'shifts' | 'rules' | 'wishes' | 'special' | 'exceptions';
+export type SettingsGroupId = 'overview' | 'shifts' | 'rules' | 'wishes' | 'optimization' | 'people' | 'special' | 'exceptions';
 
 const SETTINGS_GROUPS: Array<{ id: SettingsGroupId; icon: React.ElementType; labelDe: string; labelEn: string; descriptionDe: string; descriptionEn: string }> = [
   { id: 'overview', icon: ShieldAlert, labelDe: 'Überblick', labelEn: 'Overview', descriptionDe: 'Prüfung auf Widersprüche und Einstieg', descriptionEn: 'Contradiction check and getting started' },
   { id: 'shifts', icon: Clock, labelDe: 'Schichten & Zeiten', labelEn: 'Shifts & times', descriptionDe: 'Welche Schichten es gibt und wann sie laufen', descriptionEn: 'Which shifts exist and when they run' },
   { id: 'rules', icon: RotateCcw, labelDe: 'Regeln & Erholung', labelEn: 'Rules & recovery', descriptionDe: 'Ruhetage, Nächte, Wochenenden, Überstunden', descriptionEn: 'Days off, nights, weekends, overtime' },
   { id: 'wishes', icon: Scale, labelDe: 'Wünsche & Fairness', labelEn: 'Wishes & fairness', descriptionDe: 'Wie stark Wünsche zählen, Sollstunden', descriptionEn: 'How much wishes count, target hours' },
+  { id: 'optimization', icon: Sliders, labelDe: 'Generator & Optimierung', labelEn: 'Generator & optimisation', descriptionDe: 'Feiertage, Stunden, Hinweise, Gewichtungen, Wochenenden', descriptionEn: 'Holidays, hours, hints, weights, weekends' },
+  { id: 'people', icon: Users, labelDe: 'Personen & Sonderregeln', labelEn: 'People & special rules', descriptionDe: 'Feste Regeln und eigene Grenzwerte einzelner Personen', descriptionEn: 'Fixed rules and own limits of single people' },
   { id: 'special', icon: Building2, labelDe: 'DBS & Colo', labelEn: 'DBS & Colo', descriptionDe: 'Sonderdienste und ihr Personal', descriptionEn: 'Special duties and their staff' },
   { id: 'exceptions', icon: UserX, labelDe: 'Ausnahmen & Hinweise', labelEn: 'Exceptions & hints', descriptionDe: 'Einzelne Personen, Hinweise im Plan', descriptionEn: 'Single people, hints in the plan' },
 ];
 
 /* ── main panel ── */
 
-export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: boolean }) {
+export function ShiftPlanningSettingsPanel({ embedded = false, group }: { embedded?: boolean; /** Area chosen by the settings menu; without it the panel shows its own menu. */ group?: SettingsGroupId }) {
   const { language, t } = useLanguage();
-  const { user } = useAuth();
+  const { user, canWrite } = useAuth();
   const isGerman = language === 'de';
   const weekdayOptions = getWeekdayOptions(isGerman);
   const shiftDayOffsetOptions = getShiftDayOffsetOptions(isGerman);
   const [definitions, setDefinitions] = useState<ShiftDefinition[]>([]);
   const [rotation, setRotation] = useState<RotationRules | null>(null);
-  const [shortNightOptions, setShortNightOptions] = useState<ShortNightOptions>({ mode: 'MIXED', enabled: true, start_time: '21:45', end_time: '06:45', free_days_after: 2, series_days: 3 });
+
   const [fairness, setFairness] = useState<FairnessRules | null>(null);
   const [planConfig, setPlanConfig] = useState<PlanningConfig | null>(null);
   const [exclusions, setExclusions] = useState<ShiftplanExclusion[]>([]);
@@ -922,7 +914,10 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
   const [overtimeConfig, setOvertimeConfig] = useState<OvertimeConfig>(DEFAULT_OVERTIME_CONFIG);
   const [wishStrengths, setWishStrengths] = useState<WishStrengths>(DEFAULT_WISH_STRENGTHS);
   const [healthIssues, setHealthIssues] = useState<PlanningHealthIssue[]>([]);
-  const [activeGroup, setActiveGroup] = useState<SettingsGroupId>('overview');
+  const [ownGroup, setActiveGroup] = useState<SettingsGroupId>('overview');
+  const activeGroup = group ?? ownGroup;
+  /** Saving is blocked until everything was loaded: otherwise defaults would overwrite the stored values. */
+  const [loadFailed, setLoadFailed] = useState(false);
   const [advancedSettings, setAdvancedSettings] = useState<AdvancedPlanningSettings>(DEFAULT_ADVANCED_SETTINGS);
   const [adminFlags, setAdminFlags] = useState<AdminEmployeeFlag[]>([]);
   const [newAdminFlagName, setNewAdminFlagName] = useState('');
@@ -941,15 +936,10 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
   const [newDefinition, setNewDefinition] = useState({ code: '', name: '', shift_type: 'early', start_time: '06:30', end_time: '15:00', duration_hours: 8, min_staff: 1, max_staff: 5 });
   const [activeShiftModes, setActiveShiftModes] = useState<Record<string, number>>({});
   // Outside DBS an employee can be limited to shift types (multiple choice): early, late, night.
-  const outsideDbsShiftOptions = ["EARLY", "LATE", "NIGHT"];
+  const outsideDbsShiftOptions = ["EARLY", "LATE"];
   const outsideDbsLabels: Record<string, string> = isGerman
     ? { EARLY: "Frühschicht", LATE: "Spätschicht", NIGHT: "Nachtschicht" }
     : { EARLY: "Early", LATE: "Late", NIGHT: "Night" };
-  const normalNightStaffCap = useMemo(
-    () => Math.max(0, Number(staffingRules.find((rule) => rule.shift_type === 'night')?.max_count || 0)),
-    [staffingRules]
-  );
-
   const showToast = useCallback((msg: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ msg, type });
     window.setTimeout(() => setToast(null), 3000);
@@ -960,17 +950,16 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [defRes, rotRes, fairRes, planRes, exclRes, basisRes, appSettingsRes, usersRes, flagRes, shortNightRes, staffingRes, defaultsRes, healthRes] = await Promise.all([
+      const [defRes, rotRes, fairRes, planRes, exclRes, basisRes, appSettingsRes, usersRes, flagRes, staffingRes, defaultsRes, healthRes] = await Promise.all([
         api.get('/shift-config/definitions'),
         api.get('/shift-config/rotation-rules'),
         api.get('/shift-config/fairness-rules'),
         api.get('/shift-config/planning-config'),
         api.get('/shift-config/exclusions'),
         api.get('/shiftplan-control/planning-basis?month=' + new Date().toISOString().slice(0, 7)).catch(() => ({ data: { basis: { employees: [] } } })),
-        api.get('/app-settings').catch(() => ({ data: {} })),
+        api.get('/app-settings'),
         api.get('/admin/users').catch(() => ({ data: [] })),
         api.get('/shift-config/admin-flags').catch(() => ({ data: { flags: [] } })),
-        api.get('/shift-config/short-night-options').catch(() => ({ data: { options: null } })),
         api.get('/shift-config/staffing-rules').catch(() => ({ data: { rules: [] } })),
         api.get('/shift-config/defaults').catch(() => ({ data: { definitions: {} } })),
         api.get('/shift-config/planning-health').catch(() => ({ data: { issues: [] } })),
@@ -988,10 +977,10 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
       ]);
       const nextDbsConfig = extractDbsConfig(appSettingsRes.data || {});
       const nextColoConfig = extractColoConfig(appSettingsRes.data || {});
-      const poolRes = await api.get(`/shift-config/special-pools/${encodeURIComponent(nextDbsConfig.shiftCode)}`).catch(() => ({ data: { assignments: [] } }));
+      const poolRes = await api.get(`/shift-config/special-pools/${encodeURIComponent(nextDbsConfig.shiftCode)}`);
 
       setDefinitions((defRes.data.definitions || [])
-        .filter((definition: ShiftDefinition) => !isHalfDayShiftCode(definition.code) && String(definition.code || '').toUpperCase() !== 'NK')
+        .filter((definition: ShiftDefinition) => !isHalfDayShiftCode(definition.code))
         .map((definition: ShiftDefinition) => ({
           ...definition,
           applicable_days: normalizeApplicableDays(definition.applicable_days),
@@ -1002,7 +991,6 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
       setRotation(rotRes.data.rules || null);
       setStaffingRules(staffingRes.data?.rules || []);
       setShiftDefaults(defaultsRes.data?.definitions || {});
-      if (shortNightRes.data?.options) setShortNightOptions(shortNightRes.data.options);
       setFairness(fairRes.data.rules || null);
       setPlanConfig(planRes.data.config || null);
       setExclusions((exclRes.data.exclusions || []).filter((entry: ShiftplanExclusion) => entry.is_active));
@@ -1013,10 +1001,8 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
         free_days_after_block: Number(entry.free_days_after_block ?? nextDbsConfig.freeDaysAfterBlock),
       })));
       setDbsConfig(nextDbsConfig);
-      setColoConfig({
-        ...nextColoConfig,
-        employeePool: nextColoConfig.employeePool.filter((employee) => loadedEmployees.includes(employee)),
-      });
+      // Unknown names stay in the pool (the check reports them), so that saving never drops somebody silently.
+      setColoConfig(nextColoConfig);
       setOvertimeConfig(extractOvertimeConfig(appSettingsRes.data || {}));
       setWishStrengths(extractWishStrengths(appSettingsRes.data || {}));
       setHealthIssues(Array.isArray(healthRes.data?.issues) ? healthRes.data.issues : []);
@@ -1026,7 +1012,9 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
         const rawModes = appSettingsRes.data?.['shiftplan.active_shift_modes'];
         setActiveShiftModes(typeof rawModes === 'string' ? JSON.parse(rawModes) : (rawModes || {}));
       } catch { setActiveShiftModes({}); }
+      setLoadFailed(false);
     } catch (error: any) {
+      setLoadFailed(true);
       showToast(error?.response?.data?.error || error.message, 'err');
     } finally {
       setLoading(false);
@@ -1167,26 +1155,6 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
       showToast(isGerman ? 'DBS gespeichert' : 'DBS saved');
     } catch (error: any) {
       showToast(error?.response?.data?.error || t("shiftAdmin.error"), 'err');
-    } finally {
-      setSaving('');
-    }
-  };
-
-  const saveShortNightOptions = async (override?: Partial<ShortNightOptions>) => {
-    setSaving('short-night');
-    const payload = { ...shortNightOptions, ...override };
-    try {
-      const { data } = await api.put('/shift-config/short-night-options', payload);
-      const next = data.options as ShortNightOptions;
-      setShortNightOptions(next);
-      setRotation((current) => current ? {
-        ...current,
-        short_night_mode_enabled: next.mode === 'SHORT_ONLY',
-        short_night_free_days_after: next.free_days_after,
-      } : current);
-      showToast(isGerman ? 'Kurze Nachtschicht gespeichert' : 'Short night shift saved');
-    } catch (error: any) {
-      showToast(error?.response?.data?.error || t('shiftAdmin.error'), 'err');
     } finally {
       setSaving('');
     }
@@ -1356,7 +1324,6 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
       // The hour-fairness slider (planConfig.fairness_priority) is the only switch for levelling hours.
       if (fairness) await api.put('/shift-config/fairness-rules', { ...fairness, balance_total_load: (planConfig?.fairness_priority ?? 80) > 0 });
       if (planConfig) await api.put('/shift-config/planning-config', planConfig);
-      await api.put('/shift-config/short-night-options', shortNightOptions);
       const shiftCode = String(dbsConfig.shiftCode || 'DBS').trim().toUpperCase() || 'DBS';
       await api.put('/app-settings', {
         'shiftplan.overtime_unlimited': overtimeConfig.unlimited,
@@ -1657,7 +1624,14 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
         </div>
       ) : null}
 
-      <nav aria-label={isGerman ? 'Einstellungsbereiche' : 'Settings areas'} className="liquid-tabbar grid gap-2 rounded-xl border border-border p-2 sm:grid-cols-2 xl:grid-cols-6">
+      {loadFailed ? (
+        <div role="alert" className="ops-notice tone-critical">
+          <span>{isGerman ? 'Die Einstellungen konnten nicht vollständig geladen werden. Speichern ist gesperrt, damit nichts überschrieben wird.' : 'The settings could not be loaded completely. Saving is blocked so that nothing is overwritten.'}</span>
+          <button type="button" onClick={() => void loadAll()}>{isGerman ? 'Neu laden' : 'Load again'}</button>
+        </div>
+      ) : null}
+
+      {!group ? <nav aria-label={isGerman ? 'Einstellungsbereiche' : 'Settings areas'} className="page-areas">
         {SETTINGS_GROUPS.map((group) => {
           const GroupIcon = group.icon;
           const active = activeGroup === group.id;
@@ -1668,26 +1642,22 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
               type="button"
               onClick={() => setActiveGroup(group.id)}
               aria-current={active ? 'page' : undefined}
-              className={`liquid-tab flex items-start gap-3 px-4 py-3 text-left ${active ? 'is-active' : ''}`}
             >
-              <GroupIcon className="mt-0.5 h-5 w-5 shrink-0 opacity-90" />
-              <span className="min-w-0">
-                <span className="flex items-center gap-2 text-sm font-semibold">
-                  {isGerman ? group.labelDe : group.labelEn}
-                  {badge > 0 ? <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">{badge}</span> : null}
-                </span>
-                <span className="mt-0.5 block text-xs font-normal leading-4 opacity-80">{isGerman ? group.descriptionDe : group.descriptionEn}</span>
+              <GroupIcon aria-hidden="true" />
+              <span>
+                <b>{isGerman ? group.labelDe : group.labelEn}{badge > 0 ? <em>{badge}</em> : null}</b>
+                <small>{isGerman ? group.descriptionDe : group.descriptionEn}</small>
               </span>
             </button>
           );
         })}
-      </nav>
+      </nav> : null}
 
       {activeGroup === 'overview' ? (
         <div className="space-y-4">
       <div className="rounded-3xl border border-sky-400/20 bg-sky-500/5 px-5 py-4">
         <div className="text-sm font-semibold text-foreground">{isGerman ? "Überblick und Prüfung" : "Overview and check"}</div>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">{isGerman ? "Die Prüfung zeigt Einstellungen, die sich widersprechen oder mit den Wünschen der Mitarbeitenden nicht zusammenpassen – bevor ein Plan erzeugt wird. Wähle oben den Bereich, den du ändern willst." : "The check shows settings that contradict each other or do not fit the wishes of the employees – before a plan is generated. Pick the area you want to change above."}</p>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">{isGerman ? "Die Prüfung zeigt Einstellungen, die sich widersprechen oder mit den Wünschen der Mitarbeitenden nicht zusammenpassen – bevor ein Plan erzeugt wird. Wähle im Menü den Bereich, den du ändern willst." : "The check shows settings that contradict each other or do not fit the wishes of the employees – before a plan is generated. Pick the area you want to change above."}</p>
       </div>
 
       <section className={`rounded-3xl border p-5 ${planningAuditErrors.length > 0 ? 'border-red-400/30 bg-red-500/10' : planningAuditWarnings.length > 0 ? 'border-amber-400/30 bg-amber-500/10' : 'border-emerald-400/30 bg-emerald-500/10'}`}>
@@ -2091,26 +2061,6 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
                 <input type="checkbox" checked={rotation.late_to_early_forbidden} onChange={(event) => setRotation({ ...rotation, late_to_early_forbidden: event.target.checked })} className="rounded border-white/20 bg-slate-950" />
                 <span className="flex items-center">{t("shiftAdmin.rotLateToEarlyForbidden")} <HelpTooltip textKey="shiftAdmin.helpRotLateToEarlyForbidden" t={t} /></span>
               </label>
-              <div className="rounded-2xl border border-violet-300/25 bg-violet-500/10 px-4 py-3 text-sm text-slate-100">
-                <label className="block">
-                  <span className="block font-medium">{isGerman ? 'Nachtplanungsmodell' : 'Night planning model'}<FieldHelp text={isGerman ? "Legt fest, wie Nachtschichten geplant werden: nur 7-Tage-Blöcke, nur kurze Blöcke oder beide Modelle zusammen." : "Sets how night shifts are planned: only seven-night blocks, only short blocks, or both models together."} /></span>
-                  <select value={shortNightOptions.mode} disabled={saving === 'short-night'} onChange={(event) => { const mode = event.target.value as ShortNightOptions['mode']; setShortNightOptions({ ...shortNightOptions, mode, enabled: mode !== 'SEVEN_DAY_ONLY' }); void saveShortNightOptions({ mode, enabled: mode !== 'SEVEN_DAY_ONLY' }); }} className="mt-2 w-full rounded-lg border border-violet-300/25 bg-slate-950/80 px-3 py-2 text-xs text-slate-100">
-                    <option value="SEVEN_DAY_ONLY">{isGerman ? 'Nur 7-Tage-Nachtblöcke' : 'Seven-night blocks only'}</option>
-                    <option value="SHORT_ONLY">{isGerman ? 'Nur kurze Nachtblöcke' : 'Short night blocks only'}</option>
-                    <option value="MIXED">{isGerman ? 'Beide Modelle parallel (7-Tage-Blöcke plus kurze Blöcke bis zur Maximalbesetzung)' : 'Both models in parallel (seven-night blocks plus short blocks up to the maximum staffing)'}</option>
-                  </select>
-                  <span className="mt-2 block text-xs text-slate-400">{isGerman
-                    ? `Im Parallelmodus erhalten Mitarbeitende mit 7-Tage-Wunsch einen vollständigen Nachtblock. Zusätzlich werden Mitarbeitende mit Kurzblock-Wunsch in Blöcken von bis zu ${shortNightOptions.series_days ?? 3} Nächten geplant, bis die Maximalbesetzung der Nachtschicht erreicht ist.`
-                    : `In parallel mode, employees preferring seven nights receive a full block. Employees preferring short blocks are additionally planned in blocks of up to ${shortNightOptions.series_days ?? 3} nights until the maximum night staffing is reached.`}</span>
-                </label>
-                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <label className="text-[10px] text-slate-400">{isGerman ? 'Start' : 'Start'}<FieldHelp text={isGerman ? "Die Beginnzeit der kurzen Nachtblöcke." : "The start time of the short night blocks."} /><input type="time" value={shortNightOptions.start_time} onChange={(event) => setShortNightOptions({ ...shortNightOptions, start_time: event.target.value })} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-xs text-slate-100" /></label>
-                  <label className="text-[10px] text-slate-400">{isGerman ? 'Ende' : 'End'}<FieldHelp text={isGerman ? "Die Endzeit der kurzen Nachtblöcke." : "The end time of the short night blocks."} /><input type="time" value={shortNightOptions.end_time} onChange={(event) => setShortNightOptions({ ...shortNightOptions, end_time: event.target.value })} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-xs text-slate-100" /></label>
-                  <label className="text-[10px] text-slate-400">{isGerman ? 'Frei danach' : 'Days off'}<FieldHelp text={isGerman ? "Freie Tage nach einem kurzen Nachtblock. 0 = keine zusätzlichen freien Tage." : "Days off after a short night block. 0 = no extra days off."} /><input type="number" min="0" max="14" value={shortNightOptions.free_days_after} onChange={(event) => setShortNightOptions({ ...shortNightOptions, free_days_after: Math.max(0, Number.parseInt(event.target.value, 10) || 0) })} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-xs text-slate-100" /></label>
-                  <label className="text-[10px] text-slate-400">{isGerman ? 'Länge kurzer Nachtblöcke (Tage)' : 'Length of short night blocks (days)'}<FieldHelp text={isGerman ? "Wie viele Nächte ein kurzer Nachtblock am Stück umfasst, von 1 bis 7." : "How many nights a short night block contains in a row, from 1 to 7."} /><input type="number" min="1" max="7" value={shortNightOptions.series_days ?? 3} onChange={(event) => setShortNightOptions({ ...shortNightOptions, series_days: Math.max(1, Math.min(7, Number.parseInt(event.target.value, 10) || 3)) })} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950/70 px-2 py-1 text-xs text-slate-100" /></label>
-                </div>
-                <p className="mt-2 text-[10px] leading-4 text-violet-100/75">{isGerman ? `N und NK teilen sich dieselbe Obergrenze: maximal ${normalNightStaffCap || '—'} Personen pro Nacht. Die Grenze änderst du bei der normalen Nachtschicht N.` : `N and NK share one cap: at most ${normalNightStaffCap || '—'} people per night. Change the cap on the regular N shift.`}</p>
-              </div>
             </div>
 
             {/* ── Overtime sub-section ── */}
@@ -3034,15 +2984,19 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
         </div>
       ) : null}
 
-      {/* ── One central save for the whole page ── */}
-      <div className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-slate-950/90 px-4 py-3 shadow-lg backdrop-blur">
+      {/* Both areas save on their own; they stay mounted so that unsaved changes survive a change of the area. */}
+      <div hidden={activeGroup !== 'optimization'}><OptimizationSettings isGerman={isGerman} writable={canWrite('shiftplan_control')} /></div>
+      <div hidden={activeGroup !== 'people'}><PeopleRules isGerman={isGerman} writable={canWrite('shiftplan_control')} /></div>
+
+      {/* ── One central save for the other areas ── */}
+      <div hidden={activeGroup === 'optimization' || activeGroup === 'people'} className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-slate-950/90 px-4 py-3 shadow-lg backdrop-blur">
         <div className={`flex items-center gap-2 text-sm ${lastSavedAt ? 'text-emerald-300' : 'text-slate-400'}`}>
           {lastSavedAt ? <CheckCircle2 className="h-4 w-4" /> : null}
           {lastSavedAt
             ? (isGerman ? `Zuletzt gespeichert: ${lastSavedAt.toLocaleTimeString('de-DE')}` : `Last saved: ${lastSavedAt.toLocaleTimeString('en-US')}`)
             : (isGerman ? 'Änderungen werden erst mit „Alle Einstellungen speichern“ übernommen (Ausnahme: Regeln und Hinweise werden sofort gespeichert).' : 'Changes apply only after “Save all settings” (exceptions: rules and notes save immediately).')}
         </div>
-        <button onClick={() => void saveEverything()} disabled={saving === 'all' || loading} className="inline-flex items-center gap-2 rounded-2xl bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:opacity-50">
+        <button onClick={() => void saveEverything()} disabled={saving === 'all' || loading || loadFailed} className="inline-flex items-center gap-2 rounded-2xl bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:opacity-50">
           <Save className="h-4 w-4" />
           {saving === 'all' ? (isGerman ? 'Speichert…' : 'Saving…') : (isGerman ? 'Alle Einstellungen speichern' : 'Save all settings')}
         </button><FieldHelp text={isGerman ? "Speichert alle Einstellungen aller Bereiche auf einmal. Regeln und Hinweise werden bereits sofort gespeichert." : "Saves the settings of all areas at once. Rules and notes are already saved immediately."} />
@@ -3058,12 +3012,6 @@ export function ShiftPlanningSettingsPanel({ embedded = false }: { embedded?: bo
         icon={<Settings2 className="h-6 w-6 text-blue-400" />}
         title={t("shiftAdmin.title")}
         subtitle={t("shiftAdmin.subtitle")}
-      />
-      <EnterpriseFeatureHero
-        tone="emerald"
-        eyebrow={t("shiftAdmin.subtitle")}
-        title={t("shiftAdmin.title")}
-        description={t("shiftAdmin.subtitle")}
       />
       {content}
     </EnterprisePageShell>

@@ -212,13 +212,19 @@ export default function Shiftplan() {
     const element = monthBarRef.current;
     const root = document.documentElement;
     if (!element) return undefined;
-    const apply = () => root.style.setProperty("--shiftplan-month-bar", `${Math.ceil(element.getBoundingClientRect().height)}px`);
+    const scroller = element.closest<HTMLElement>(".odin-go-workspace-main") ?? root;
+    const apply = () => {
+      root.style.setProperty("--shiftplan-month-bar", `${Math.ceil(element.getBoundingClientRect().height)}px`);
+      root.style.setProperty("--plan-view", `${scroller.clientWidth}px`);
+    };
     apply();
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(apply) : null;
     observer?.observe(element);
+    observer?.observe(scroller);
     return () => {
       observer?.disconnect();
       root.style.removeProperty("--shiftplan-month-bar");
+      root.style.removeProperty("--plan-view");
     };
   }, []);
   const setSharedPlanningMonth = usePlanningDateStore((state) => state.setMonth);
@@ -1263,6 +1269,7 @@ export default function Shiftplan() {
       }
     } catch (err) {
       console.error("LOAD SCHEDULE ERROR:", err);
+      toast.error(isGerman ? "Der Dienstplan konnte nicht geladen werden. Bitte lade die Seite neu." : "The shift plan could not be loaded. Please reload the page.");
     } finally {
       setLoading(false);
     }
@@ -1761,22 +1768,20 @@ export default function Shiftplan() {
     <EnterprisePageShell className="shiftplan-enterprise pb-20 overflow-visible">
       {/* HEADER */}
       <EnterpriseHeader
-        title={t("shiftplan.title")}
-        icon={<Calendar className="w-5 h-5 text-indigo-400" />}
+        title={`${t("shiftplan.title")} ${activeMonthLabel}`}
+        subtitle={<>
+          {Object.keys(visibleSchedule).length} {isGerman ? "Mitarbeitende" : "people"}
+          {manualEmployees.length > 0 ? ` · ${manualEmployees.length} ${isGerman ? "von Hand ergänzt" : "added by hand"}` : ""}
+          {" · "}<ShiftplanUploadStatus />
+        </>}
         rightContent={
           <div className="flex items-center gap-2 flex-wrap">
-            <ShiftplanUploadStatus />
-            <div className="flex flex-wrap items-center gap-1.5" aria-label="Farblegende Schichten">
-              {SHIFT_COLOR_LEGEND.map((item) => <span key={item.kind} style={getShiftKindStyle(item.kind)} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-bold"><strong>{item.code}</strong><span className="hidden 2xl:inline">{item.label}</span></span>)}
-              <ColoLegend isGerman={isGerman} />
-            </div>
-            <div className="theme-divider mx-1 h-5 w-px" />
             {/* FEIERTAGE BUTTON: left-click toggles overlay, right-click shows list */}
             <div className="relative">
               <Button
-                variant={showHolidayOverlay ? "default" : "secondary"}
+                variant={showHolidayOverlay ? "default" : "outline"}
                 size="sm"
-                className={`h-7 px-3 text-[11px] font-bold tracking-wider uppercase ${showHolidayOverlay ? 'bg-indigo-600/80 hover:bg-indigo-600 text-white border-transparent' : 'theme-toolbar-button border border-border bg-background/85 text-foreground shadow-sm hover:bg-accent'}`}
+                aria-pressed={showHolidayOverlay}
                 onClick={handleToggleHolidayOverlay}
                 onContextMenu={(e) => { e.preventDefault(); setHolidayListOpen(true); }}
                 title={t("shiftplan.holidayTooltip")}
@@ -1786,12 +1791,10 @@ export default function Shiftplan() {
               <FieldHelp text={isGerman ? "Blendet die Feiertage im Plan ein oder aus. Ein Rechtsklick zeigt die Liste aller Feiertage des Monats." : "Shows or hides public holidays in the plan. A right-click shows the list of all holidays of the month."} />
             </div>
 
-            <div className="theme-divider mx-1 h-5 w-px" />
-
             <Button
-              variant={warningsVisible ? "default" : "secondary"}
+              variant={warningsVisible ? "default" : "outline"}
               size="sm"
-              className={`h-7 px-3 text-[11px] font-bold tracking-wider uppercase ${warningsVisible ? 'bg-red-500/80 hover:bg-red-500 text-white border-transparent' : 'theme-toolbar-button border border-border bg-background/85 text-foreground shadow-sm hover:bg-accent'}`}
+              aria-pressed={warningsVisible}
               onClick={handleToggleWarnings}
               onContextMenu={(event) => {
                 event.preventDefault();
@@ -1799,14 +1802,14 @@ export default function Shiftplan() {
               }}
               title={t("shiftplan.warningsTooltip")}
             >
-              {warningsVisible ? t("shiftplan.warningsOn") : t("shiftplan.warnings")}
+              {warningsVisible ? t("shiftplan.warningsOn") : t("shiftplan.warnings")}{issueCounts.total > 0 ? ` (${issueCounts.total})` : ""}
             </Button>
             <FieldHelp text={isGerman ? "Zeigt oder versteckt die Warnungen im Plan, zum Beispiel bei Unterbesetzung. Ein Rechtsklick öffnet die Übersicht aller Warnungen." : "Shows or hides warnings in the plan, for example for understaffing. A right-click opens the overview of all warnings."} />
 
             <Button
-              variant={hiddenPanelVisible ? "default" : "secondary"}
+              variant={hiddenPanelVisible ? "default" : "outline"}
               size="sm"
-              className={`h-7 px-3 text-[11px] font-bold tracking-wider uppercase ${hiddenPanelVisible ? 'bg-sky-600/80 hover:bg-sky-600 text-white border-transparent' : 'theme-toolbar-button border border-border bg-background/85 text-foreground shadow-sm hover:bg-accent'}`}
+              aria-pressed={hiddenPanelVisible}
               onClick={handleToggleHiddenPanel}
             >
               {hiddenPanelVisible ? `${t("shiftplan.hiddenOn")}: ${hiddenEmployees.size}` : `${t("shiftplan.hidden")} (${hiddenEmployees.size})`}
@@ -1815,23 +1818,21 @@ export default function Shiftplan() {
 
             {user.isAdmin && (<>
               <Button
-                variant="secondary"
+                variant="outline"
                 size="sm"
-                className="h-7 px-3 text-[11px] font-bold tracking-wider uppercase"
                 onClick={() => setSickVisibilityOpen(true)}
                 title={isGerman ? "Wer Krankmeldungen sehen darf und Mitteilungen erhält" : "Who can see sick leave and receives notifications"}
               >
-                {isGerman ? "Krank-Sicht" : "Sick access"}
+                {isGerman ? "Krankmeldungen" : "Sick leave"}
               </Button>
               <FieldHelp text={isGerman ? "Legt fest, wer Krankmeldungen sehen darf und wer dazu Mitteilungen erhält." : "Sets who can see sick leave and who receives notifications about it."} />
             </>)}
 
             {canEdit && (
               <>
-                <div className="theme-divider mx-1 h-5 w-px" />
                 <Button
                   size="sm"
-                  className="h-7 px-3 text-[11px] font-bold tracking-wider uppercase bg-green-600/80 hover:bg-green-600 text-white disabled:opacity-50"
+                  className="bg-primary text-white disabled:opacity-50"
                   onClick={saveChanges}
                   disabled={!isDirty || loading}
                 >
@@ -1840,8 +1841,6 @@ export default function Shiftplan() {
                 <FieldHelp text={isGerman ? "Speichert alle Änderungen am Dienstplan dieses Monats. Der Button ist nur aktiv, wenn es ungespeicherte Änderungen gibt." : "Saves all changes to this month's shift plan. The button is only active when there are unsaved changes."} />
               </>
             )}
-
-            <div className="theme-divider mx-1 h-5 w-px" />
 
             {user.isAdmin && (
               <ShiftImportDialog
@@ -1856,67 +1855,19 @@ export default function Shiftplan() {
         }
       />
 
-      <div className="shiftplan-command-center overflow-hidden rounded-xl border border-border bg-card p-5 shadow-sm">
-        <div className="relative overflow-hidden rounded-lg border border-border bg-card px-5 py-5">
-          <div className="relative grid gap-5 lg:grid-cols-[1.35fr_0.95fr] lg:items-end">
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-[0.24em] theme-text-soft">
-                {isGerman ? "Planungszentrale" : "Planning Deck"}
-              </div>
-              <h2 className="mt-3 text-[32px] font-bold tracking-tight theme-text-strong">
-                {activeMonthLabel}
-              </h2>
-              <p className="mt-3 max-w-2xl text-sm leading-7 theme-text-muted">
-                {isGerman
-                  ? "Monatsplanung, Warnlagen und operative Eingriffe liegen in einer kompakten Steuerbuehne vor dir."
-                  : "Monthly planning, warning pressure and operational interventions are unified in one control stage."}
-              </p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border border-border bg-muted/45 px-4 py-3">
-                <div className="text-[10px] font-bold uppercase tracking-[0.24em] theme-text-soft">{isGerman ? "Mitarbeiter" : "Crew"}</div>
-                <div className="mt-2 text-sm font-black theme-text-strong">{Object.keys(visibleSchedule).length}</div>
-              </div>
-              <div className="rounded-lg border border-border bg-muted/45 px-4 py-3">
-                <div className="text-[10px] font-bold uppercase tracking-[0.24em] theme-text-soft">{isGerman ? "Risiken" : "Risks"}</div>
-                <div className="mt-2 text-sm font-black theme-text-strong">{issueCounts.total}</div>
-              </div>
-              <div className="rounded-lg border border-border bg-muted/45 px-4 py-3">
-                <div className="text-[10px] font-bold uppercase tracking-[0.24em] theme-text-soft">{isGerman ? "Manuell" : "Manual"}</div>
-                <div className="mt-2 text-sm font-black theme-text-strong">{manualEmployees.length}</div>
-              </div>
-            </div>
-          </div>
-          <div className="mt-5 grid gap-3">
-            <div className="rounded-lg border border-border bg-background/75 px-4 py-4">
-              <div className="text-[10px] font-bold uppercase tracking-[0.24em] theme-text-soft">{isGerman ? "Signalstatus" : "Signal state"}</div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <span className="inline-flex items-center rounded-full border border-amber-400/22 bg-amber-500/10 px-3 py-1 text-[11px] font-semibold text-amber-100">{issueCounts.understaffWarning} {isGerman ? "Warnungen" : "warnings"}</span>
-                <span className="inline-flex items-center rounded-full border border-rose-400/22 bg-rose-500/10 px-3 py-1 text-[11px] font-semibold text-rose-100">{issueCounts.understaffCritical + issueCounts.highOther} {isGerman ? "kritisch" : "critical"}</span>
-                <span className="inline-flex items-center rounded-full border border-cyan-400/22 bg-cyan-500/10 px-3 py-1 text-[11px] font-semibold text-cyan-100">{hiddenEmployees.size} {isGerman ? "ausgeblendet" : "hidden"}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
       {/* ── PLAN VIEW ── */}
       {(<>
 
       {/* MONTH NAVIGATION: sticks to the top while scrolling (the date header sticks right below it) */}
-      <div ref={monthBarRef} className="sticky top-0 z-[60] rounded-2xl bg-background/90 backdrop-blur-md">
-      <EnterpriseCard className="theme-glass-panel relative flex items-center justify-center px-4! py-2!" noPadding={false}>
-        <div className="theme-glass-inset absolute left-4 flex items-center gap-2 rounded-md border p-1">
-          <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => handleShiftplanYearChange(-1)}>
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <span className="min-w-12 text-center text-sm font-bold text-foreground">{selectedYear}</span>
-          <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => handleShiftplanYearChange(1)}>
-            <ChevronRight className="h-4 w-4" />
-          </Button>
+      <div ref={monthBarRef} className="plan-bar sticky top-0 z-[60]">
+      <div className="plan-months">
+        <div className="plan-year">
+          <button type="button" aria-label={isGerman ? "Vorheriges Jahr" : "Previous year"} onClick={() => handleShiftplanYearChange(-1)}><ChevronLeft /></button>
+          <span>{selectedYear}</span>
+          <button type="button" aria-label={isGerman ? "Nächstes Jahr" : "Next year"} onClick={() => handleShiftplanYearChange(1)}><ChevronRight /></button>
         </div>
 
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar mask-gradient-x">
+        <div className="plan-month-list">
           {Array.from({ length: 12 }).map((_, idx) => {
             const label = formatMonthLabel(selectedYear, idx + 1, locale);
             const active = idx === selectedMonthIndex;
@@ -1932,23 +1883,16 @@ export default function Shiftplan() {
                 key={idx}
                 data-plan={hasData ? "yes" : "no"}
                 onClick={() => handleShiftplanMonthSelect(idx)}
-                className={`
-                            liquid-tab inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold whitespace-nowrap rounded-md border
-                            ${hasData
-                              ? `border-emerald-500/50 bg-emerald-500/10 text-emerald-300 ${active ? "bg-emerald-500/25 ring-1 ring-emerald-400/60" : ""}`
-                              : `border-red-500/50 bg-red-500/10 text-red-300 ${active ? "bg-red-500/25 ring-1 ring-red-400/60" : ""}`}
-                            ${active ? "is-active" : ""}
-                          `}
+                aria-current={active}
                 title={hasData ? undefined : (isGerman ? "Noch kein Plan für diesen Monat" : "No plan for this month yet")}
               >
-                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${hasData ? "bg-emerald-500" : "bg-red-500"}`} />
                 {label.split(" ")[0]}
               </button>
             );
           })}
         </div>
-      </EnterpriseCard>
-      <ShiftTimeLegend shiftTimes={shiftTimes} showTitle className="px-4 pb-2 pt-1.5" />
+      </div>
+      <ShiftTimeLegend shiftTimes={shiftTimes} full isGerman={isGerman} />
       </div>
 
       {false && viewMode === "month" && (
@@ -2123,7 +2067,7 @@ export default function Shiftplan() {
       <SickVisibilityDialog open={sickVisibilityOpen} onClose={() => setSickVisibilityOpen(false)} isGerman={isGerman} />
 
       {/* MAIN CONTENT */}
-      <EnterpriseCard noPadding className="flex-1 min-h-0 relative flex flex-col overflow-visible">
+      <EnterpriseCard noPadding className="plan-card flex-1 min-h-0 relative flex flex-col overflow-visible">
         {viewMode === "month" && (
           <>
             {isPlaceholderMonth ? (

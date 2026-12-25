@@ -5,6 +5,7 @@ import pool from '../db.js';
 import { generateShiftPlan } from '../routes/shiftplanControl.js';
 import { alignBoundaryWeeks, planWeekCodes } from '../lib/weekConsistency.js';
 import { createFakePlanningDb } from './helpers/fakePlanningDb.js';
+import { holidaysForAll } from './helpers/holidaysForAll.js';
 
 const hasCode = (code) => ['E1', 'E2', 'L1', 'L2', 'E1SA', 'E2SA', 'E1WE', 'E2WE', 'L1WE'].includes(code);
 const week = (...codes) => codes.map((code, offset) => ({ offset, code })).filter((cell) => cell.code);
@@ -44,7 +45,7 @@ test('generated plans: no weekend code without weekend, no SA without Saturday, 
   db.preferences = names.map((name, index) => ({
     user_id: 900 + index, first_name: 'Test', last_name: `Person ${String(index).padStart(2, '0')}`, provisioned_employee_name: name,
     preferred_shifts: [], unwanted_shifts: [], blocked_days: [], preferred_holidays: [], preferred_days: [],
-    max_nights_per_month: null, max_weekends_per_month: null, night_model: 'SEVEN_DAY', monthly_preferences: {}, preferred_colleagues: [],
+    max_nights_per_month: null, max_weekends_per_month: null, monthly_preferences: {}, preferred_colleagues: [],
   }));
   db.settings.set('shiftplan.dbs_enabled', 'false');
   const problems = [];
@@ -85,10 +86,10 @@ test('Christmas weekend is staffed like a holiday: early and late shifts on 25.1
   db.preferences = names.map((name, index) => ({
     user_id: 900 + index, first_name: 'Test', last_name: `Person ${String(index).padStart(2, '0')}`, provisioned_employee_name: name,
     preferred_shifts: [], unwanted_shifts: [], blocked_days: [], preferred_holidays: [], preferred_days: [],
-    max_nights_per_month: null, max_weekends_per_month: index % 4 === 0 ? 1 : null, night_model: 'SEVEN_DAY', monthly_preferences: {}, preferred_colleagues: [],
+    max_nights_per_month: null, max_weekends_per_month: index % 4 === 0 ? 1 : null, monthly_preferences: {}, preferred_colleagues: [],
   }));
   db.settings.set('shiftplan.dbs_enabled', 'false');
-  const result = await generateShiftPlan(2027, 12, 31, 'test', {});
+  const result = await generateShiftPlan(2027, 12, 31, 'test', holidaysForAll());
   const count = (day, pattern) => result.shifts.filter((shift) => shift.day === day && pattern.test(shift.shift_code)).length;
   console.log(`CHRISTMAS 25.12. early ${count(25, /^E/)} late ${count(25, /^L/)} | 26.12. early ${count(26, /^E/)} late ${count(26, /^L/)}`);
   assert.ok(count(25, /^E/) >= 4, '1. Weihnachtstag: early shift staffed');

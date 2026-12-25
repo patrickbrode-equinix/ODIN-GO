@@ -1,0 +1,53 @@
+/* Drafts and "Create a plan": only what the shared building blocks do not offer. */
+
+/* the way of a draft to the valid plan */
+.draft-progress { display: flex; flex-wrap: wrap; gap: 8px 0; margin: 2px 0; padding: 0; list-style: none; }
+.draft-progress li { display: flex; align-items: center; gap: 9px; color: var(--ds-text-2); font-size: 14px; font-weight: 550; white-space: nowrap; }
+.draft-progress li + li::before { content: ""; width: clamp(14px, 2.4vw, 38px); height: 2px; margin: 0 3px 0 12px; border-radius: 2px; background: var(--ds-border-strong); }
+.draft-progress li:not([data-state="next"])::before { background: var(--fill-good); }
+.draft-progress i { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border: 2px solid var(--ds-border-strong); border-radius: 50%; }
+.draft-progress i svg { width: 12px; height: 12px; stroke-width: 3.4; color: var(--ds-surface); }
+.draft-progress [data-state="done"] i { border-color: var(--fill-good); background: var(--fill-good); }
+.draft-progress [data-state="now"] { color: var(--ds-text); font-weight: 660; }
+.draft-progress [data-state="now"] i { border: 6px solid var(--ds-accent); }
+
+/* choosing the period: twelve months, a quarter is half a row */
+.gen-page .gen-card { gap: 20px; }
+.gen-year { font: 680 22px/1 var(--ds-font-display); font-variant-numeric: tabular-nums; }
+.gen-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.gen-grid button { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; min-height: 78px; padding: 14px 16px; border: 1.5px solid var(--ds-border); border-radius: 14px; background: var(--ds-surface-2); color: var(--ds-text); font: 500 14px/1.35 var(--ds-font-sans); text-align: left; cursor: pointer; transition: transform .18s ease-out; }
+.gen-grid button:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--ds-border-strong); }
+.gen-grid button:disabled { cursor: default; }
+.gen-grid button[aria-pressed="true"] { border-color: var(--ds-accent); background: var(--ds-accent-soft); }
+.gen-grid b { font: 650 17px/1.25 var(--ds-font-display); letter-spacing: -.01em; }
+.gen-grid small { display: inline-flex; align-items: center; gap: 7px; color: var(--ds-text-2); font-size: 13.5px; }
+.gen-grid i { width: 9px; height: 9px; flex: none; border: 2px solid var(--ds-text-3); border-radius: 50%; }
+.gen-grid [data-state="valid"] i { border-color: var(--fill-good); background: var(--fill-good); }
+.gen-grid [data-state="draft"] i { border-color: var(--fill-info); background: var(--fill-info); }
+.gen-note { display: flex; align-items: flex-start; gap: 10px; margin: 0; color: var(--ds-text-2); }
+.gen-note svg { width: 19px; height: 19px; flex: none; margin-top: 2px; color: var(--ds-accent); }
+.gen-page .ops-btn.is-large { min-height: 52px; padding-inline: 24px; font-size: 16px; }
+.gen-page select.ops-input { text-overflow: ellipsis; }
+.gen-results { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.gen-results > li { display: flex; flex-direction: column; gap: 10px; padding: 16px 0; border-top: 1px solid var(--ds-border); }
+.gen-results .draft-head-title b { font: 650 17px/1.3 var(--ds-font-display); }
+.gen-people small { color: var(--ds-text-2); font-weight: 500; }
+.gen-basis-end { padding-top: 16px; }
+
+/* the days a hint points at */
+.plan-table .plan-days th.is-pointed { background: color-mix(in srgb, var(--fill-warning) 38%, var(--ds-surface)); }
+
+.ops-dialog:has(.ops-question) { width: min(520px, 100%); }
+.ops-question { margin: 0; color: var(--ds-text-2); font-size: 15.5px; line-height: 1.55; }
+
+@media (max-width: 1000px) { .gen-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .gen-grid { gap: 8px; }
+  .gen-grid button { min-height: 66px; padding: 10px; }
+  .gen-grid b { font-size: 15px; }
+  .gen-grid small { gap: 5px; font-size: 12.5px; }
+  .draft-progress { gap: 6px 14px; }
+  .draft-progress li + li::before { display: none; }
+  .gen-page .ops-btn.is-large { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .gen-grid button { transition: none; } .gen-grid button:hover:not(:disabled) { transform: none; } }

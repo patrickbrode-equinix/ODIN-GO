@@ -48,11 +48,8 @@ describe("computeUnderstaffWarnings", () => {
     expect(monday(scheduleFor(17, ["N", "N", "N", "N", "N"]), nightDefs)).toHaveLength(0);
   });
 
-  it("does not double count N and NK definitions and counts both codes as night", () => {
-    const defs: StaffingDefinitionLike[] = [
-      ...nightDefs,
-      { code: "NK", shift_type: "night", max_staff: 5, applicable_days: [], is_active: true },
-    ];
+  it("counts the retired short night code of old plans as a night shift", () => {
+    const defs = nightDefs;
     const result = monday(scheduleFor(17, ["N", "N", "N", "NK"]), defs);
     expect(result).toHaveLength(1);
     expect(result[0].max).toBe(5);
@@ -62,10 +59,10 @@ describe("computeUnderstaffWarnings", () => {
 
   it("uses the largest night max when no N definition exists", () => {
     const defs: StaffingDefinitionLike[] = [
-      { code: "NK", shift_type: "night", max_staff: 3, is_active: true },
+      { code: "NA", shift_type: "night", max_staff: 3, is_active: true },
       { code: "NX", shift_type: "night", max_staff: 4, is_active: true },
     ];
-    const result = monday(scheduleFor(17, ["NK", "NK"]), defs);
+    const result = monday(scheduleFor(17, ["NA", "NA"]), defs);
     expect(result[0].max).toBe(4);
   });
 

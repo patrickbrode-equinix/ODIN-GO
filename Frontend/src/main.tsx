@@ -7,6 +7,8 @@ import ReactDOM from "react-dom/client";
 /* GLOBAL STYLES                                   */
 /* ------------------------------------------------ */
 import "./styles/globals.css";
+import "./styles/ops.css";
+import "./styles/shell.css";
 
 /* ------------------------------------------------ */
 /* ROOT APP + PROVIDERS                            */

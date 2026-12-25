@@ -20,10 +20,10 @@ if (!/^[a-z0-9-]+$/.test(runName)) throw new Error('Invalid run name');
 const months = ['2027-01', '2027-02', '2027-03'];
 
 function profile(index) {
-  const common = { preferred_shifts: [], unwanted_shifts: [], preferred_days: [], blocked_days: [], preferred_holidays: [], max_nights_per_month: 7, max_weekends_per_month: 2, night_model: 'SEVEN_DAY', monthly_preferences: {} };
+  const common = { preferred_shifts: [], unwanted_shifts: [], preferred_days: [], blocked_days: [], preferred_holidays: [], max_nights_per_month: 7, max_weekends_per_month: 2, monthly_preferences: {} };
   if (index < 8) return { ...common, group: 'Frühdienst', preferred_shifts: [index % 2 ? 'E2' : 'E1'], unwanted_shifts: ['N'], blocked_days: index % 3 === 0 ? [6, 0] : [3], max_nights_per_month: 0, max_weekends_per_month: index % 3 === 0 ? 0 : 1 };
   if (index < 16) return { ...common, group: 'Spätdienst', preferred_shifts: [index % 2 ? 'L2' : 'L1'], unwanted_shifts: ['N'], blocked_days: index % 2 ? [0] : [6, 0], max_nights_per_month: 0, max_weekends_per_month: index % 2 ? 1 : 0 };
-  if (index < 28) return { ...common, group: 'Nachtdienst', preferred_shifts: ['N'], night_model: index % 2 ? 'SHORT' : 'SEVEN_DAY', max_nights_per_month: index % 3 ? 7 : 3, blocked_days: index % 4 === 0 ? [0] : [], preferred_holidays: index % 3 === 0 ? ['Neujahr'] : [] };
+  if (index < 28) return { ...common, group: 'Nachtdienst', preferred_shifts: ['N'], max_nights_per_month: index % 3 ? 7 : 3, blocked_days: index % 4 === 0 ? [0] : [], preferred_holidays: index % 3 === 0 ? ['Neujahr'] : [] };
   if (index < 32) return { ...common, group: 'Früh/Spät gemischt', preferred_shifts: ['E2', 'L2'], unwanted_shifts: ['N'], preferred_days: [1, 2, 3, 4, 5], blocked_days: [6, 0], max_nights_per_month: 0, max_weekends_per_month: 0 };
   if (index < 36) return { ...common, group: 'Monatlicher Wechsel', preferred_shifts: ['E1'], unwanted_shifts: ['N'], monthly_preferences: { '2027-02': { preferred_shifts: ['L1'], unwanted_shifts: ['E2'] }, '2027-03': { preferred_shifts: ['E2', 'L2'], unwanted_shifts: ['L1'] } }, max_nights_per_month: 0, max_weekends_per_month: 1 };
   return { ...common, group: 'Flexibel mit Limits', unwanted_shifts: index % 2 ? ['L2'] : [], preferred_holidays: ['Neujahr'], max_nights_per_month: index % 2 ? 3 : 0, max_weekends_per_month: index % 2 ? 1 : 0, blocked_days: index % 2 ? [2] : [0] };
@@ -41,7 +41,6 @@ function preferenceCode(code) {
   const value = String(code).toUpperCase();
   if (value === 'E1SA' || value === 'E1WE') return 'E1';
   if (value === 'L1WE') return 'L1';
-  if (value === 'NK') return 'N';
   return value;
 }
 function audit(result, month) {
@@ -79,7 +78,6 @@ function audit(result, month) {
     let streak = 0;
     let longestNightRun = 0;
     for (let day = 1; day <= new Date(year, mon, 0).getDate(); day++) { streak = nightDays.includes(day) ? streak + 1 : 0; longestNightRun = Math.max(streak, longestNightRun); }
-    if (employee.night_model === 'SHORT' && longestNightRun > 3) violations.push({ employee: employee.name, month, reason: `SHORT-Nachtblock ${longestNightRun}/3` });
     return { employee: employee.name, group: employee.group, month, preferred, unwanted, blockedDays: employee.blocked_days, shifts: shifts.length, preferredMatches, nights: nightDays.length, weekendBlocks: weekends.size, longestNightRun, hours: result.fairness[employee.name]?.actualHours || 0, target: result.fairness[employee.name]?.targetHours || 0, assignments: shifts.map(shift => `${shift.day}:${shift.shift_code}`).join(' ') };
   });
   const duplicateDays = result.shifts.map(shift => `${shift.employee_name}|${shift.day}`);
@@ -96,7 +94,6 @@ function audit(result, month) {
       const code = preferenceCode(suggestion.shiftCode);
       const record = reason => violations.push({ employee: employee.name, month, reason: `Ersatzvorschlag: ${reason}` });
       if (unwanted.includes(code) || (preferred.length && !preferred.includes(code))) record('Schichtwunsch verletzt');
-      if (code === 'N' && employee.night_model === 'SHORT' && suggestion.coverageDays.length > 3) record('SHORT-Nachtblock zu lang');
       for (const day of suggestion.coverageDays || []) {
         const date = new Date(Date.UTC(year, mon - 1, day));
         const dateKey = date.toISOString().slice(0, 10);
@@ -122,9 +119,9 @@ try {
       [employee.name.split(' ')[0], `sim${employee.index + 1}@simulation.invalid`, `sim${employee.index + 1}`]);
     employee.id = rows[0].id;
     await pool.query(
-      `INSERT INTO employee_preferences (user_id, preferred_shifts, unwanted_shifts, preferred_days, blocked_days, preferred_holidays, max_nights_per_month, max_weekends_per_month, night_model, monthly_preferences)
-       VALUES ($1,$2::jsonb,$3::jsonb,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8,$9,$10::jsonb)`,
-      [employee.id, JSON.stringify(employee.preferred_shifts), JSON.stringify(employee.unwanted_shifts), JSON.stringify(employee.preferred_days), JSON.stringify(employee.blocked_days), JSON.stringify(employee.preferred_holidays), employee.max_nights_per_month, employee.max_weekends_per_month, employee.night_model, JSON.stringify(employee.monthly_preferences)]);
+      `INSERT INTO employee_preferences (user_id, preferred_shifts, unwanted_shifts, preferred_days, blocked_days, preferred_holidays, max_nights_per_month, max_weekends_per_month, monthly_preferences)
+       VALUES ($1,$2::jsonb,$3::jsonb,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8,$9::jsonb)`,
+      [employee.id, JSON.stringify(employee.preferred_shifts), JSON.stringify(employee.unwanted_shifts), JSON.stringify(employee.preferred_days), JSON.stringify(employee.blocked_days), JSON.stringify(employee.preferred_holidays), employee.max_nights_per_month, employee.max_weekends_per_month, JSON.stringify(employee.monthly_preferences)]);
     for (const month of months) await pool.query('INSERT INTO manual_shiftplan_employees (month, employee_name, created_by) VALUES ($1,$2,$3)', [formatShiftMonthLabel(...month.split('-').map(Number)), employee.name, 'preference-simulation']);
   }
   for (const absence of absences) await pool.query("INSERT INTO absences (employee_name, start_date, end_date, type, note) VALUES ($1,$2,$3,'VACATION','Simulation')", [absence.name, absence.start, absence.end]);
@@ -157,7 +154,7 @@ try {
     '| Lauf | Monat | Zuweisungen | Mitarbeiter mit Diensten | Wunschverletzungen |', '|---|---|---:|---:|---:|',
     ...['monthly', 'quarter', 'stress'].flatMap(type => report[type].map(row => `| ${type} | ${row.month} | ${row.assignments} | ${row.employeesAssigned}/40 | ${row.violations.length} |`)), '',
     `Gesamte Wunschverletzungen: **${report.totalViolations}**`, '', '## Grenzen', '',
-    'Geprüft wurden Schichtauswahl einschließlich Monatswünschen, unerwünschte Schichten, gesperrte Wochentage, Urlaub, freier Neujahrstag, individuelle Nacht-/Wochenendgrenzen, kurze Nachtblöcke und Ersatzvorschläge. Kollegenwünsche und COLO-Aufgaben waren nicht Teil dieses Szenarios.', '',
+    'Geprüft wurden Schichtauswahl einschließlich Monatswünschen, unerwünschte Schichten, gesperrte Wochentage, Urlaub, freier Neujahrstag, individuelle Nacht-/Wochenendgrenzen und Ersatzvorschläge. Kollegenwünsche und COLO-Aufgaben waren nicht Teil dieses Szenarios.', '',
     'Wünsche haben bei aktivierter Wunschberücksichtigung Vorrang vor Sollstunden und Besetzungszielen. Ruhezeiten und Abwesenheiten gelten zusätzlich. Unlösbare Wünsche führen zu offenen Diensten bzw. ausgewiesenen Sollstunden-Konflikten, nicht zur Garantie vollständiger Besetzung.', '',
     'Sim19 und Sim25 wünschen ausschließlich Nächte im Sieben-Tage-Modell, begrenzen ihre Nächte aber auf drei pro Monat. Ein vollständiger Block ist damit unmöglich; diese Mitarbeiter erhalten im regulären Szenario keine Dienste. Keine automatische Änderung ihres Modells oder ihrer Schichtwünsche.', '',
     ...['monthly', 'quarter', 'stress'].flatMap(type => report[type].flatMap(row => [

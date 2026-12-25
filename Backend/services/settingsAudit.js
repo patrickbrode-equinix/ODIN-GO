@@ -4,6 +4,7 @@
 /* ------------------------------------------------ */
 
 import db from "../db.js";
+import { NEWEST_FIRST, pageOf } from "../lib/logQuery.js";
 
 /**
  * Log a settings change to the audit table.
@@ -64,10 +65,11 @@ export async function queryAuditLog({ domain, key, changedBy, start, end, limit 
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-  params.push(parseInt(limit), parseInt(offset));
+  const page = pageOf({ limit, offset });
+  params.push(page.limit, page.offset);
 
   const { rows } = await db.query(
-    `SELECT * FROM settings_audit ${where} ORDER BY created_at DESC LIMIT $${idx++} OFFSET $${idx}`,
+    `SELECT * FROM settings_audit ${where} ${NEWEST_FIRST} LIMIT $${idx++} OFFSET $${idx}`,
     params
   );
 

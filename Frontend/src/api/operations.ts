@@ -82,6 +82,8 @@ export interface KpiOverviewEntry {
   status: KpiStatus;
   trend: { delta: number; direction: "up" | "down" | "flat" } | null;
   stale: boolean;
+  /** Up to twelve published values, oldest first. */
+  history?: Array<{ periodStart: string; value: number }>;
 }
 
 export interface EscalationLevel { id: number; key: string; label: string; sortOrder: number; active: boolean }
@@ -518,6 +520,39 @@ export const readIdeas = (surface: "extension" | "web") =>
 
 export const readWeeklyActions = (surface: "extension" | "web") =>
   api.get<{ ok: boolean; actions: WeeklyAction[] }>(`${READ_BASE}/weekly-actions`, { params: { surface } }).then((r) => r.data.actions);
+
+/* ---- Meeting notes: everybody with access to Operations ---- */
+export interface MeetingEntry {
+  id: number; topicId: number; kind: "statement" | "update"; speakerUserId: number | null; speakerName: string; body: string;
+  createdBy: string | null; createdAt: string; editedAt: string | null; mayChange: boolean;
+}
+export interface MeetingTopic {
+  id: number; meetingDate: string; title: string; status: "open" | "done"; visibilityTv: boolean;
+  createdBy: string | null; createdAt: string; updatedAt: string; mayChange: boolean; entries: MeetingEntry[];
+}
+export type MeetingEntryInput = Pick<MeetingEntry, "kind" | "speakerUserId" | "speakerName" | "body">;
+type MeetingValues = Pick<MeetingTopic, "title" | "meetingDate" | "visibilityTv">;
+const MEETING_BASE = `${READ_BASE}/meetings`;
+export const readMeetingTopics = () =>
+  api.get<{ ok: boolean; topics: MeetingTopic[] }>(MEETING_BASE).then((r) => r.data.topics);
+export const createMeetingTopic = (input: MeetingValues & { entries: MeetingEntryInput[] }) =>
+  api.post<{ ok: boolean; topic: MeetingTopic }>(MEETING_BASE, input).then((r) => r.data.topic);
+export const updateMeetingTopic = (id: number, input: Partial<MeetingValues & Pick<MeetingTopic, "status">>) =>
+  api.put<{ ok: boolean; topic: MeetingTopic }>(`${MEETING_BASE}/${id}`, input).then((r) => r.data.topic);
+export const deleteMeetingTopic = (id: number) => api.delete<{ ok: boolean }>(`${MEETING_BASE}/${id}`).then((r) => r.data);
+export const addMeetingEntry = (topicId: number, input: MeetingEntryInput) =>
+  api.post<{ ok: boolean; topic: MeetingTopic }>(`${MEETING_BASE}/${topicId}/entries`, input).then((r) => r.data.topic);
+export const updateMeetingEntry = (id: number, input: MeetingEntryInput) =>
+  api.put<{ ok: boolean; topic: MeetingTopic }>(`${MEETING_BASE}/entries/${id}`, input).then((r) => r.data.topic);
+export const deleteMeetingEntry = (id: number) => api.delete<{ ok: boolean }>(`${MEETING_BASE}/entries/${id}`).then((r) => r.data);
+
+/** Open entries of the shift book (page "Übergabe") of the last seven days. */
+export interface ShiftBookEntry {
+  id: number; handoverAt: string; direction: string; category: string;
+  ticketNumber: string | null; customerName: string | null; notes: string | null; createdByName: string | null;
+}
+export const readShiftBook = () =>
+  api.get<{ ok: boolean; entries: ShiftBookEntry[] }>(`${READ_BASE}/shift-book`).then((r) => r.data.entries);
 
 export const readShiftOverview = () =>
   api.get<{ ok: boolean; overview: ShiftOverview }>(`${READ_BASE}/shift-overview`).then((r) => r.data.overview);

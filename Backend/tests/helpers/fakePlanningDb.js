@@ -47,12 +47,6 @@ export function buildDefaultDefinitions() {
     series_days: 7, min_staff: 1, max_staff: 1, color_hex: '#c026d3', is_active: true, sort_order: 11,
     applicable_days: [1, 2, 3, 4, 5, 6, 0], free_days_after: null, modes: [], day_overrides: [],
   });
-  rows.push({
-    id: id++, code: 'NK', name: 'Kurze Nachtschicht', short_name: 'NK', shift_type: 'night',
-    start_time: '21:45', end_time: '06:45', start_day_offset: 0, end_day_offset: 1, duration_hours: 9,
-    series_days: 3, min_staff: 1, max_staff: 3, color_hex: '#2563eb', is_active: false, sort_order: 999,
-    applicable_days: [0, 1, 2, 3, 4, 5, 6], free_days_after: null, modes: [], day_overrides: [],
-  });
   return rows;
 }
 
@@ -64,7 +58,6 @@ export function buildDefaultRotation() {
     free_days_after_night: 2, free_days_after_weekend: 2, night_next_workday: 4, night_next_shift_code: null,
     late_before_night_required: false, stability_priority: 70, max_shift_type_changes_per_month: 4,
     min_free_weekends_per_month: 2, min_recovery_days_after_shift_change: 1,
-    short_night_mode_enabled: false, short_night_free_days_after: 2, night_planning_mode: 'MIXED',
   };
 }
 
@@ -89,6 +82,9 @@ export function createFakePlanningDb(overrides = {}) {
     shiftHistory: new Map(),
     // 'YYYY-MM' -> [{ employee_name, day, shift_code }]: drafts of previous months (fallback of the carry-over)
     draftHistory: new Map(),
+    // rows of shiftplan_special_rules / shiftplan_employee_limits (joined with the user names)
+    specialRules: [],
+    employeeLimits: [],
     queries: [],
     ...overrides,
   };
@@ -101,7 +97,7 @@ export function createFakePlanningDb(overrides = {}) {
     const rows = (value) => ({ rows: value, rowCount: value.length });
 
     if (/FROM shift_definitions definition/.test(sql)) {
-      return rows(db.definitions.filter((d) => d.is_active || String(d.code).toUpperCase() === 'NK').map((d) => ({ ...d })));
+      return rows(db.definitions.filter((d) => d.is_active).map((d) => ({ ...d })));
     }
     if (/FROM shift_rotation_rules/.test(sql)) return rows([db.rotation]);
     if (/FROM shift_fairness_rules/.test(sql)) return rows([db.fairness]);
@@ -130,6 +126,11 @@ export function createFakePlanningDb(overrides = {}) {
       const history = db.shiftHistory.get(label) || db.shiftHistory.get(monthId) || [];
       return rows(history.filter((row) => row.day >= minDay).map((row) => ({ month: label, ...row })));
     }
+    if (/FROM shifts WHERE month = ANY\(\$1/.test(sql)) {
+      return rows((params[0] || []).flatMap((label) => (db.shiftHistory.get(label) || []).map((row) => ({ month: label, ...row }))));
+    }
+    if (/FROM shiftplan_special_rules/.test(sql)) return rows(db.specialRules);
+    if (/FROM shiftplan_employee_limits/.test(sql)) return rows(db.employeeLimits);
     if (/SELECT shifts_json FROM shiftplan_drafts WHERE month = \$1/.test(sql)) {
       const draft = db.draftHistory.get(params[0]);
       return rows(draft ? [{ shifts_json: draft }] : []);

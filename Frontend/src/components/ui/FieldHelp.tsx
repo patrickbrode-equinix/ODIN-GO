@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { HelpCircle } from "lucide-react";
+import { useHelpMode } from "../../utils/helpMode";
 
 /**
  * Small "?" button next to a field or a button. Click opens a short explanation,
- * click outside or Escape closes it. Used so the system can be understood without prior knowledge.
+ * click outside or Escape closes it. Only visible while the help mode of the header is on,
+ * so the pages stay calm for everybody who already knows them.
  */
-export function FieldHelp({ text, label = "Hilfe anzeigen" }: { text: string; label?: string }) {
+export function FieldHelp(props: { text: string; label?: string }) {
+  return useHelpMode() ? <HelpButton {...props} /> : null;
+}
+
+function HelpButton({ text, label = "Hilfe anzeigen" }: { text: string; label?: string }) {
   const [open, setOpen] = useState(false);
+  const [side, setSide] = useState<"is-center" | "is-left" | "is-right">("is-center");
   const ref = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -26,7 +33,7 @@ export function FieldHelp({ text, label = "Hilfe anzeigen" }: { text: string; la
   }, [open]);
 
   return (
-    <span ref={ref} className="relative inline-flex align-middle">
+    <span ref={ref} className="field-help">
       <button
         type="button"
         aria-label={label}
@@ -35,20 +42,15 @@ export function FieldHelp({ text, label = "Hilfe anzeigen" }: { text: string; la
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
+          // Near the edge of the window the text opens to the inside.
+          const x = event.currentTarget.getBoundingClientRect().left;
+          setSide(x < 160 ? "is-left" : x > window.innerWidth - 170 ? "is-right" : "is-center");
           setOpen((value) => !value);
         }}
-        className="inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-indigo-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
       >
-        <HelpCircle className="h-3.5 w-3.5" />
+        <HelpCircle aria-hidden="true" />
       </button>
-      {open && (
-        <span
-          role="tooltip"
-          className="absolute left-1/2 top-full z-50 mt-2 w-64 -translate-x-1/2 rounded-lg border border-border/60 bg-card p-3 text-left text-xs font-normal leading-relaxed text-foreground shadow-xl"
-        >
-          {text}
-        </span>
-      )}
+      {open && <span role="tooltip" className={side}>{text}</span>}
     </span>
   );
 }

@@ -4,6 +4,7 @@
 /* Simplified RBAC: user + admin                   */
 /* ———————————————— */
 
+import { hasSubmittedEmployeePreferences } from "../lib/employeePreferenceInput.js";
 import express from "express";
 import crypto from "node:crypto";
 import db from "../db.js";
@@ -15,7 +16,9 @@ import {
 import { requirePageAccess } from "../middleware/requirePageAccess.js";
 import { syncEmployeeContacts } from "../lib/employeeContactsSync.js";
 import { loadWishSettings } from "../lib/wishSettings.js";
-import { parseAdminPreferenceInput } from "../lib/employeePreferenceInput.js";
+import {
+  deletePreferences, describePreferenceConflicts, loadPreferenceContext, loadQuotaProgress, loadPreferenceRow, parsePreferenceInput, readNewPreferenceFields, savePreferences,
+} from "../services/employeePreferences.js";
 import { provisionUsersFromShiftplan } from "../services/shiftUserProvisioning.service.js";
 import { logActivity } from "./activity.js";
 import { buildBaseAccessPolicy } from "../auth/accessControl.js";
@@ -25,6 +28,7 @@ import { createVacationRouter } from "./userVacations.js";
 import { areEquivalentEmployeeNames, chooseCanonicalEmployeeName, generateEmailFromName } from "../lib/employeeIdentity.js";
 
 const router = express.Router();
+const query = (text, params) => db.query(text, params);
 router.use('/:userId/vacations', createVacationRouter(db));
 const EQUINIX_EMAIL = /^[^\s@]+@(?:[a-z0-9-]+\.)*equinix\.com$/i;
 
@@ -157,7 +161,7 @@ router.get(
           u.provisioned_employee_name AS "provisionedEmployeeName",
           u.created_at AS "createdAt",
           COALESCE(u.last_login, u.last_seen_at) AS "lastLogin",
-          CASE WHEN ep.id IS NOT NULL THEN true ELSE false END AS "hasShiftPreferences",
+          to_jsonb(ep) AS "preferenceRow",
           -- Months in which the employee asked for different shifts than usual.
           COALESCE((
             SELECT COUNT(*)::int
@@ -172,7 +176,8 @@ router.get(
         `
       );
 
-      res.json(dedupeUserRows(result.rows));
+      const rows = result.rows.map(({ preferenceRow, ...row }) => ({ ...row, hasShiftPreferences: hasSubmittedEmployeePreferences(preferenceRow) }));
+      res.json(dedupeUserRows(rows));
     } catch (err) {
       console.error("USERS LIST ERROR:", err);
       res.status(500).json({ message: "Server error" });
@@ -330,7 +335,9 @@ router.get(
            workload_preference AS "workloadPreference",
            monthly_preferences AS "monthlyPreferences",
            max_weekends_per_month AS "maxWeekendsPerMonth",
-           night_model AS "nightModel",
+           shift_quotas AS "shiftQuotas",
+           week_preferences AS "weekPreferences",
+           weekend_late_preferred AS "weekendLatePreferred",
            COALESCE((
              SELECT json_agg(json_build_object('id', colleague.id, 'name', concat_ws(', ', colleague.last_name, colleague.first_name)) ORDER BY colleague.last_name, colleague.first_name)
                FROM users colleague
@@ -343,12 +350,21 @@ router.get(
         [targetUserId]
       );
 
-      const { colleaguesEnabled } = await loadWishSettings((text, params) => db.query(text, params));
+      const { colleaguesEnabled, blockedDaysEnabled } = await loadWishSettings((text, params) => db.query(text, params));
+
+      const stored = await loadPreferenceRow(query, targetUserId);
+      const context = await loadPreferenceContext(query, targetUserId);
 
       res.json({
         user: users[0],
-        preferences: rows[0] || null,
+        preferences: rows[0] ? { ...rows[0], shiftQuotas: readNewPreferenceFields(stored).shift_quotas, weekPreferences: readNewPreferenceFields(stored).week_preferences } : null,
+        hasWishes: hasSubmittedEmployeePreferences(stored),
         preferredColleaguesEnabled: colleaguesEnabled,
+        blockedDaysEnabled,
+        specialRule: context.specialRule,
+        rules: context.rules,
+        conflicts: describePreferenceConflicts(stored, context),
+        quotaProgress: await loadQuotaProgress(query, targetUserId, stored?.shift_quotas, { weekendCounts: context.rules.weekendLateCountsToQuota }),
       });
     } catch (err) {
       console.error("USER PREFERENCES READ ERROR:", err);
@@ -365,7 +381,7 @@ router.put(
     const targetUserId = Number(req.params.id);
     if (!Number.isInteger(targetUserId) || targetUserId <= 0) return res.status(400).json({ message: "Invalid user id" });
 
-    const parsed = parseAdminPreferenceInput(req.body || {}, { userId: targetUserId });
+    const parsed = parsePreferenceInput(req.body || {}, { userId: targetUserId });
     if (parsed.error) return res.status(400).json({ message: parsed.error });
 
     try {
@@ -376,48 +392,10 @@ router.put(
       if (users.length === 0) return res.status(404).json({ message: "User not found" });
       if (users[0].is_root) return res.status(403).json({ message: "Root user cannot be modified" });
 
-      const values = parsed.values;
-      if (Array.isArray(values.preferred_colleagues) && values.preferred_colleagues.length > 0) {
-        const { rows: existing } = await db.query(
-          "SELECT id FROM users WHERE id = ANY($1::int[]) AND is_root = FALSE",
-          [values.preferred_colleagues]
-        );
-        const known = new Set(existing.map((row) => row.id));
-        values.preferred_colleagues = values.preferred_colleagues.filter((id) => known.has(id));
-      }
-
-      // Fields that were not sent keep their stored value (NULL parameter = keep).
-      const json = (value) => (value === undefined ? null : JSON.stringify(value));
-      const { rows } = await db.query(
-        `INSERT INTO employee_preferences (user_id, preferred_shifts, unwanted_shifts, preferred_holidays, max_nights_per_month, max_weekends_per_month, preferred_days, blocked_days, avoid_colleagues, workload_preference, monthly_preferences, night_model, preferred_colleagues, updated_at)
-         VALUES ($1, COALESCE($2::jsonb, '[]'::jsonb), COALESCE($3::jsonb, '[]'::jsonb), COALESCE($4::jsonb, '[]'::jsonb), $5, $6, '[]'::jsonb, COALESCE($7::jsonb, '[]'::jsonb), '[]'::jsonb, 'normal', COALESCE($8::jsonb, '{}'::jsonb), COALESCE($9, 'SEVEN_DAY'), COALESCE($10::jsonb, '[]'::jsonb), NOW())
-         ON CONFLICT (user_id) DO UPDATE SET
-           preferred_shifts = COALESCE($2::jsonb, employee_preferences.preferred_shifts),
-           unwanted_shifts = COALESCE($3::jsonb, employee_preferences.unwanted_shifts),
-           preferred_holidays = COALESCE($4::jsonb, employee_preferences.preferred_holidays),
-           max_nights_per_month = CASE WHEN $11::boolean THEN $5 ELSE employee_preferences.max_nights_per_month END,
-           max_weekends_per_month = CASE WHEN $12::boolean THEN $6 ELSE employee_preferences.max_weekends_per_month END,
-           blocked_days = COALESCE($7::jsonb, employee_preferences.blocked_days),
-           monthly_preferences = COALESCE($8::jsonb, employee_preferences.monthly_preferences),
-           night_model = COALESCE($9, employee_preferences.night_model),
-           preferred_colleagues = COALESCE($10::jsonb, employee_preferences.preferred_colleagues),
-           updated_at = NOW()
-         RETURNING user_id`,
-        [
-          targetUserId,
-          json(values.preferred_shifts),
-          json(values.unwanted_shifts),
-          json(values.preferred_holidays),
-          values.max_nights_per_month ?? null,
-          values.max_weekends_per_month ?? null,
-          json(values.blocked_days),
-          json(values.monthly_preferences),
-          values.night_model ?? null,
-          json(values.preferred_colleagues),
-          'max_nights_per_month' in values,
-          'max_weekends_per_month' in values,
-        ]
-      );
+      const { row, changed } = await savePreferences({
+        query, userId: targetUserId, values: parsed.values, actor: req.user.email || req.user.username || "admin",
+        note: `Schichtwünsche von ${users[0].login_name || users[0].email} durch Administration geändert`,
+      });
 
       await logActivity(
         req.user.id,
@@ -427,12 +405,46 @@ router.put(
         "employee_preferences",
         String(targetUserId),
         null,
-        { targetLoginName: users[0].login_name, targetEmail: users[0].email, fields: Object.keys(values) }
+        { targetLoginName: users[0].login_name, targetEmail: users[0].email, fields: changed }
       );
 
-      return res.json({ success: true, userId: rows[0].user_id });
+      const context = await loadPreferenceContext(query, targetUserId);
+      return res.json({ success: true, userId: targetUserId, changed, conflicts: describePreferenceConflicts(row, context) });
     } catch (err) {
       console.error("USER PREFERENCES UPDATE ERROR:", err);
+      return res.status(500).json({ message: "Server error" });
+    }
+  }
+);
+
+router.delete(
+  "/:id/preferences",
+  requireAuth,
+  requirePageAccess("user_management", "write"),
+  async (req, res) => {
+    const targetUserId = Number(req.params.id);
+    if (!Number.isInteger(targetUserId) || targetUserId <= 0) return res.status(400).json({ message: "Invalid user id" });
+    try {
+      const { rows: users } = await db.query("SELECT id, login_name, email, is_root FROM users WHERE id = $1", [targetUserId]);
+      if (users.length === 0) return res.status(404).json({ message: "User not found" });
+      if (users[0].is_root) return res.status(403).json({ message: "Root user cannot be modified" });
+      const { changed } = await deletePreferences({
+        query, userId: targetUserId, actor: req.user.email || req.user.username || "admin",
+        note: `Alle Schichtwünsche von ${users[0].login_name || users[0].email} durch Administration gelöscht`,
+      });
+      await logActivity(
+        req.user.id,
+        req.user.email,
+        "EMPLOYEE_PREFERENCES_DELETED_BY_ADMIN",
+        "user_management",
+        "employee_preferences",
+        String(targetUserId),
+        null,
+        { targetLoginName: users[0].login_name, targetEmail: users[0].email, fields: changed }
+      );
+      return res.json({ success: true, changed });
+    } catch (err) {
+      console.error("USER PREFERENCES DELETE ERROR:", err);
       return res.status(500).json({ message: "Server error" });
     }
   }

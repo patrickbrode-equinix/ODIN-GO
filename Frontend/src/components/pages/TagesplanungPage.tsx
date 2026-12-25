@@ -74,28 +74,28 @@ const SHIFT_CAT: Record<string, ShiftCat> = {
 const CAT_META: Record<ShiftCat, CategoryMeta> = {
   early: {
     label:     "FRÜHSCHICHT",
-    hex:       "#fb923c",
+    hex:       "var(--sh-early)",
     bgGrad:    "radial-gradient(ellipse 80% 60% at 50% 0%, rgba(251,146,60,0.18) 0%, rgba(3,9,24,0.98) 65%)",
     timeLabel: "06:30 – 16:00",
     window:    { startMin: 6 * 60 + 30, endMin: 16 * 60 },
   },
   late: {
     label:     "SPÄTSCHICHT",
-    hex:       "#facc15",
+    hex:       "var(--sh-late)",
     bgGrad:    "radial-gradient(ellipse 80% 60% at 50% 0%, rgba(250,204,21,0.17) 0%, rgba(3,9,24,0.98) 65%)",
     timeLabel: "13:00 – 22:00",
     window:    { startMin: 13 * 60, endMin: 22 * 60 },
   },
   night: {
     label:     "NACHTSCHICHT",
-    hex:       "#38bdf8",
+    hex:       "var(--sh-night)",
     bgGrad:    "radial-gradient(ellipse 80% 60% at 50% 0%, rgba(56,189,248,0.17) 0%, rgba(3,9,24,0.98) 65%)",
     timeLabel: "21:15 – 06:45",
     window:    { startMin: 21 * 60 + 15, endMin: 6 * 60 + 45, crossesMidnight: true },
   },
   dbs: {
     label:     "DBS",
-    hex:       "#e879f9",
+    hex:       "var(--sh-special)",
     bgGrad:    "radial-gradient(ellipse 80% 60% at 50% 0%, rgba(232,121,249,0.15) 0%, rgba(3,9,24,0.98) 65%)",
     timeLabel: "—",
     window:    null,
@@ -112,17 +112,17 @@ const CAT_META: Record<ShiftCat, CategoryMeta> = {
 const EARLY_SUB_GROUPS: SubGroup[] = [
   { code: "E1",  label: "E1",         time: "06:30 – 15:30", window: { startMin: 6 * 60 + 30, endMin: 15 * 60 + 30 } },
   { code: "E1SA",label: "E1 SA",      time: "06:30 – 15:30", window: { startMin: 6 * 60 + 30,  endMin: 15 * 60 + 30 } },
-  { code: "E1WE",label: "E1 SA/SO",   time: "06:30 – 15:30", window: { startMin: 6 * 60 + 30,  endMin: 15 * 60 + 30 } },
+  { code: "E1WE",label: "E1 Wochenende",   time: "06:30 – 15:30", window: { startMin: 6 * 60 + 30,  endMin: 15 * 60 + 30 } },
   { code: "HE1", label: "Halbe Früh", time: "06:30 – 10:30", window: { startMin: 6 * 60 + 30,  endMin: 10 * 60 + 30 } },
   { code: "E2",  label: "E2",         time: "07:00 – 16:00", window: { startMin: 7 * 60,        endMin: 16 * 60 } },
   { code: "E2SA",label: "E2 SA",      time: "07:00 – 16:00", window: { startMin: 7 * 60,        endMin: 16 * 60 } },
-  { code: "E2WE",label: "E2 SA/SO",   time: "07:00 – 16:00", window: { startMin: 7 * 60,        endMin: 16 * 60 } },
+  { code: "E2WE",label: "E2 Wochenende",   time: "07:00 – 16:00", window: { startMin: 7 * 60,        endMin: 16 * 60 } },
   { code: "HE2", label: "Halbe Früh", time: "07:00 – 11:00", window: { startMin: 7 * 60,        endMin: 11 * 60 } },
 ];
 
 const LATE_SUB_GROUPS: SubGroup[] = [
   { code: "L1",   label: "L1",         time: "13:00 – 22:00", window: { startMin: 13 * 60,       endMin: 22 * 60 } },
-  { code: "L1WE", label: "L1 SA/SO",   time: "13:00 – 22:00", window: { startMin: 13 * 60,       endMin: 22 * 60 } },
+  { code: "L1WE", label: "L1 Wochenende",   time: "13:00 – 22:00", window: { startMin: 13 * 60,       endMin: 22 * 60 } },
   { code: "HL1",  label: "Halbe Spät", time: "13:00 – 17:00", window: { startMin: 13 * 60,       endMin: 17 * 60 } },
   { code: "L2",   label: "L2",         time: "15:00 – 00:00", window: { startMin: 15 * 60,       endMin: 24 * 60 } },
   { code: "HL2",  label: "Halbe Spät", time: "15:00 – 19:00", window: { startMin: 15 * 60,       endMin: 19 * 60 } },
@@ -153,9 +153,8 @@ function resolveNightSourceDate(date: Date): Date {
   const source = new Date(date);
   const minutesSinceMidnight = source.getHours() * 60 + source.getMinutes();
 
-  // The Monday morning night team belongs to the Sunday shift from the
-  // previous planning week and remains active through 06:45.
-  if (source.getDay() === 1 && minutesSinceMidnight < NIGHT_SHIFT_END_MINUTES) {
+  // Until 6:45 the team on duty is the night shift that started the evening before.
+  if (minutesSinceMidnight < NIGHT_SHIFT_END_MINUTES) {
     source.setDate(source.getDate() - 1);
   }
   return source;
@@ -214,11 +213,11 @@ function fmtDate(d: Date): string {
 
 function getCategoryLabel(cat: ShiftCat, isGerman: boolean): string {
   const labels: Record<ShiftCat, { de: string; en: string }> = {
-    early: { de: "FRUHSHICHT", en: "EARLY SHIFT" },
-    late: { de: "SPATSCHICHT", en: "LATE SHIFT" },
-    night: { de: "NACHTSCHICHT", en: "NIGHT SHIFT" },
+    early: { de: "Frühschicht", en: "Early shift" },
+    late: { de: "Spätschicht", en: "Late shift" },
+    night: { de: "Nachtschicht", en: "Night shift" },
     dbs: { de: "DBS", en: "DBS" },
-    special: { de: "SONDER", en: "SPECIAL" },
+    special: { de: "Sonderschicht", en: "Special shift" },
   };
 
   return isGerman ? labels[cat].de : labels[cat].en;
@@ -242,9 +241,9 @@ function getShiftStatusLabel(status: ShiftStatus, remainingMs: number, isGerman:
 }
 
 function getBandStateLabel(status: ShiftStatus, isGerman: boolean): string {
-  if (status === "active") return isGerman ? "AKTIV" : "ACTIVE";
-  if (status === "upcoming") return isGerman ? "DEMNACHST" : "UPCOMING";
-  return isGerman ? "BEENDET" : "ENDED";
+  if (status === "active") return isGerman ? "Läuft" : "Active";
+  if (status === "upcoming") return isGerman ? "Kommt noch" : "Upcoming";
+  return isGerman ? "Beendet" : "Ended";
 }
 
 /* ── Role chip ──────────────────────────────────────────────────────────────── */
@@ -439,7 +438,7 @@ export default function TagesplanungPage() {
     const day = today.getDate();
     const nightSchedule = needsPreviousMonthSchedule ? previousMonthSchedule : schedule;
     const daytimeEmployees = Object.entries(schedule)
-      .map(([name, days]) => {
+      .map(([name, days]): EmployeeRow | null => {
         const shiftCode = String(days?.[day] || "").trim().toUpperCase();
         if (!shiftCode || /^N/.test(shiftCode) || ["FS", "ABW", "OFF", "K", "U"].includes(shiftCode)) return null;
         return {
@@ -455,7 +454,7 @@ export default function TagesplanungPage() {
       })
       .filter((employee): employee is EmployeeRow => employee !== null);
     const nightEmployees = Object.entries(nightSchedule)
-      .map(([name, days]) => {
+      .map(([name, days]): EmployeeRow | null => {
         const shiftCode = String(days?.[nightSourceDate.getDate()] || "").trim().toUpperCase();
         if (!/^N/.test(shiftCode)) return null;
         return {

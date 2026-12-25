@@ -21,7 +21,6 @@ import {
 } from '../lib/shiftplanGeneration.js';
 import { computeUnderstaffingSuggestions } from '../lib/understaffingSuggestions.js';
 import { parsePreferenceStrengths } from '../lib/preferenceStrength.js';
-import { normalizeShortNightSeriesDays } from '../lib/shiftDefinitionInput.js';
 
 const router = express.Router();
 
@@ -125,8 +124,6 @@ router.get(
         "SELECT key, value FROM app_settings WHERE key LIKE 'shiftplan.pref_strength.%'",
       );
       const prefStrength = parsePreferenceStrengths(strengthRes.rows);
-      const shortNightDefinition = definitionRes.rows.find((row) => String(row.code || '').trim().toUpperCase() === 'NK');
-      const shortNightSeriesDays = normalizeShortNightSeriesDays(shortNightDefinition?.series_days, 3);
 
       const respectWishes = planningRes.rows[0] ? planningRes.rows[0].respect_employee_wishes !== false : true;
       // The strength of the wish is the only setting: 0 % = blocked weekdays are ignored.
@@ -222,7 +219,6 @@ router.get(
         exclusions: { excluded: [...excluded], blockedWeekdaysByEmployee },
         fixedShiftTypeByEmployee,
         prefStrength,
-        shortNightSeriesDays,
       });
 
       return res.json({ ok: true, items });

@@ -1,5 +1,6 @@
 import express from "express";
 import db from "../db.js";
+import { currentShiftCode } from "../lib/legacyShiftCodes.js";
 import { requireAuth } from "../middleware/authMiddleware.js";
 import {
   getCurrentNotificationOccurrenceKeys,
@@ -188,7 +189,7 @@ router.get("/staffing", requireAuth, async (_req, res) => {
   for (const row of rows) {
     if (/^(E|HE)/.test(row.shift_code)) staffing.early += row.count;
     else if (/^(L|HL)/.test(row.shift_code)) staffing.late += row.count;
-    else if (row.shift_code === "N" || row.shift_code === "NK") staffing.night += row.count;
+    else if (currentShiftCode(row.shift_code) === "N") staffing.night += row.count;
   }
   res.json({ date: `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`, ...staffing });
   } catch (error) {

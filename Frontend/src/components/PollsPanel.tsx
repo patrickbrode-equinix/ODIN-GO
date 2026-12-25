@@ -1,701 +1,352 @@
-/* ------------------------------------------------ */
-/* POLLS PANEL – Umfragen for Infos Modal           */
-/* ------------------------------------------------ */
-
-import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  BarChart3, CalendarClock, Check, ChevronDown, ChevronUp,
-  Clock, Loader2, Plus, Trash2, Vote, X,
-} from "lucide-react";
+import { useId, useMemo, useState } from "react";
+import { Archive, ArchiveRestore, Check, CircleCheck, Clock, Lock, LockOpen, Plus, Trash2, Vote, X } from "lucide-react";
 import { api } from "../api/api";
 import { useAuth } from "../context/AuthContext";
-import { useLanguage, type LanguageCode } from "../context/LanguageContext";
-import { FieldHelp } from "./ui/FieldHelp";
+import { useLanguage } from "../context/LanguageContext";
+import { OpsButton, OpsDialog, OpsEmpty, OpsField, OpsIntro, OpsMore, OpsNotice, OpsPill, OpsSkeleton, OpsSwitch } from "./operations/OpsKit";
+import { useQuestion } from "./operations/OpsConfirm";
+import { spokenName } from "./operations/meetingModel";
+import { useOpsData } from "./operations/useOpsData";
+import { endFor, endWords, isEnded, optionsOf, remainingWords, resultRows, turnoutWords, verdict, type EndChoice, type PollDetail } from "./pollModel";
+import "../styles/projects-polls.css";
 
-/* ─────────────── i18n ─────────────── */
+type View = "open" | "ended" | "archived";
+type Notice = { tone: "good" | "critical"; text: string };
 
-const COPY: Record<LanguageCode, Record<string, string>> = {
-  de: {
-    title: "Umfragen",
-    newPoll: "Neue Umfrage",
-    pollTitle: "Titel",
-    pollTitlePlaceholder: "Worum geht es?",
-    description: "Beschreibung",
-    descriptionPlaceholder: "Erkläre den Kontext oder Hintergrund der Umfrage…",
-    options: "Antwortmöglichkeiten",
-    optionPlaceholder: "Option",
-    addOption: "Option hinzufügen",
-    endsAt: "Abstimmung endet am",
-    optional: "optional",
-    create: "Erstellen",
-    cancel: "Abbrechen",
-    creating: "Erstelle…",
-    noPolls: "Noch keine Umfragen vorhanden.",
-    votes: "Stimmen",
-    vote: "Stimme",
-    yourVote: "Deine Stimme",
-    changeVote: "Stimme ändern",
-    votingClosed: "Abstimmung beendet",
-    closePoll: "Abstimmung schließen",
-    reopenPoll: "Abstimmung öffnen",
-    archivePoll: "Archivieren",
-    unarchivePoll: "Aus Archiv holen",
-    archived: "Archiviert",
-    activeTab: "Aktive & beendete",
-    archivedTab: "Archivierte Umfragen",
-    deletePoll: "Umfrage löschen",
-    deleteConfirm: "Diese Umfrage und alle Stimmen unwiderruflich löschen?",
-    by: "von",
-    endsOn: "Endet am",
-    ended: "Beendet am",
-    noDeadline: "Kein Enddatum",
-    total: "Gesamt",
-    minOptions: "Mindestens 2 Optionen",
-    titleRequired: "Titel ist erforderlich",
-    remainingTime: "verbleibend",
-    days: "Tage",
-    hours: "Std.",
-    expired: "abgelaufen",
-    comments: "Kommentare",
-    commentPlaceholder: "Kommentar zur Abstimmung hinzufügen…",
-    addComment: "Kommentieren",
-    addingComment: "Wird gespeichert…",
-    voteToComment: "Stimme zuerst ab, um einen Kommentar zu hinterlassen.",
-    noComments: "Noch keine Kommentare.",
-    commentFailed: "Der Kommentar konnte nicht gespeichert werden.",
-  },
-  en: {
-    title: "Polls",
-    newPoll: "New Poll",
-    pollTitle: "Title",
-    pollTitlePlaceholder: "What is this about?",
-    description: "Description",
-    descriptionPlaceholder: "Explain the context or background of this poll…",
-    options: "Answer options",
-    optionPlaceholder: "Option",
-    addOption: "Add option",
-    endsAt: "Voting ends on",
-    optional: "optional",
-    create: "Create",
-    cancel: "Cancel",
-    creating: "Creating…",
-    noPolls: "No polls yet.",
-    votes: "votes",
-    vote: "vote",
-    yourVote: "Your vote",
-    changeVote: "Change vote",
-    votingClosed: "Voting closed",
-    closePoll: "Close voting",
-    reopenPoll: "Reopen voting",
-    archivePoll: "Archive",
-    unarchivePoll: "Restore from archive",
-    archived: "Archived",
-    activeTab: "Active & closed",
-    archivedTab: "Archived polls",
-    deletePoll: "Delete poll",
-    deleteConfirm: "Permanently delete this poll and all votes?",
-    by: "by",
-    endsOn: "Ends on",
-    ended: "Ended on",
-    noDeadline: "No deadline",
-    total: "Total",
-    minOptions: "At least 2 options required",
-    titleRequired: "Title is required",
-    remainingTime: "remaining",
-    days: "days",
-    hours: "hrs",
-    expired: "expired",
-    comments: "Comments",
-    commentPlaceholder: "Add a comment about this poll…",
-    addComment: "Comment",
-    addingComment: "Saving…",
-    voteToComment: "Vote first to leave a comment.",
-    noComments: "No comments yet.",
-    commentFailed: "The comment could not be saved.",
-  },
-};
-
-/* ─────────────── Types ─────────────── */
-
-type Poll = {
-  id: number;
-  title: string;
-  description: string;
-  options: string[];
-  ends_at: string | null;
-  closed: boolean;
-  archived: boolean;
-  archived_at?: string | null;
-  created_at: string;
-  created_by: number;
-  creator_name: string;
-  creator_email: string;
-  vote_count: number;
-  eligible_voter_count: number;
-};
-
-type PollDetail = Poll & {
-  votes: { option_index: number; count: number; voters: { userId: number; name: string; email: string }[] }[];
-  myVote: number | null;
-  comments: { id: number; user_id: number; user_name: string; comment: string; created_at: string }[];
-};
-
-/* ─────────────── Helpers ─────────────── */
-
-function isPollExpired(poll: Poll | PollDetail) {
-  if (poll.closed) return true;
-  if (poll.ends_at && new Date(poll.ends_at) < new Date()) return true;
-  return false;
+/** The list does not say whether I have voted, so every poll is read with its result. */
+async function loadPolls(): Promise<PollDetail[]> {
+  const { data } = await api.get<PollDetail[]>("/polls");
+  return Promise.all(data.map(async (poll) => ({ ...poll, ...(await api.get<PollDetail>(`/polls/${poll.id}`)).data })));
 }
-
-function canManage(poll: Poll | PollDetail, user: { id: number; isRoot?: boolean; isAdmin?: boolean } | null) {
-  if (!user) return false;
-  return poll.created_by === user.id || user.isRoot === true || user.isAdmin === true;
-}
-
-function formatDeadline(endsAt: string, lang: LanguageCode) {
-  const d = new Date(endsAt);
-  return d.toLocaleDateString(lang === "de" ? "de-DE" : "en-US", {
-    timeZone: "Europe/Berlin",
-    day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
-  });
-}
-
-function getRemainingLabel(endsAt: string, c: Record<string, string>) {
-  const diff = new Date(endsAt).getTime() - Date.now();
-  if (diff <= 0) return c.expired;
-  const days = Math.floor(diff / 86_400_000);
-  const hours = Math.floor((diff % 86_400_000) / 3_600_000);
-  if (days > 0) return `${days} ${c.days} ${c.remainingTime}`;
-  return `${hours} ${c.hours} ${c.remainingTime}`;
-}
-
-/* ─────────────── Create Poll Form ─────────────── */
-
-function CreatePollForm({ onCreated, onCancel }: { onCreated: () => void; onCancel: () => void }) {
-  const { language } = useLanguage();
-  const c = COPY[language];
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [options, setOptions] = useState(["", ""]);
-  const [endsAt, setEndsAt] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  const handleCreate = async () => {
-    setError("");
-    if (!title.trim()) { setError(c.titleRequired); return; }
-    const cleanOptions = options.map(o => o.trim()).filter(Boolean);
-    if (cleanOptions.length < 2) { setError(c.minOptions); return; }
-    setSaving(true);
-    try {
-      await api.post("/polls", {
-        title: title.trim(),
-        description: description.trim(),
-        options: cleanOptions,
-        ends_at: endsAt || null,
-      });
-      onCreated();
-    } catch (err: any) {
-      setError(err?.response?.data?.error || "Error");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="theme-glass-panel rounded-2xl p-5 space-y-4">
-      <h3 className="flex items-center gap-2 text-sm font-bold text-foreground">
-        <Plus className="h-4 w-4 text-emerald-400" /> {c.newPoll}
-      </h3>
-
-      {/* Title */}
-      <div>
-        <label className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{c.pollTitle}<FieldHelp text={language === "de" ? "Die Kurzfassung der Frage, die alle zuerst sehen. Pflichtfeld, maximal 500 Zeichen." : "The short version of the question everyone sees first. Required, up to 500 characters."} /></label>
-        <input
-          className="mt-1 w-full rounded-lg border border-border bg-background/85 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-sky-500/50 focus:outline-none focus:ring-1 focus:ring-sky-500/30"
-          placeholder={c.pollTitlePlaceholder}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          maxLength={500}
-        />
-      </div>
-
-      {/* Description */}
-      <div>
-        <label className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{c.description}<FieldHelp text={language === "de" ? "Optionaler Hintergrund: Warum wird gefragt und worauf kommt es an? Hilft den Teilnehmenden bei der Entscheidung." : "Optional background: why the question is asked and what matters. Helps participants decide."} /></label>
-        <textarea
-          className="mt-1 min-h-[80px] w-full resize-y rounded-lg border border-border bg-background/85 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-sky-500/50 focus:outline-none focus:ring-1 focus:ring-sky-500/30"
-          placeholder={c.descriptionPlaceholder}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-        />
-      </div>
-
-      {/* Options */}
-      <div>
-        <label className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{c.options}<FieldHelp text={language === "de" ? "Die Antworten, zwischen denen abgestimmt werden kann. Mindestens zwei Optionen, höchstens zehn." : "The answers people can vote for. At least two options, at most ten."} /></label>
-        <div className="mt-1 space-y-2">
-          {options.map((opt, i) => (
-            <div key={i} className="flex gap-2">
-              <input
-                className="flex-1 rounded-lg border border-border bg-background/85 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-sky-500/50 focus:outline-none"
-                placeholder={`${c.optionPlaceholder} ${i + 1}`}
-                value={opt}
-                onChange={(e) => {
-                  const next = [...options];
-                  next[i] = e.target.value;
-                  setOptions(next);
-                }}
-                maxLength={200}
-              />
-              <FieldHelp text={language === "de" ? "Eine Antwortmöglichkeit. Leere Optionen werden beim Anlegen ignoriert." : "One answer option. Empty options are ignored when the poll is created."} />
-              {options.length > 2 && (
-                <button
-                  onClick={() => setOptions(options.filter((_, j) => j !== i))}
-                  className="p-2 text-slate-500 hover:text-red-400 transition"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-        {options.length < 10 && (
-          <div className="mt-2 flex items-center gap-1.5">
-            <button
-              onClick={() => setOptions([...options, ""])}
-              className="text-xs text-sky-400 hover:text-sky-300 font-medium"
-            >
-              + {c.addOption}
-            </button>
-            <FieldHelp text={language === "de" ? "Fügt eine weitere leere Antwortzeile hinzu. Bis zu zehn Optionen sind möglich." : "Adds another empty answer line. Up to ten options are possible."} />
-          </div>
-        )}
-      </div>
-
-      {/* End date */}
-      <div>
-        <label className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          {c.endsAt} <span className="normal-case text-slate-600 dark:text-slate-400">({c.optional})</span>
-          <FieldHelp text={language === "de" ? "Ab diesem Zeitpunkt wird nicht mehr abgestimmt. Ohne Angabe bleibt die Abstimmung offen, bis sie geschlossen wird." : "After this point no more votes are accepted. If left empty, the vote stays open until it is closed."} />
-        </label>
-        <input
-          type="datetime-local"
-          className="mt-1 w-full rounded-lg border border-border bg-background/85 px-3 py-2 text-sm text-foreground focus:border-sky-500/50 focus:outline-none focus:ring-1 focus:ring-sky-500/30 dark:[color-scheme:dark]"
-          value={endsAt}
-          onChange={(e) => setEndsAt(e.target.value)}
-        />
-      </div>
-
-      {error && <p className="text-xs text-red-400">{error}</p>}
-
-      <div className="flex gap-2 justify-end">
-        <button
-          onClick={onCancel}
-          className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition hover:border-border/90 hover:text-foreground"
-        >
-          {c.cancel}
-        </button>
-        <FieldHelp text={language === "de" ? "Schließt das Formular, ohne eine Umfrage anzulegen. Eingegebene Inhalte gehen verloren." : "Closes the form without creating a poll. Anything typed in is lost."} />
-        <button
-          onClick={handleCreate}
-          disabled={saving}
-          className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-50 transition flex items-center gap-1.5"
-        >
-          {saving ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
-          {saving ? c.creating : c.create}
-        </button>
-        <FieldHelp text={language === "de" ? "Legt die Umfrage mit Titel, Beschreibung und Optionen an. Fehlt der Titel oder sind weniger als zwei Optionen ausgefüllt, erscheint ein Hinweis." : "Creates the poll with title, description and options. If the title is missing or fewer than two options are filled in, a message appears."} />
-      </div>
-    </div>
-  );
-}
-
-/* ─────────────── Poll Card ─────────────── */
-
-function PollCard({ poll, onUpdate }: { poll: Poll; onUpdate: () => void }) {
-  const { language } = useLanguage();
-  const c = COPY[language];
-  const { user } = useAuth();
-  const [detail, setDetail] = useState<PollDetail | null>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [voting, setVoting] = useState(false);
-  const [comment, setComment] = useState("");
-  const [commenting, setCommenting] = useState(false);
-  const [commentError, setCommentError] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const expired = isPollExpired(poll);
-  const manage = canManage(poll, user);
-
-  const loadDetail = useCallback(async () => {
-    try {
-      const { data } = await api.get(`/polls/${poll.id}`);
-      setDetail(data);
-    } catch { /* ignore */ }
-  }, [poll.id]);
-
-  useEffect(() => {
-    if (expanded) loadDetail();
-  }, [expanded, loadDetail]);
-
-  const castVote = async (optionIndex: number) => {
-    setVoting(true);
-    try {
-      await api.post(`/polls/${poll.id}/vote`, { option_index: optionIndex });
-      await loadDetail();
-      onUpdate();
-    } catch { /* ignore */ }
-    setVoting(false);
-  };
-
-  const toggleClosed = async () => {
-    try {
-      await api.patch(`/polls/${poll.id}`, { closed: !poll.closed });
-      onUpdate();
-    } catch { /* ignore */ }
-  };
-
-  const addComment = async () => {
-    const value = comment.trim();
-    if (!value || detail?.myVote === null || detail?.myVote === undefined) return;
-    setCommenting(true);
-    setCommentError("");
-    try {
-      await api.post(`/polls/${poll.id}/comments`, { comment: value });
-      setComment("");
-      await loadDetail();
-    } catch (requestError: any) {
-      setCommentError(requestError.response?.data?.error || c.commentFailed);
-    } finally {
-      setCommenting(false);
-    }
-  };
-
-  const toggleArchived = async () => {
-    try {
-      await api.patch(`/polls/${poll.id}`, { archived: !poll.archived });
-      onUpdate();
-    } catch { /* ignore */ }
-  };
-
-  const deletePoll = async () => {
-    try {
-      await api.delete(`/polls/${poll.id}`);
-      onUpdate();
-    } catch { /* ignore */ }
-  };
-
-  const options: string[] = typeof poll.options === "string" ? JSON.parse(poll.options) : poll.options;
-  const totalVotes = detail ? detail.votes.reduce((s, v) => s + v.count, 0) : poll.vote_count;
-
-  return (
-    <div className={`rounded-xl border transition-all ${expired ? "border-border/50 bg-background/55" : "border-border bg-background/80 hover:border-[#00d8ff]/25"}`}>
-      {/* Header */}
-      <button
-        onClick={() => setExpanded(!expanded)}
-        className="flex items-start gap-3 w-full text-left px-4 py-3"
-      >
-        <Vote className={`mt-0.5 h-4 w-4 shrink-0 ${expired ? "text-slate-600 dark:text-slate-500" : "text-emerald-400"}`} />
-        <div className="flex-1 min-w-0">
-          <div className="text-sm font-semibold leading-snug text-foreground">{poll.title}</div>
-          <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-            <span>{c.by} {poll.creator_name}</span>
-            <span className="flex items-center gap-1">
-              <BarChart3 className="h-3 w-3" />
-              <span className="font-semibold tabular-nums">{totalVotes}/{poll.eligible_voter_count ?? 0}</span> {c.votes}
-            </span>
-            {poll.ends_at && (
-              <span className={`flex items-center gap-1 ${expired ? "text-red-400/70" : "text-amber-400/70"}`}>
-                <Clock className="h-3 w-3" />
-                {expired
-                  ? `${c.ended} ${formatDeadline(poll.ends_at, language)}`
-                  : getRemainingLabel(poll.ends_at, c)
-                }
-              </span>
-            )}
-            {poll.closed && (
-              <span className="text-red-400/70 font-semibold">{c.votingClosed}</span>
-            )}
-            {poll.archived && (
-              <span className="text-slate-400 font-semibold">{c.archived}</span>
-            )}
-          </div>
-        </div>
-        {expanded ? <ChevronUp className="mt-1 h-4 w-4 text-muted-foreground" /> : <ChevronDown className="mt-1 h-4 w-4 text-muted-foreground" />}
-      </button>
-
-      {/* Expanded Detail */}
-      {expanded && (
-        <div className="space-y-3 border-t border-border/50 px-4 pb-4 pt-3">
-          {/* Description */}
-          {poll.description && (
-            <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{poll.description}</p>
-          )}
-
-          {/* Deadline info */}
-          {poll.ends_at && !poll.closed && !expired && (
-            <div className="flex items-center gap-1.5 text-[11px] text-amber-400/80 bg-amber-500/5 rounded-lg px-3 py-1.5 border border-amber-500/10">
-              <CalendarClock className="h-3 w-3" />
-              {c.endsOn} {formatDeadline(poll.ends_at, language)}
-            </div>
-          )}
-
-          {/* Options / Voting */}
-          {detail ? (
-            <div className="space-y-1.5">
-              <div className="flex justify-end">
-                <FieldHelp text={language === "de" ? "Ein Klick auf eine Option gibt deine Stimme ab. Die Stimme lässt sich später ändern, solange die Abstimmung läuft." : "One click on an option casts your vote. You can change your vote later as long as the vote is open."} />
-              </div>
-              {options.map((opt, i) => {
-                const voteData = detail.votes.find(v => v.option_index === i);
-                const count = voteData?.count || 0;
-                const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
-                const isMyVote = detail.myVote === i;
-                const canVote = !expired && !voting;
-
-                return (
-                  <button
-                    key={i}
-                    disabled={!canVote}
-                    onClick={() => canVote && castVote(i)}
-                    className={`relative w-full text-left rounded-lg border px-3 py-2 text-sm transition-all overflow-hidden ${
-                      isMyVote
-                        ? "border-emerald-500/40 bg-emerald-500/10"
-                        : canVote
-                          ? "cursor-pointer border-border/70 bg-background/60 hover:border-sky-500/30 hover:bg-sky-500/5"
-                          : "border-border/40 bg-background/40"
-                    }`}
-                  >
-                    {/* Progress bar */}
-                    <div
-                      className={`absolute inset-y-0 left-0 transition-all ${isMyVote ? "bg-emerald-500/15" : "bg-white/[0.03]"}`}
-                      style={{ width: `${pct}%` }}
-                    />
-                    <div className="relative flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        {isMyVote && <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />}
-                        <span className={`truncate ${isMyVote ? "font-medium text-emerald-700 dark:text-emerald-200" : "text-foreground"}`}>{opt}</span>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0 text-xs">
-                        <span className="text-muted-foreground">{count}</span>
-                        <span className={`w-10 text-right font-semibold ${isMyVote ? "text-emerald-500" : "text-muted-foreground"}`}>{pct}%</span>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-              <div className="text-right text-[11px] text-slate-600 dark:text-slate-400">
-                {c.total}: <span className="font-semibold tabular-nums">{totalVotes}/{poll.eligible_voter_count ?? 0}</span> {c.votes}
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-            </div>
-          )}
-
-          {detail ? (
-            <section className="space-y-2 border-t border-border/50 pt-3">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{c.comments}</h4>
-              {detail.comments?.length ? (
-                <div className="space-y-2">
-                  {detail.comments.map((entry) => (
-                    <div key={entry.id} className="rounded-lg border border-border/50 bg-background/50 px-3 py-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground">
-                        <span className="font-semibold text-foreground">{entry.user_name}</span>
-                        <span>{new Date(entry.created_at).toLocaleString(language === "de" ? "de-DE" : "en-US")}</span>
-                      </div>
-                      <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-foreground">{entry.comment}</p>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground">{c.noComments}</p>
-              )}
-
-              {detail.myVote !== null ? (
-                <div className="space-y-2">
-                  <textarea
-                    value={comment}
-                    onChange={(event) => setComment(event.target.value)}
-                    maxLength={2000}
-                    rows={3}
-                    placeholder={c.commentPlaceholder}
-                    className="w-full resize-y rounded-lg border border-border/70 bg-background/60 px-3 py-2 text-sm text-foreground outline-none transition focus:border-sky-500/40"
-                  />
-                  {commentError ? <p className="text-xs text-red-400">{commentError}</p> : null}
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={commenting || !comment.trim()}
-                      onClick={addComment}
-                      className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/15 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {commenting ? c.addingComment : c.addComment}
-                    </button>
-                    <FieldHelp text={language === "de" ? "Veröffentlicht deinen Kommentar unter der Umfrage. Der Knopf ist erst aktiv, wenn Text eingegeben wurde." : "Publishes your comment under the poll. The button is only active once text has been entered."} />
-                  </div>
-                </div>
-              ) : (
-                <p className="text-xs text-amber-400/80">{c.voteToComment}</p>
-              )}
-            </section>
-          ) : null}
-
-          {/* Admin actions */}
-          {manage && (
-            <div className="flex items-center gap-2 border-t border-border/50 pt-2">
-              <button
-                onClick={toggleClosed}
-                className="rounded border border-border/60 px-2 py-1 text-[11px] text-muted-foreground transition hover:border-border hover:text-foreground"
-              >
-                {poll.closed ? c.reopenPoll : c.closePoll}
-              </button>
-              <FieldHelp text={language === "de" ? "Schließt die Abstimmung oder öffnet sie wieder. Bei geschlossener Abstimmung können keine Stimmen mehr abgegeben werden." : "Closes or reopens the vote. While the vote is closed, no more votes can be cast."} />
-              <button
-                onClick={toggleArchived}
-                className="rounded border border-border/60 px-2 py-1 text-[11px] text-muted-foreground transition hover:border-border hover:text-foreground"
-              >
-                {poll.archived ? c.unarchivePoll : c.archivePoll}
-              </button>
-              <FieldHelp text={language === "de" ? "Verschiebt die Umfrage ins Archiv oder holt sie zurück. Archivierte Umfragen bleiben erhalten und stehen im Reiter Archivierte Umfragen." : "Moves the poll to the archive or takes it back out. Archived polls are kept and listed under the archived tab."} />
-              {!confirmDelete ? (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => setConfirmDelete(true)}
-                    className="text-[11px] text-red-400/70 hover:text-red-400 transition px-2 py-1 rounded border border-red-500/10 hover:border-red-500/30 flex items-center gap-1"
-                  >
-                    <Trash2 className="h-3 w-3" /> {c.deletePoll}
-                  </button>
-                  <FieldHelp text={language === "de" ? "Löscht die Umfrage samt aller Stimmen und Kommentare endgültig. Vorher wird noch einmal nachgefragt." : "Permanently deletes the poll with all votes and comments. You will be asked once more before it is deleted."} />
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] text-red-400">{c.deleteConfirm}</span>
-                  <button
-                    onClick={deletePoll}
-                    className="text-[10px] text-red-400 font-bold hover:text-red-300 px-2 py-0.5 rounded border border-red-500/30"
-                  >
-                    {c.deletePoll}
-                  </button>
-                  <FieldHelp text={language === "de" ? "Bestätigt das endgültige Löschen der Umfrage samt Stimmen und Kommentaren. Das kann nicht rückgängig gemacht werden." : "Confirms the permanent deletion of the poll with its votes and comments. This cannot be undone."} />
-                  <button
-                    onClick={() => setConfirmDelete(false)}
-                    className="text-[10px] text-muted-foreground hover:text-foreground"
-                  >
-                    {c.cancel}
-                  </button>
-                  <FieldHelp text={language === "de" ? "Bricht das Löschen ab. Die Umfrage bleibt unverändert." : "Cancels the deletion. The poll stays unchanged."} />
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ─────────────── Main Panel ─────────────── */
 
 export function PollsPanel() {
-  const { language } = useLanguage();
-  const c = COPY[language];
-  const [polls, setPolls] = useState<Poll[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showCreate, setShowCreate] = useState(false);
-  const [view, setView] = useState<"active" | "archived">("active");
+  const isGerman = useLanguage().language === "de";
+  const { user } = useAuth();
+  const { data, setData, failed, reload } = useOpsData(loadPolls, "polls");
+  const [view, setView] = useState<View>("open");
+  const [creating, setCreating] = useState(false);
+  const [reopening, setReopening] = useState<PollDetail | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  // A poll answered during this visit stays where it is, so the result appears in place.
+  const [answeredNow, setAnsweredNow] = useState<number[]>([]);
+  const { ask, question } = useQuestion(isGerman);
 
-  const load = useCallback(async () => {
+  const groups = useMemo(() => {
+    const polls = data || [];
+    const open = polls.filter((poll) => !poll.archived && !isEnded(poll));
+    const waits = (poll: PollDetail) => poll.myVote === null || answeredNow.includes(poll.id);
+    const end = (poll: PollDetail) => (poll.ends_at ? Date.parse(poll.ends_at) : Number.MAX_SAFE_INTEGER);
+    return {
+      open,
+      waiting: open.filter(waits).sort((a, b) => end(a) - end(b) || b.id - a.id),
+      answered: open.filter((poll) => !waits(poll)),
+      missing: open.filter((poll) => poll.myVote === null).length,
+      ended: polls.filter((poll) => !poll.archived && isEnded(poll)),
+      archived: polls.filter((poll) => poll.archived),
+    };
+  }, [data, answeredNow]);
+
+  const refresh = async (id: number) => {
+    const next = (await api.get<PollDetail>(`/polls/${id}`)).data;
+    setData((before) => (before || []).map((poll) => (poll.id === id ? { ...poll, ...next } : poll)));
+  };
+
+  /** Runs one step, reads the poll again and says what happened. */
+  async function act(poll: PollDetail, step: () => Promise<unknown>, done: string, problem: string): Promise<boolean> {
+    try { await step(); } catch {
+      setNotice({ tone: "critical", text: problem });
+      await refresh(poll.id).catch(() => undefined);
+      return false;
+    }
+    await refresh(poll.id).catch(() => reload());
+    setNotice({ tone: "good", text: done });
+    return true;
+  }
+
+  const sorry = isGerman ? "Das hat nicht geklappt. Bitte versuche es noch einmal." : "That did not work. Please try again.";
+
+  async function remove(poll: PollDetail) {
+    const yes = await ask({
+      title: isGerman ? "Umfrage löschen?" : "Delete poll?",
+      text: isGerman ? `„${poll.title}“ wird mit allen Stimmen und Kommentaren endgültig gelöscht. Möchtest du das Ergebnis behalten, lege die Umfrage stattdessen ins Archiv.` : `“${poll.title}” will be deleted for good with all votes and comments. To keep the result, move the poll to the archive instead.`,
+      yes: isGerman ? "Endgültig löschen" : "Delete for good", no: isGerman ? "Behalten" : "Keep", danger: true,
+    });
+    if (!yes) return;
     try {
-      const { data } = await api.get("/polls");
-      setPolls(data);
-    } catch { /* ignore */ }
-    setLoading(false);
-  }, []);
+      await api.delete(`/polls/${poll.id}`);
+      setData((before) => (before || []).filter((entry) => entry.id !== poll.id));
+      setNotice({ tone: "good", text: isGerman ? "Die Umfrage ist gelöscht." : "The poll is deleted." });
+    } catch { setNotice({ tone: "critical", text: sorry }); }
+  }
 
-  useEffect(() => { load(); }, [load]);
+  const same = (a: string, b: string) => spokenName(a).toLocaleLowerCase("de") === spokenName(b).toLocaleLowerCase("de");
+  // The extension only knows the name of the person, not the number. The server checks the right again.
+  const mayManage = (poll: PollDetail) => user.isAdmin || user.isRoot || (user.id > 0 && poll.created_by === user.id) || same(poll.creator_name || "", user.displayName);
 
-  const activePolls = useMemo(() => polls.filter(p => !p.archived && !isPollExpired(p)), [polls]);
-  const pastPolls = useMemo(() => polls.filter(p => !p.archived && isPollExpired(p)), [polls]);
-  const archivedPolls = useMemo(() => polls.filter(p => p.archived), [polls]);
+  const card = (poll: PollDetail) => (
+    <PollCard key={poll.id} poll={poll} isGerman={isGerman} manage={mayManage(poll)}
+      onVote={async (index) => {
+        const answer = optionsOf(poll)[index];
+        const ok = await act(poll, () => api.post(`/polls/${poll.id}/vote`, { option_index: index }), isGerman ? `Danke, deine Antwort „${answer}“ ist gespeichert.` : `Thank you, your answer “${answer}” is saved.`,
+          isGerman ? "Deine Stimme wurde nicht gespeichert. Vielleicht ist die Umfrage inzwischen beendet." : "Your vote was not saved. The poll may have ended meanwhile.");
+        if (ok) setAnsweredNow((before) => [...before, poll.id]);
+        return ok;
+      }}
+      onComment={(comment) => act(poll, () => api.post(`/polls/${poll.id}/comments`, { comment }), isGerman ? "Dein Kommentar ist gespeichert." : "Your comment is saved.", isGerman ? "Dein Kommentar wurde nicht gespeichert. Bitte versuche es noch einmal." : "Your comment was not saved. Please try again.")}
+      onEnd={() => void act(poll, () => api.patch(`/polls/${poll.id}`, { closed: true }), isGerman ? `„${poll.title}“ ist beendet.` : `“${poll.title}” has ended.`, sorry)}
+      onReopen={() => {
+        if (poll.ends_at && new Date(poll.ends_at) < new Date()) setReopening(poll);
+        else void act(poll, () => api.patch(`/polls/${poll.id}`, { closed: false }), isGerman ? `„${poll.title}“ läuft wieder.` : `“${poll.title}” is open again.`, sorry);
+      }}
+      onArchive={() => void act(poll, () => api.patch(`/polls/${poll.id}`, { archived: !poll.archived }), poll.archived ? (isGerman ? "Die Umfrage ist aus dem Archiv geholt." : "The poll is back from the archive.") : isGerman ? "Die Umfrage liegt jetzt im Archiv." : "The poll is now in the archive.", sorry)}
+      onRemove={() => void remove(poll)} />
+  );
+
+  const addButton = <OpsButton icon={Plus} onClick={() => setCreating(true)}>{isGerman ? "Neue Umfrage" : "New poll"}</OpsButton>;
+  const grid = (polls: PollDetail[]) => <div className="po-grid">{polls.map(card)}</div>;
 
   return (
-    <div className="w-full min-h-full space-y-5 px-4 py-5 sm:px-6 lg:px-8 xl:px-10">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-foreground">
-          <Vote className="h-5 w-5 text-emerald-400" />
-          {c.title}
-        </h2>
-        {!showCreate && (
-          <button
-            onClick={() => setShowCreate(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600/20 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-600/30 transition"
-          >
-            <Plus className="h-3 w-3" />
-            {c.newPoll}
-          </button>
-        )}
-        {!showCreate && (
-          <FieldHelp text={language === "de" ? "Öffnet das Formular, um eine neue Umfrage mit Titel und Antwortmöglichkeiten anzulegen." : "Opens the form to create a new poll with a title and answer options."} />
-        )}
-      </div>
-
-      <div className="flex w-full sm:w-fit items-center gap-1 rounded-lg border border-border/60 bg-background/50 p-1">
-        <button type="button" onClick={() => setView("active")} className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${view === "active" ? "bg-sky-600/20 text-sky-300" : "text-muted-foreground hover:text-foreground"}`}>{c.activeTab}</button>
-        <button type="button" onClick={() => setView("archived")} className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${view === "archived" ? "bg-slate-600/30 text-foreground" : "text-muted-foreground hover:text-foreground"}`}>{c.archivedTab} ({archivedPolls.length})</button>
-      </div>
-
-      {/* Create Form */}
-      {showCreate && (
-        <CreatePollForm
-          onCreated={() => { setShowCreate(false); load(); }}
-          onCancel={() => setShowCreate(false)}
-        />
+    <div className="ops-page">
+      <OpsIntro icon={Vote} title={isGerman ? "Umfragen" : "Polls"} text={isGerman ? "Stimme mit einem Klick ab oder frage das Team nach seiner Meinung." : "Vote with one click or ask the team for its opinion."} action={addButton} />
+      {notice ? <div className="pp-notice"><OpsNotice tone={notice.tone} onRetry={() => setNotice(null)} retryLabel={isGerman ? "Ausblenden" : "Hide"}>{notice.text}</OpsNotice></div> : null}
+      {failed ? <OpsNotice tone="critical" onRetry={() => void reload()} retryLabel={isGerman ? "Noch einmal versuchen" : "Try again"}>{isGerman ? "Die Umfragen konnten nicht geladen werden." : "The polls could not be loaded."}</OpsNotice> : null}
+      {!data ? (failed ? null : <OpsSkeleton rows={2} tall />) : (
+        <>
+          {data.length > 0 ? <OpsSwitch<View> label={isGerman ? "Umfragen anzeigen" : "Show polls"} value={view} onChange={(next) => { setView(next); setAnsweredNow([]); }} options={[
+            { id: "open", label: isGerman ? "Offen" : "Open", count: groups.open.length },
+            { id: "ended", label: isGerman ? "Beendet" : "Ended", count: groups.ended.length },
+            { id: "archived", label: isGerman ? "Archiv" : "Archive", count: groups.archived.length },
+          ]} /> : null}
+          {view === "open" ? (
+            groups.open.length === 0 ? <OpsEmpty icon={Vote} title={isGerman ? "Gerade ist keine Umfrage offen" : "No poll is open right now"} text={isGerman ? "Frag das Team etwas. Du brauchst nur eine Frage, die Antworten und ein Ende." : "Ask the team something. You only need a question, the answers and an end."} action={addButton} /> : (
+              <>
+                {groups.waiting.length > 0 ? (
+                  <section className="ops-stack">
+                    <h2 className="ops-h2">{groups.missing === 0 ? (isGerman ? "Danke, du hast alles beantwortet" : "Thank you, you have answered everything") : isGerman ? `${groups.missing} ${groups.missing === 1 ? "Umfrage wartet" : "Umfragen warten"} auf deine Stimme` : `${groups.missing} ${groups.missing === 1 ? "poll is" : "polls are"} waiting for your vote`}</h2>
+                    {grid(groups.waiting)}
+                  </section>
+                ) : null}
+                {groups.answered.length > 0 ? <section className="ops-stack"><h2 className="ops-h2">{isGerman ? "Schon beantwortet" : "Already answered"}</h2>{grid(groups.answered)}</section> : null}
+              </>
+            )
+          ) : groups[view].length > 0 ? grid(groups[view]) : (
+            <OpsEmpty icon={view === "ended" ? CircleCheck : Archive} title={view === "ended" ? (isGerman ? "Noch keine Umfrage ist beendet" : "No poll has ended yet") : isGerman ? "Das Archiv ist leer" : "The archive is empty"}
+              text={view === "ended" ? (isGerman ? "Sobald eine Umfrage endet, steht ihr Ergebnis hier." : "As soon as a poll ends, its result is shown here.") : isGerman ? "Beendete Umfragen kannst du hierher legen, damit die Liste kurz bleibt." : "Move ended polls here to keep the list short."} />
+          )}
+        </>
       )}
-
-      {/* Loading */}
-      {loading && (
-        <div className="flex items-center gap-2 text-sm text-slate-500 py-8 justify-center">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-        </div>
-      )}
-
-      {/* Active polls */}
-      {!loading && view === "active" && activePolls.length > 0 && (
-        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-          {activePolls.map(p => (
-            <PollCard key={p.id} poll={p} onUpdate={load} />
-          ))}
-        </div>
-      )}
-
-      {/* Past polls */}
-      {!loading && view === "active" && pastPolls.length > 0 && (
-        <div className="space-y-2 pt-2">
-          <div className="text-[11px] uppercase tracking-[0.15em] text-slate-600 font-semibold">
-            {c.votingClosed}
-          </div>
-          {pastPolls.map(p => (
-            <PollCard key={p.id} poll={p} onUpdate={load} />
-          ))}
-        </div>
-      )}
-
-      {!loading && view === "archived" && archivedPolls.length > 0 && (
-        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-          {archivedPolls.map(p => <PollCard key={p.id} poll={p} onUpdate={load} />)}
-        </div>
-      )}
-
-      {/* Empty */}
-      {!loading && ((view === "active" && activePolls.length === 0 && pastPolls.length === 0) || (view === "archived" && archivedPolls.length === 0)) && !showCreate && (
-        <div className="text-sm text-slate-500 text-center py-12">
-          {c.noPolls}
-        </div>
-      )}
+      {creating ? <PollForm isGerman={isGerman} onClose={() => setCreating(false)} onCreated={async () => {
+        setCreating(false); setView("open");
+        await reload();
+        setNotice({ tone: "good", text: isGerman ? "Deine Umfrage ist gestartet. Das Team kann jetzt abstimmen." : "Your poll has started. The team can vote now." });
+      }} /> : null}
+      {reopening ? <ReopenDialog isGerman={isGerman} onClose={() => setReopening(null)} onSave={async (end) => {
+        const ok = await act(reopening, () => api.patch(`/polls/${reopening.id}`, { closed: false, ends_at: end?.toISOString() ?? null }), isGerman ? `„${reopening.title}“ läuft wieder.` : `“${reopening.title}” is open again.`, sorry);
+        if (ok) setReopening(null);
+        return ok;
+      }} /> : null}
+      {question}
     </div>
+  );
+}
+
+function PollCard({ poll, isGerman, manage, onVote, onComment, onEnd, onReopen, onArchive, onRemove }: {
+  poll: PollDetail; isGerman: boolean; manage: boolean; onVote: (index: number) => Promise<boolean>; onComment: (text: string) => Promise<boolean>; onEnd: () => void; onReopen: () => void; onArchive: () => void; onRemove: () => void;
+}) {
+  const [mode, setMode] = useState<"auto" | "vote" | "result">("auto");
+  const [sending, setSending] = useState<number | null>(null);
+  const [comment, setComment] = useState("");
+  const [saving, setSaving] = useState(false);
+  const titleId = useId();
+  const ended = isEnded(poll);
+  const voted = poll.myVote !== null;
+  const voting = !ended && (mode === "vote" || (mode === "auto" && !voted));
+  const { rows, total } = resultRows(poll);
+  const eligible = Math.max(poll.eligible_voter_count || 0, total);
+  const votesWord = (count: number) => `${count} ${isGerman ? (count === 1 ? "Stimme" : "Stimmen") : count === 1 ? "vote" : "votes"}`;
+  const endText = !ended ? (poll.ends_at ? remainingWords(poll.ends_at, isGerman) : isGerman ? "Ohne festes Ende" : "No fixed end")
+    : poll.ends_at && new Date(poll.ends_at) < new Date() ? `${isGerman ? "Beendet am" : "Ended on"} ${endWords(poll.ends_at, isGerman)}` : isGerman ? "Von Hand beendet" : "Ended by hand";
+
+  async function vote(index: number) {
+    setSending(index);
+    if (await onVote(index)) setMode("auto");
+    setSending(null);
+  }
+  async function send() {
+    setSaving(true);
+    if (await onComment(comment.trim())) setComment("");
+    setSaving(false);
+  }
+
+  return (
+    <article className="ops-card po-card" aria-labelledby={titleId}>
+      <header>
+        {ended ? <OpsPill tone="neutral">{isGerman ? "Beendet" : "Ended"}</OpsPill> : voted ? <OpsPill tone="good">{isGerman ? "Beantwortet" : "Answered"}</OpsPill> : <OpsPill tone="info">{isGerman ? "Deine Stimme fehlt" : "Your vote is missing"}</OpsPill>}
+        <span className="po-end"><Clock aria-hidden="true" />{endText}</span>
+      </header>
+      <h3 id={titleId}>{poll.title}</h3>
+      {poll.description ? <p className="po-text">{poll.description}</p> : null}
+
+      {voting ? (
+        <div className="po-options" role="group" aria-labelledby={titleId}>
+          {optionsOf(poll).map((option, index) => (
+            <button key={index} type="button" className="po-option" disabled={sending !== null} aria-pressed={poll.myVote === index} onClick={() => void vote(index)}>
+              <i aria-hidden="true">{sending === index ? <span className="ops-spin" /> : poll.myVote === index ? <Check /> : null}</i><span>{option}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <>
+          <p className="po-verdict">{total === 0 && !ended ? (isGerman ? "Noch hat niemand abgestimmt." : "Nobody has voted yet.") : verdict(rows, ended, isGerman)}</p>
+          <ul className="po-result">
+            {rows.map((row) => (
+              <li key={row.index} className={row.leads ? "is-leading" : ""} title={`${row.text}: ${votesWord(row.count)} (${row.percent} %)`}>
+                <span>{row.text}{row.mine ? <em><Check aria-hidden="true" />{isGerman ? "Deine Stimme" : "Your vote"}</em> : null}</span>
+                <b>{row.percent}&nbsp;%<small>{votesWord(row.count)}</small></b>
+                <div className="pp-track tone-info" aria-hidden="true"><i style={{ width: `${row.percent}%` }} /></div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <div className="po-turnout">
+        <b>{turnoutWords(total, eligible, isGerman)}</b>
+        {ended ? null : voting
+          ? <OpsButton kind="quiet" onClick={() => setMode(voted ? "auto" : "result")}>{voted ? (isGerman ? "Antwort behalten" : "Keep my answer") : isGerman ? "Ergebnis ansehen" : "Show result"}</OpsButton>
+          : <OpsButton kind="quiet" onClick={() => setMode("vote")}>{voted ? (isGerman ? "Antwort ändern" : "Change answer") : isGerman ? "Jetzt abstimmen" : "Vote now"}</OpsButton>}
+      </div>
+
+      <OpsMore label={`${isGerman ? "Kommentare" : "Comments"} (${poll.comments.length})`}>
+        <div className="ops-stack">
+          {poll.comments.length ? <ul className="po-comments">{poll.comments.map((entry) => <li key={entry.id}><b>{entry.user_name}</b><small>{endWords(entry.created_at, isGerman)}</small><p>{entry.comment}</p></li>)}</ul> : <p className="ops-muted po-plain">{isGerman ? "Noch keine Kommentare." : "No comments yet."}</p>}
+          {voted ? (
+            <>
+              <textarea className="ops-input" rows={2} maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} aria-label={isGerman ? "Dein Kommentar" : "Your comment"} placeholder={isGerman ? "Was möchtest du dazu sagen?" : "What would you like to add?"} />
+              <div><OpsButton kind="plain" busy={saving} disabled={!comment.trim()} onClick={() => void send()}>{isGerman ? "Kommentar senden" : "Send comment"}</OpsButton></div>
+            </>
+          ) : !ended ? <p className="ops-muted po-plain">{isGerman ? "Stimme zuerst ab, dann kannst du etwas dazu schreiben." : "Vote first, then you can write something."}</p> : null}
+        </div>
+      </OpsMore>
+
+      <footer>
+        <small>{isGerman ? "Gefragt von" : "Asked by"} {poll.creator_name}{!ended && poll.ends_at ? `, ${isGerman ? "offen bis" : "open until"} ${endWords(poll.ends_at, isGerman)}` : ""}</small>
+        {manage ? (
+          <div>
+            {ended ? <OpsButton kind="quiet" icon={LockOpen} onClick={onReopen}>{isGerman ? "Wieder öffnen" : "Reopen"}</OpsButton> : <OpsButton kind="quiet" icon={Lock} onClick={onEnd}>{isGerman ? "Jetzt beenden" : "End now"}</OpsButton>}
+            <OpsButton kind="quiet" icon={poll.archived ? ArchiveRestore : Archive} onClick={onArchive}>{poll.archived ? (isGerman ? "Aus dem Archiv holen" : "Take out of archive") : isGerman ? "Ins Archiv" : "Archive"}</OpsButton>
+            <button type="button" className="ops-icon-btn" onClick={onRemove} title={isGerman ? "Umfrage löschen" : "Delete poll"} aria-label={`${isGerman ? "Umfrage löschen" : "Delete poll"}: ${poll.title}`}><Trash2 /></button>
+          </div>
+        ) : null}
+      </footer>
+    </article>
+  );
+}
+
+/** When does it end? Four usual answers, or an own date. */
+function EndPicker({ choice, own, isGerman, onChoice, onOwn }: { choice: EndChoice; own: string; isGerman: boolean; onChoice: (next: EndChoice) => void; onOwn: (next: string) => void }) {
+  const end = endFor(choice, own);
+  const label = isGerman ? "Wann endet die Umfrage?" : "When does the poll end?";
+  return (
+    <div className="ops-field" role="group" aria-label={label}>
+      <span className="ops-field-label">{label}</span>
+      <OpsSwitch<EndChoice> label={label} value={choice} onChange={onChoice} options={[
+        { id: "tomorrow", label: isGerman ? "Morgen" : "Tomorrow" }, { id: "threeDays", label: isGerman ? "In 3 Tagen" : "In 3 days" }, { id: "week", label: isGerman ? "In einer Woche" : "In a week" },
+        { id: "own", label: isGerman ? "Anderes Datum" : "Other date" }, { id: "never", label: isGerman ? "Ohne Ende" : "No end" },
+      ]} />
+      {choice === "own" ? <input className="ops-input" type="datetime-local" value={own} onChange={(event) => onOwn(event.target.value)} aria-label={isGerman ? "Datum und Uhrzeit" : "Date and time"} /> : null}
+      <span className="ops-field-hint">{end ? `${isGerman ? "Abstimmen geht bis" : "Voting is open until"} ${endWords(end, isGerman)}.` : choice === "never" ? (isGerman ? "Die Umfrage läuft, bis du sie beendest." : "The poll stays open until you end it.") : isGerman ? "Wähle Datum und Uhrzeit." : "Choose date and time."}</span>
+    </div>
+  );
+}
+
+function endProblem(choice: EndChoice, own: string, isGerman: boolean): string {
+  const end = endFor(choice, own);
+  if (choice === "never" || (end && end > new Date())) return "";
+  return isGerman ? "Wähle ein Ende, das in der Zukunft liegt." : "Choose an end in the future.";
+}
+
+function ReopenDialog({ isGerman, onClose, onSave }: { isGerman: boolean; onClose: () => void; onSave: (end: Date | null) => Promise<boolean> }) {
+  const [choice, setChoice] = useState<EndChoice>("threeDays");
+  const [own, setOwn] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function save() {
+    const problem = endProblem(choice, own, isGerman);
+    setError(problem);
+    if (problem) return;
+    setBusy(true);
+    if (!(await onSave(endFor(choice, own)))) { setError(isGerman ? "Das hat nicht geklappt. Bitte versuche es noch einmal." : "That did not work. Please try again."); setBusy(false); }
+  }
+  return (
+    <OpsDialog title={isGerman ? "Umfrage wieder öffnen" : "Reopen poll"} text={isGerman ? "Das alte Ende ist vorbei. Wähle ein neues." : "The old end has passed. Choose a new one."} onClose={onClose} closeLabel={isGerman ? "Schließen" : "Close"}
+      footer={<><OpsButton kind="plain" onClick={onClose}>{isGerman ? "Abbrechen" : "Cancel"}</OpsButton><OpsButton busy={busy} onClick={() => void save()}>{isGerman ? "Wieder öffnen" : "Reopen"}</OpsButton></>}>
+      <div className="ops-stack"><EndPicker choice={choice} own={own} isGerman={isGerman} onChoice={setChoice} onOwn={setOwn} />{error ? <OpsNotice tone="critical">{error}</OpsNotice> : null}</div>
+    </OpsDialog>
+  );
+}
+
+function PollForm({ isGerman, onClose, onCreated }: { isGerman: boolean; onClose: () => void; onCreated: () => Promise<void> }) {
+  const formId = useId();
+  const [title, setTitle] = useState("");
+  const [options, setOptions] = useState(["", ""]);
+  const [choice, setChoice] = useState<EndChoice>("week");
+  const [own, setOwn] = useState("");
+  const [description, setDescription] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ field?: "title" | "options" | "end"; text: string } | null>(null);
+
+  const focusOption = (index: number) => window.setTimeout(() => document.getElementById(`${formId}-${index}`)?.focus(), 0);
+  const addOption = () => { setOptions([...options, ""]); focusOption(options.length); };
+
+  async function save() {
+    const answers = options.map((option) => option.trim()).filter(Boolean);
+    if (!title.trim()) { setError({ field: "title", text: isGerman ? "Schreibe zuerst deine Frage auf." : "Write down your question first." }); return; }
+    if (answers.length < 2) { setError({ field: "options", text: isGerman ? "Gib mindestens zwei Antworten an." : "Enter at least two answers." }); return; }
+    const problem = endProblem(choice, own, isGerman);
+    if (problem) { setError({ field: "end", text: problem }); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/polls", { title: title.trim(), description: description.trim(), options: answers, ends_at: endFor(choice, own)?.toISOString() ?? null });
+    } catch {
+      setError({ text: isGerman ? "Die Umfrage wurde nicht gespeichert. Bitte versuche es noch einmal." : "The poll was not saved. Please try again." });
+      setBusy(false);
+      return;
+    }
+    await onCreated();
+  }
+
+  const wrong = (field: string) => (error?.field === field ? <span className="ops-field-error" role="alert">{error.text}</span> : null);
+
+  return (
+    <OpsDialog title={isGerman ? "Neue Umfrage" : "New poll"} text={isGerman ? "Frage, Antworten, Ende. Mehr brauchst du nicht." : "Question, answers, end. That is all you need."} onClose={onClose} closeLabel={isGerman ? "Schließen" : "Close"}
+      footer={<><OpsButton kind="plain" onClick={onClose}>{isGerman ? "Abbrechen" : "Cancel"}</OpsButton><OpsButton type="submit" form={formId} busy={busy}>{isGerman ? "Umfrage starten" : "Start poll"}</OpsButton></>}>
+      <form id={formId} className="ops-stack is-wide-gap" noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <OpsField label={isGerman ? "Was möchtest du wissen?" : "What would you like to know?"}><input className="ops-input" data-autofocus="" maxLength={500} aria-invalid={error?.field === "title" || undefined} value={title} onChange={(event) => { setTitle(event.target.value); setError(null); }} placeholder={isGerman ? "Zum Beispiel: Wann machen wir das Sommerfest?" : "For example: When do we have the summer party?"} />{wrong("title")}</OpsField>
+        <div className="ops-field" role="group" aria-label={isGerman ? "Antworten" : "Answers"}>
+          <span className="ops-field-label">{isGerman ? "Welche Antworten gibt es?" : "Which answers are there?"}</span>
+          {options.map((option, index) => (
+            <div key={index} className="ops-inline">
+              <input id={`${formId}-${index}`} className="ops-input" maxLength={200} value={option} aria-invalid={(error?.field === "options" && !option.trim()) || undefined} aria-label={`${isGerman ? "Antwort" : "Answer"} ${index + 1}`} placeholder={`${isGerman ? "Antwort" : "Answer"} ${index + 1}`}
+                onChange={(event) => { setOptions(options.map((entry, i) => (i === index ? event.target.value : entry))); setError(null); }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || !option.trim()) return;
+                  event.preventDefault();
+                  if (index < options.length - 1) focusOption(index + 1); else if (options.length < 10) addOption();
+                }} />
+              {options.length > 2 ? <button type="button" className="ops-icon-btn" onClick={() => setOptions(options.filter((_, i) => i !== index))} title={isGerman ? "Antwort entfernen" : "Remove answer"} aria-label={`${isGerman ? "Antwort entfernen" : "Remove answer"}: ${index + 1}`}><X /></button> : null}
+            </div>
+          ))}
+          {wrong("options")}
+          {options.length < 10 ? <div><OpsButton kind="quiet" icon={Plus} onClick={addOption}>{isGerman ? "Weitere Antwort" : "Another answer"}</OpsButton></div> : <span className="ops-field-hint">{isGerman ? "Mehr als zehn Antworten sind nicht möglich." : "Ten answers are the maximum."}</span>}
+        </div>
+        <div><EndPicker choice={choice} own={own} isGerman={isGerman} onChoice={(next) => { setChoice(next); setError(null); }} onOwn={(next) => { setOwn(next); setError(null); }} />{wrong("end")}</div>
+        <OpsMore label={isGerman ? "Weitere Angaben" : "More details"}>
+          <OpsField label={isGerman ? "Hintergrund" : "Background"} optional={isGerman ? "freiwillig" : "optional"} hint={isGerman ? "Warum fragst du, und worauf kommt es an?" : "Why do you ask, and what matters?"}><textarea className="ops-input" rows={3} value={description} onChange={(event) => setDescription(event.target.value)} /></OpsField>
+        </OpsMore>
+        {error && !error.field ? <OpsNotice tone="critical">{error.text}</OpsNotice> : null}
+      </form>
+    </OpsDialog>
   );
 }

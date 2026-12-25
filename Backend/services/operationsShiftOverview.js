@@ -12,6 +12,7 @@
 import pool from "../db.js";
 import { config } from "../config/index.js";
 import { formatShiftMonthLabel } from "../lib/shiftplanMonth.js";
+import { isLegacyShiftCode } from "../lib/legacyShiftCodes.js";
 import {
   resolveShiftWindow, shiftTimesToInstants, computeShiftStatus,
   dateKeyInTimeZone, addDaysToDateKey, weekdayOfDateKey,
@@ -96,7 +97,8 @@ export async function getShiftOverview({ at = new Date(), timeZone = config.OPER
   function buildEntry(row, scheduledDateKey) {
     const code = String(row.shift_code || '').toUpperCase();
     const definition = definitions.get(code);
-    if (!definition || definition.is_active === false) return null;
+    // Retired codes stay readable: a plan made before the change still shows its people.
+    if (!definition || (definition.is_active === false && !isLegacyShiftCode(code))) return null;
     if (!RELEVANT_SHIFT_TYPES.has(String(definition.shift_type))) return null;
     const window = resolveShiftWindow(definition, definition.overridesByWeekday, weekdayOfDateKey(scheduledDateKey));
     const { start, end } = shiftTimesToInstants(scheduledDateKey, window, timeZone);

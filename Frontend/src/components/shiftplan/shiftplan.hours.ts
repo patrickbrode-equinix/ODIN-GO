@@ -2,6 +2,7 @@
 /* SHIFTPLAN – HOURS CALCULATION                    */
 /* ------------------------------------------------ */
 
+import { currentShiftCode } from "../../utils/legacyShiftCodes";
 import { shiftTypes } from "../../store/shiftStore";
 import type { Absence } from "../../api/absences";
 import type { HolidayMap } from "../../utils/deHolidays";
@@ -85,9 +86,9 @@ export type EmployeeMonthlyStats = {
 };
 
 function getShiftCategory(code: string | undefined | null): 'early' | 'late' | 'night' | null {
-    const normalizedCode = String(code || "").trim().toUpperCase();
+    const normalizedCode = currentShiftCode(code);
     if (!normalizedCode) return null;
-    if (normalizedCode === "N" || normalizedCode === "NK") return 'night';
+    if (normalizedCode === "N") return 'night';
     if (normalizedCode.startsWith("E") || normalizedCode.startsWith("HE")) return 'early';
     if (normalizedCode.startsWith("L") || normalizedCode.startsWith("HL")) return 'late';
     return null;

@@ -108,7 +108,7 @@ test('generator: the DBS holder with a DBS cover rule is the Colo person on thos
     db.preferences = names.map((name, index) => ({
       user_id: 800 + index, first_name: 'Test', last_name: name, provisioned_employee_name: name,
       preferred_shifts: [], unwanted_shifts: [], blocked_days: [], preferred_holidays: [], preferred_days: [],
-      max_nights_per_month: null, max_weekends_per_month: null, night_model: 'SEVEN_DAY', monthly_preferences: {}, preferred_colleagues: [],
+      max_nights_per_month: null, max_weekends_per_month: null, monthly_preferences: {}, preferred_colleagues: [],
     }));
     db.settings.set('shiftplan.dbs_enabled', 'true');
     db.specialPools = [{ shift_code: 'DBS', employee_name: names[0], monthly_max_assignments: 31, working_weekdays: [1, 2, 3, 4, 5, 6], free_days_after_block: 2, duration_hours: null, other_shift_codes: [], other_days_per_month: null, sort_order: 0 }];

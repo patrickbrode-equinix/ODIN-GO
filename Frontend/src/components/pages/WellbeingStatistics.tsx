@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Activity, CalendarDays, Gauge, Moon, RefreshCw, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { Activity, CalendarDays, Gauge, Moon, RefreshCw, ShieldCheck, Users } from "lucide-react";
 import { fetchWellbeingConfig, fetchWellbeingMetrics, type WellbeingConfig, type WellbeingMetric } from "../../api/wellbeing";
 import { EnterprisePageShell } from "../layout/EnterpriseLayout";
 import { Button } from "../ui/button";
@@ -101,10 +101,10 @@ export default function WellbeingStatistics({ embedded = false }: { embedded?: b
 
   const shiftDistribution = useMemo(() => {
     const entries = [
-      { label: copy.early, value: summary.early, color: "from-sky-500 to-cyan-300" },
-      { label: copy.late, value: summary.late, color: "from-amber-500 to-orange-300" },
-      { label: copy.night, value: summary.nights, color: "from-violet-600 to-indigo-400" },
-      { label: copy.weekend, value: summary.weekend, color: "from-rose-500 to-pink-300" },
+      { label: copy.early, value: summary.early, color: "var(--sh-early)" },
+      { label: copy.late, value: summary.late, color: "var(--sh-late)" },
+      { label: copy.night, value: summary.nights, color: "var(--sh-night)" },
+      { label: copy.weekend, value: summary.weekend, color: "var(--ds-text-2)" },
     ];
     const max = Math.max(1, ...entries.map((entry) => entry.value));
     return { entries, max };
@@ -112,20 +112,17 @@ export default function WellbeingStatistics({ embedded = false }: { embedded?: b
 
   const content = (
     <>
-      <section className="liquid-hero rounded-[30px] p-6 md:p-8">
-        <div className="flex flex-wrap items-end justify-between gap-6">
-          <div className="max-w-3xl">
-            <div className="liquid-eyebrow"><Sparkles className="h-3.5 w-3.5" /> {copy.balance}</div>
-            <h1 className="mt-4 text-3xl font-black tracking-tight text-foreground md:text-5xl">Wellbeing</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground md:text-base">
-              {copy.subtitle}
-            </p>
+      <section>
+        <div className="page-head">
+          <div className="page-head-text">
+            {embedded ? <h2 className="page-h2">Wellbeing</h2> : <h1>Wellbeing</h1>}
+            <p>{copy.subtitle}</p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="page-head-actions">
             <FieldHelp text={language === "de" ? "Wähle den Zeitraum der Auswertung: Monat, Quartal oder Jahr." : "Choose the period of the analysis: month, quarter or year."} /><select value={period} onChange={(event) => setPeriod(event.target.value as "month" | "quarter" | "year")} className="liquid-control rounded-xl px-3 py-2 text-sm"><option value="month">{copy.month}</option><option value="quarter">{copy.quarter}</option><option value="year">{copy.year}</option></select>
             {period !== "year" ? <select value={period === "quarter" ? Math.floor((month - 1) / 3) + 1 : month} onChange={(event) => setMonth(period === "quarter" ? (Number(event.target.value) - 1) * 3 + 1 : Number(event.target.value))} className="liquid-control rounded-xl px-3 py-2 text-sm">{period === "quarter" ? [1, 2, 3, 4].map((quarter) => <option key={quarter} value={quarter}>Q{quarter}</option>) : Array.from({ length: 12 }, (_, index) => new Date(2024, index, 1).toLocaleDateString(locale, { month: "long" })).map((label, index) => <option key={label} value={index + 1}>{label}</option>)}</select> : null}
             <FieldHelp text={language === "de" ? "Wähle das Jahr, für das die Werte angezeigt werden." : "Choose the year for which the values are shown."} /><select value={year} onChange={(event) => setYear(Number(event.target.value))} className="liquid-control rounded-xl px-3 py-2 text-sm">{Array.from({ length: 6 }, (_, index) => now.getFullYear() - 1 + index).map((value) => <option key={value}>{value}</option>)}</select>
-            <Button onClick={load} disabled={loading} className="liquid-button"><RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> {copy.refresh}</Button><FieldHelp text={language === "de" ? "Lädt die Auswertung mit den aktuellen Daten neu." : "Reloads the analysis with the current data."} />
+            <Button onClick={load} disabled={loading} className="bg-primary text-white"><RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> {copy.refresh}</Button><FieldHelp text={language === "de" ? "Lädt die Auswertung mit den aktuellen Daten neu." : "Reloads the analysis with the current data."} />
           </div>
         </div>
       </section>
@@ -142,12 +139,12 @@ export default function WellbeingStatistics({ embedded = false }: { embedded?: b
       <section className="liquid-panel mt-5 rounded-[26px] p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><h2 className="text-lg font-bold">{copy.shiftDistribution}</h2><p className="mt-1 text-xs text-muted-foreground">{copy.shiftDistributionHint}</p></div>
-          <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-700 dark:text-cyan-200">{shiftDistribution.entries.reduce((sum, entry) => sum + entry.value, 0)} {copy.shifts}</span>
+          <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-700 dark:text-cyan-200">{summary.early + summary.late + summary.nights} {copy.shifts}</span>
         </div>
         <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
           {shiftDistribution.entries.map((entry) => <div key={entry.label} className="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
             <div className="flex items-baseline justify-between gap-3"><span className="text-sm font-semibold text-foreground">{entry.label}</span><strong className="text-2xl font-black text-foreground">{entry.value}</strong></div>
-            <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/10"><div className={`h-full rounded-full bg-gradient-to-r ${entry.color}`} style={{ width: `${Math.max(entry.value > 0 ? 8 : 0, (entry.value / shiftDistribution.max) * 100)}%` }} /></div>
+            <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/10"><div className="h-full rounded-full" style={{ background: entry.color, width: `${Math.max(entry.value > 0 ? 8 : 0, (entry.value / shiftDistribution.max) * 100)}%` }} /></div>
           </div>)}
         </div>
       </section>

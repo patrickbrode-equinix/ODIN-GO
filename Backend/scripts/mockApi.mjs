@@ -7,7 +7,7 @@ import { buildDefaultDefinitions, buildDefaultRotation } from '../tests/helpers/
 import { analyzePlanningHealth } from '../lib/planningHealth.js';
 
 const port = Number(process.argv[2] || 5055);
-const definitions = buildDefaultDefinitions().filter((d) => d.code !== 'NK').map((d) => ({ ...d, min_staff: d.min_staff, color_hex: d.color_hex }));
+const definitions = buildDefaultDefinitions().map((d) => ({ ...d, min_staff: d.min_staff, color_hex: d.color_hex }));
 const rotation = buildDefaultRotation();
 const fairness = { balance_nights: true, balance_weekends: true, balance_total_load: true, max_deviation_percent: 20, fairness_vs_preference: 'fairness' };
 const planning = { respect_employee_wishes: true, hard_rules_priority: 100, soft_wishes_priority: 50, fairness_priority: 80, admin_override_priority: 90, monthly_target_hours: 174, annual_target_hours: 2088 };
@@ -24,7 +24,7 @@ const settings = {
 };
 const dbsPool = [{ employee_name: 'Ben Berg', shift_code: 'DBS', working_weekdays: [1, 2, 3, 4, 5], other_shift_codes: [], monthly_max_assignments: 31, sort_order: 0, is_active: true }];
 
-const prefs1 = { preferredShifts: ['E1'], unwantedShifts: ['N'], preferredHolidays: [], preferredDays: [], blockedDays: [6, 0], avoidColleagues: [], maxNightsPerMonth: null, maxWeekendsPerMonth: 1, nightModel: 'SEVEN_DAY', monthlyPreferences: {}, notes: null };
+const prefs1 = { preferredShifts: ['E1'], unwantedShifts: ['N'], preferredHolidays: [], preferredDays: [], blockedDays: [6, 0], avoidColleagues: [], maxNightsPerMonth: null, maxWeekendsPerMonth: 1, monthlyPreferences: {}, notes: null };
 
 const routes = {
   'POST /api/standalone-admin/unlock': () => ({ token: 'mock-token', expiresIn: '4h' }),
@@ -60,7 +60,7 @@ const routes = {
     return { id: index + 1, firstName, lastName, loginName: name.toLowerCase().replace(' ', '.'), email: null, group: 'c-ops', approved: true, isAdmin: false, provisionedEmployeeName: name, hasShiftPreferences: index === 0 };
   }),
   'GET /api/admin/users/1/preferences': () => ({ user: { id: 1 }, preferredColleaguesEnabled: true, preferences: { ...prefs1, preferredColleagues: [{ id: 2, name: 'Berg, Ben' }] } }),
-  'PUT /api/admin/users/1/preferences': (body) => { Object.assign(prefs1, { preferredShifts: body.preferred_shifts, unwantedShifts: body.unwanted_shifts, blockedDays: body.blocked_days, maxNightsPerMonth: body.max_nights_per_month, maxWeekendsPerMonth: body.max_weekends_per_month, nightModel: body.night_model }); return { success: true, userId: 1 }; },
+  'PUT /api/admin/users/1/preferences': (body) => { Object.assign(prefs1, { preferredShifts: body.preferred_shifts, unwantedShifts: body.unwanted_shifts, blockedDays: body.blocked_days, maxNightsPerMonth: body.max_nights_per_month, maxWeekendsPerMonth: body.max_weekends_per_month }); return { success: true, userId: 1 }; },
 };
 
 http.createServer((req, res) => {

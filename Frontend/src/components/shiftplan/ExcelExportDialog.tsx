@@ -44,8 +44,14 @@ export function ExcelExportDialog({ open, subject, busy = false, onConfirm, onCa
       title: de ? 'Wünsche abgegeben (ja/nein)' : 'Wishes submitted (yes/no)',
       hint: de ? 'Zeigt, wer Wünsche abgegeben hat. Personen ohne Wünsche werden in allen Blättern gelb hervorgehoben.' : 'Shows who submitted wishes. Employees without wishes are highlighted in yellow on every sheet.',
     },
+    {
+      key: 'explanation',
+      help: de ? 'Hakt du dies an, kommen zwei Blätter dazu: „Planerstellung“ erklärt die Schritte des Generators, „Gründe je Schicht“ nennt für jede Schicht den Grund.' : 'If ticked, two sheets are added: one explains the steps of the generator, the other gives the reason of every shift.',
+      title: de ? 'So entstand der Plan' : 'How the plan was created',
+      hint: de ? 'Schritte des Generators, verwendete Einstellungen und der Grund für jede einzelne Schicht.' : 'Steps of the generator, settings used and the reason of every single shift.',
+    },
   ];
-  const nothingChosen = !include.hours && !include.wishes && !include.wishStatus;
+  const nothingChosen = !include.hours && !include.wishes && !include.wishStatus && !include.explanation;
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onCancel(); }}>
@@ -62,7 +68,7 @@ export function ExcelExportDialog({ open, subject, busy = false, onConfirm, onCa
               <input
                 type="checkbox"
                 className="mt-1 h-4 w-4"
-                checked={include[option.key]}
+                checked={include[option.key] === true}
                 onChange={(event) => setInclude((current) => ({ ...current, [option.key]: event.target.checked }))}
               />
               <span>
@@ -72,7 +78,7 @@ export function ExcelExportDialog({ open, subject, busy = false, onConfirm, onCa
             </label>
           ))}
           {nothingChosen ? (
-            <p className="text-xs text-amber-300">{de ? 'Bitte mindestens eine Auswahl treffen. Für einen reinen Schichtplan nutze „Excel fürs Team“.' : 'Choose at least one item. For a plain shift plan use “Excel for the team”.'}</p>
+            <p className="text-xs text-amber-300">{de ? 'Bitte mindestens eine Auswahl treffen. Für einen reinen Schichtplan nutze „Als Excel laden“.' : 'Choose at least one item. For a plain shift plan use “Download Excel”.'}</p>
           ) : null}
         </div>
         <DialogFooter>

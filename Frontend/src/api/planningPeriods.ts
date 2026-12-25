@@ -76,9 +76,11 @@ export interface ExcelExportInclude {
   wishes: boolean;
   /** Whether wishes were submitted (employees without wishes are highlighted) */
   wishStatus: boolean;
+  /** How the plan was created and the reason of every shift (extra sheets, off by default) */
+  explanation?: boolean;
 }
 
-export const DEFAULT_EXCEL_INCLUDE: ExcelExportInclude = { hours: true, wishes: true, wishStatus: true };
+export const DEFAULT_EXCEL_INCLUDE: ExcelExportInclude = { hours: true, wishes: true, wishStatus: true, explanation: false };
 const EXCEL_INCLUDE_STORAGE_KEY = 'odin.excelExportInclude';
 
 /** The last choice is remembered on this computer. */
@@ -91,6 +93,7 @@ export function loadExcelInclude(): ExcelExportInclude {
       hours: parsed?.hours !== false,
       wishes: parsed?.wishes !== false,
       wishStatus: parsed?.wishStatus !== false,
+      explanation: parsed?.explanation === true,
     };
   } catch {
     return { ...DEFAULT_EXCEL_INCLUDE };
@@ -101,9 +104,9 @@ export function saveExcelInclude(include: ExcelExportInclude) {
   try { window.localStorage.setItem(EXCEL_INCLUDE_STORAGE_KEY, JSON.stringify(include)); } catch { /* storage may be unavailable */ }
 }
 
-/** Query value for ?include=… of the management export (hours,wishes,wishStatus). */
+/** Query value for ?include=… of the management export (hours,wishes,wishStatus,explanation). */
 export function excelIncludeParam(include: ExcelExportInclude): string {
-  return [include.hours ? 'hours' : '', include.wishes ? 'wishes' : '', include.wishStatus ? 'wishStatus' : ''].filter(Boolean).join(',');
+  return [include.hours ? 'hours' : '', include.wishes ? 'wishes' : '', include.wishStatus ? 'wishStatus' : '', include.explanation ? 'explanation' : ''].filter(Boolean).join(',');
 }
 
 export function excelExportParams(variant: ExcelExportVariant, include?: ExcelExportInclude) {

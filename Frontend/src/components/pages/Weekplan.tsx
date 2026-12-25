@@ -15,7 +15,7 @@ import { ShiftTimeLegend } from "../shiftplan/ShiftTimeLegend";
 import { buildShiftTimeMap, type ShiftTimeMap } from "../../utils/shiftTimes";
 import { getShiftColorKind } from "../shiftplan/shiftColors";
 import { formatMonthLabel } from "../../utils/dateFormat";
-import { getGermanHolidaysNationwide } from "../../utils/deHolidays";
+import { getHessenHolidayMap } from "../../utils/deHolidays";
 import { api } from "../../api/api";
 import { useHiddenEmployees } from "../../hooks/useHiddenEmployees";
 import {
@@ -33,9 +33,9 @@ type Schedule = Record<string, Record<number, string>>;
 type ShiftKind = "early" | "late" | "night";
 
 const GROUPS: Array<{ kind: ShiftKind; color: string }> = [
-  { kind: "early", color: "#fb923c" },
-  { kind: "late", color: "#facc15" },
-  { kind: "night", color: "#38bdf8" },
+  { kind: "early", color: "var(--sh-early)" },
+  { kind: "late", color: "var(--sh-late)" },
+  { kind: "night", color: "var(--sh-night)" },
 ];
 
 const PROJECT_MAX = 200;
@@ -151,10 +151,10 @@ export default function Weekplan() {
   const holidays = useMemo(() => {
     const combined: Record<string, string> = {};
     for (const y of new Set(weekDays.map((d) => d.getFullYear()))) {
-      Object.assign(combined, getGermanHolidaysNationwide(y));
+      Object.assign(combined, getHessenHolidayMap(y, de ? "de" : "en"));
     }
     return combined;
-  }, [weekDays]);
+  }, [weekDays, de]);
 
   /* DATA */
   const [loading, setLoading] = useState(false);
@@ -612,7 +612,7 @@ export default function Weekplan() {
                         style={
                           active && visual
                             ? { color: visual.accent, borderColor: visual.accent, background: visual.badge }
-                            : { color: "#cbd5e1", borderColor: "rgba(148,163,184,0.3)", background: "transparent" }
+                            : { color: "var(--ds-text)", borderColor: "var(--ds-border-strong)", background: "transparent" }
                         }
                       >
                         {role.label}

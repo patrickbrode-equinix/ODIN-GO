@@ -11,8 +11,8 @@
 /* ================================================ */
 
 export type TvCategory =
-  | "shift_overview" | "operational_performance" | "workforce_performance"
-  | "shift_handover" | "escalations" | "continuous_improvement" | "weekly_actions"
+  | "daily_briefing" | "shift_overview" | "operational_performance" | "workforce_performance"
+  | "shift_handover" | "escalations" | "continuous_improvement" | "weekly_actions" | "meeting"
   | "shift_early" | "shift_late" | "shift_night";
 
 /** pinned = "dauerhaft anzeigen": sind in einer Zone Einträge angeheftet, rotiert die Zone nur noch über diese. */
@@ -22,29 +22,31 @@ export interface TvSplitNode { kind: "split"; id: string; direction: "row" | "co
 export type TvLayoutNode = TvZoneNode | TvSplitNode;
 
 export const TV_CATEGORY_LABELS: Record<TvCategory, { de: string; en: string; defaultDuration: number }> = {
-  shift_overview: { de: "Schichtübersicht", en: "Shift overview", defaultDuration: 20 },
-  operational_performance: { de: "Operative Performance", en: "Operational performance", defaultDuration: 25 },
-  workforce_performance: { de: "Workforce Performance", en: "Workforce performance", defaultDuration: 25 },
-  shift_handover: { de: "Schichtübergabe", en: "Shift handover", defaultDuration: 30 },
-  escalations: { de: "Eskalationen", en: "Escalations", defaultDuration: 30 },
-  continuous_improvement: { de: "Verbesserungsideen", en: "Improvement ideas", defaultDuration: 25 },
-  weekly_actions: { de: "Weekly Actions", en: "Weekly actions", defaultDuration: 20 },
-  shift_early: { de: "Schicht Früh", en: "Early shift", defaultDuration: 20 },
-  shift_late: { de: "Schicht Spät", en: "Late shift", defaultDuration: 20 },
-  shift_night: { de: "Schicht Nacht", en: "Night shift", defaultDuration: 20 },
+  daily_briefing: { de: "Heute auf einen Blick", en: "Today at a glance", defaultDuration: 30 },
+  shift_overview: { de: "Wer arbeitet heute?", en: "Who works today?", defaultDuration: 20 },
+  operational_performance: { de: "Kennzahlen Betrieb", en: "Operations figures", defaultDuration: 25 },
+  workforce_performance: { de: "Kennzahlen Personal", en: "People figures", defaultDuration: 25 },
+  shift_handover: { de: "Hinweise und Übergabe", en: "Notes and handover", defaultDuration: 30 },
+  escalations: { de: "Probleme", en: "Problems", defaultDuration: 30 },
+  continuous_improvement: { de: "Ideen", en: "Ideas", defaultDuration: 25 },
+  weekly_actions: { de: "Aufgaben", en: "Tasks", defaultDuration: 20 },
+  meeting: { de: "Meeting-Themen", en: "Meeting topics", defaultDuration: 30 },
+  shift_early: { de: "Nur Frühschicht", en: "Early shift only", defaultDuration: 20 },
+  shift_late: { de: "Nur Spätschicht", en: "Late shift only", defaultDuration: 20 },
+  shift_night: { de: "Nur Nachtschicht", en: "Night shift only", defaultDuration: 20 },
 };
 
 /** Alle wählbaren Kategorien (Editor). */
 export const TV_CATEGORY_ORDER: TvCategory[] = [
-  "shift_overview", "operational_performance", "workforce_performance", "shift_handover",
-  "escalations", "continuous_improvement", "weekly_actions",
+  "daily_briefing", "shift_overview", "escalations", "shift_handover",
+  "operational_performance", "workforce_performance", "weekly_actions", "continuous_improvement", "meeting",
   "shift_early", "shift_late", "shift_night",
 ];
 
 /** Die klassische Vollbild-Rotation enthält die Einzel-Schichtfolien nicht; sie müssen bewusst ausgewählt werden. */
 export const TV_DEFAULT_ROTATION: TvCategory[] = [
-  "shift_overview", "operational_performance", "workforce_performance", "shift_handover",
-  "escalations", "continuous_improvement", "weekly_actions",
+  "daily_briefing", "shift_overview", "escalations", "shift_handover",
+  "operational_performance", "workforce_performance", "weekly_actions", "continuous_improvement",
 ];
 
 let idCounter = 0;
@@ -136,6 +138,19 @@ export function setSplitRatio(node: TvLayoutNode, splitId: string, ratio: number
   return { ...node, first: setSplitRatio(node.first, splitId, ratio), second: setSplitRatio(node.second, splitId, ratio) };
 }
 
+/**
+ * A topic somebody has marked for the TV has to appear without a visit to the TV settings. If no area shows the
+ * meeting yet, the largest area that is not pinned gets the slide.
+ */
+export function withMeetingSlide(layout: TvLayoutNode): TvLayoutNode {
+  const zones = collectZones(layout);
+  if (zones.some((zone) => zone.items.some((item) => item.category === "meeting"))) return layout;
+  const areas = computeZoneAreas(layout);
+  const [target] = zones.filter((zone) => !zone.items.some((item) => item.pinned)).sort((a, b) => areas[b.id] - areas[a.id]);
+  if (!target) return layout;
+  return updateZone(layout, target.id, (zone) => ({ ...zone, items: [...zone.items, { category: "meeting", durationSeconds: TV_CATEGORY_LABELS.meeting.defaultDuration }] }));
+}
+
 export function countItems(node: TvLayoutNode): number {
   return collectZones(node).reduce((sum, zone) => sum + zone.items.length, 0);
 }
@@ -149,14 +164,14 @@ const item = (category: TvCategory, durationSeconds = TV_CATEGORY_LABELS[categor
 export const TV_LAYOUT_PRESETS: Array<{ id: string; de: string; en: string; build: () => TvLayoutNode }> = [
   {
     id: "full",
-    de: "Vollbild-Rotation",
-    en: "Full-screen rotation",
+    de: "Tägliche Präsentation",
+    en: "Daily presentation",
     build: () => ({ kind: "zone", id: newNodeId("z"), items: TV_DEFAULT_ROTATION.map((c) => item(c)) }),
   },
   {
     id: "half-two",
-    de: "Hälfte + zwei Hälften",
-    en: "Half + two halves",
+    de: "Team groß, zwei kleine Felder",
+    en: "Large team area, two small ones",
     build: () => ({
       kind: "split", id: newNodeId("s"), direction: "row", ratio: 0.5,
       first: { kind: "zone", id: newNodeId("z"), items: [item("shift_overview", 60)] },
@@ -169,8 +184,8 @@ export const TV_LAYOUT_PRESETS: Array<{ id: string; de: string; en: string; buil
   },
   {
     id: "quad",
-    de: "Vier Viertel",
-    en: "Four quarters",
+    de: "Vier gleiche Felder",
+    en: "Four equal areas",
     build: () => ({
       kind: "split", id: newNodeId("s"), direction: "row", ratio: 0.5,
       first: {

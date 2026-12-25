@@ -56,6 +56,8 @@ function weekendBlockKey(year, month, day) {
  * @param {Array} [input.definitions] shift definitions ({ code, shift_type }) to recognise night shifts
  * @param {Array} [input.colleagueWishes] [{ colleague, sharedDays, employeeDays }]
  * @param {Array} [input.vacations] [{ start_date, end_date, source, note }] (vacation wishes / entries, YYYY-MM-DD)
+ * @param {Set<number>} [input.weekExceptionDays] days with a week exception: the general wish does not apply there
+ * @param {object|null} [input.evaluation] result of evaluatePlans() for this employee (quantity wishes, week exceptions, weekend)
  */
 export function evaluateMonthWishes({
   year,
@@ -67,6 +69,8 @@ export function evaluateMonthWishes({
   definitions = [],
   colleagueWishes = [],
   vacations = [],
+  weekExceptionDays = new Set(),
+  evaluation = null,
 } = {}) {
   const items = [];
   const daysInMonth = new Date(year, month, 0).getDate();
@@ -74,20 +78,21 @@ export function evaluateMonthWishes({
     .map(Number)
     .filter((day) => day >= 1 && day <= daysInMonth && isWorkingShiftCode(shiftsByDay[day]))
     .sort((left, right) => left - right);
+  const generalDays = workedDays.filter((day) => !weekExceptionDays.has(day));
 
   if (preferences) {
     // 1. Preferred shifts: share of worked shifts that match the wish.
     const preferred = (Array.isArray(preferences.preferred_shifts) ? preferences.preferred_shifts : [])
       .map(getPreferenceShiftCode)
       .filter((code) => code && code !== 'COLO');
-    if (preferred.length > 0 && workedDays.length > 0) {
-      const matching = workedDays.filter((day) => isShiftPreferredByEmployeePreference(preferences, shiftsByDay[day]));
-      const other = workedDays.filter((day) => !matching.includes(day));
+    if (preferred.length > 0 && generalDays.length > 0) {
+      const matching = generalDays.filter((day) => isShiftPreferredByEmployeePreference(preferences, shiftsByDay[day]));
+      const other = generalDays.filter((day) => !matching.includes(day));
       items.push(item(
         'Schichtwunsch',
         `Bevorzugt: ${[...new Set(preferred)].join(', ')}`,
-        matching.length / workedDays.length,
-        `${matching.length} von ${workedDays.length} Schichten wie gewünscht${other.length ? `; abweichend: ${listDays(other, shiftsByDay, month)}` : ''}`,
+        matching.length / generalDays.length,
+        `${matching.length} von ${generalDays.length} Schichten wie gewünscht${other.length ? `; abweichend: ${listDays(other, shiftsByDay, month)}` : ''}`,
       ));
     }
 
@@ -95,12 +100,12 @@ export function evaluateMonthWishes({
     const unwanted = (Array.isArray(preferences.unwanted_shifts) ? preferences.unwanted_shifts : [])
       .map(getPreferenceShiftCode)
       .filter(Boolean);
-    if (unwanted.length > 0 && workedDays.length > 0) {
-      const violated = workedDays.filter((day) => isShiftUnwantedByEmployeePreference(preferences, shiftsByDay[day]));
+    if (unwanted.length > 0 && generalDays.length > 0) {
+      const violated = generalDays.filter((day) => isShiftUnwantedByEmployeePreference(preferences, shiftsByDay[day]));
       items.push(item(
         'Unerwünschte Schicht',
         `Nicht gewünscht: ${[...new Set(unwanted)].join(', ')}`,
-        1 - violated.length / workedDays.length,
+        1 - violated.length / generalDays.length,
         violated.length ? `Trotzdem eingeplant: ${listDays(violated, shiftsByDay, month)}` : 'Nie eingeplant',
       ));
     }
@@ -200,6 +205,20 @@ export function evaluateMonthWishes({
       Math.min(1, wish.sharedDays / wish.employeeDays),
       `${wish.sharedDays} von ${wish.employeeDays} Schichten in derselben Schichtart`,
     ));
+  }
+
+  // 9. Quantity wishes, week exceptions and the weekend preference (rated over the whole planned period).
+  if (evaluation) {
+    const monthKey = `${year}-${pad2(month)}`;
+    for (const quota of evaluation.wishes.quotas) {
+      if (quota.period === 'month' ? quota.key !== monthKey : !quota.complete || Number(quota.key.slice(-1)) * 3 !== month) continue;
+      items.push(item('Mengenwunsch', quota.label, quota.fulfilment / 100, `${quota.actual} von ${quota.target} Wochen geplant${quota.reason ? `; Grund: ${quota.reason}` : ''}`));
+    }
+    for (const exception of evaluation.wishes.exceptions) {
+      if (exception.fulfilment === null || !exception.monday.startsWith(monthKey)) continue;
+      items.push(item('Wochenausnahme', exception.label, exception.fulfilment / 100, exception.reason || `${exception.fulfilment} % erfüllt`));
+    }
+    if (evaluation.wishes.weekendLate !== null) items.push(item('Wochenende', 'Bei Wochenenddienst bevorzugt Spätschicht', evaluation.wishes.weekendLate / 100, `${evaluation.wishes.weekendLate} % der Wochenenddienste im geplanten Zeitraum`));
   }
 
   const percent = items.length > 0

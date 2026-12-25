@@ -1,0 +1,266 @@
+/* ================================================================ */
+/* Shell and shared surfaces (last layer)                            */
+/* Solid, quiet surfaces instead of blurred glass: sharper text and  */
+/* no repainting of blurred areas while scrolling.                   */
+/* ================================================================ */
+:root, .light, .dark {
+  --glass-bg: var(--ds-surface); --glass-bg-strong: var(--ds-surface); --glass-border: var(--ds-border); --glass-edge: transparent;
+  --glass-shadow: 0 1px 2px rgba(10, 20, 40, .05); --glass-inner: 0 0 0 0 transparent; --glass-radius: 18px;
+}
+
+/* canvas: still picture, no animation */
+.odin-go-workspace-shell { background: var(--ds-bg) !important; }
+.odin-go-workspace-shell::before { inset: 0 0 auto; height: 420px; filter: none; animation: none; background: radial-gradient(70% 100% at 12% 0%, rgba(37, 99, 235, .13), transparent 70%), radial-gradient(55% 90% at 92% 0%, rgba(14, 165, 233, .10), transparent 70%); }
+.light .odin-go-workspace-shell::before { background: radial-gradient(70% 100% at 12% 0%, rgba(37, 99, 235, .10), transparent 70%), radial-gradient(55% 90% at 92% 0%, rgba(14, 165, 233, .09), transparent 70%); }
+.odin-go-workspace-shell::after { display: none; }
+.odin-go-workspace-main > * { animation: app-in .18s ease-out both; }
+@keyframes app-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* cards, panels, dialogs */
+.ent-card, :is(#root, body) .liquid-panel, :is(#root, body) .liquid-hero, :is(#root, body) .liquid-kpi, :is(#root, body) [data-slot="card"],
+:is(#root, body) .odin-go-workspace-main .bg-card:not(table):not(tr):not(td):not(th), :is(#root, body) .odin-go-workspace-main .shiftplan-command-center,
+.weekplan-v2 .wk-table, .daily-plan-v2 .dp-header, .daily-plan-v2 .dp-panel {
+  background: var(--ds-surface) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; border-color: var(--ds-border) !important; box-shadow: var(--glass-shadow) !important; transform: none !important;
+}
+.ent-card::before, :is(#root, body) .liquid-panel::before, :is(#root, body) [data-slot="card"]::before { display: none; }
+:is(#root, body) [data-slot="dialog-overlay"] { background: rgba(8, 14, 28, .55) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:is(#root, body) [data-slot="dialog-content"], :is(#root, body) [data-slot="popover-content"], :is(#root, body) [data-slot="select-content"], :is(#root, body) [data-slot="context-menu-content"], :is(#root, body) [data-slot="context-menu-sub-content"] {
+  background: var(--ds-surface) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; border-radius: 16px !important; border-color: var(--ds-border-strong) !important; box-shadow: 0 24px 60px -18px rgba(8, 16, 34, .45) !important;
+}
+:is(#root, body) [data-slot="dialog-content"] { animation: app-in .16s ease-out; }
+
+/* buttons: one colour for the main action, always white text on it */
+:is(#root, body) [data-slot="button"] { min-width: 0; border-radius: 10px !important; }
+:is(#root, body) [data-slot="button"]:hover:not(:disabled) { transform: none; }
+:is(#root, body) [data-slot="button"][class*="bg-primary"], :is(#root, body) [data-slot="button"][class*="bg-indigo-600"], :is(#root, body) button[class*="bg-blue-600"]:not([class*="bg-blue-600/"]), :is(#root, body) button[class*="bg-indigo-600"]:not([class*="bg-indigo-600/"]), :is(#root, body) button[class*="bg-emerald-600"]:not([class*="bg-emerald-600/"]) {
+  background: var(--ops-btn) !important; border-color: transparent !important; box-shadow: none !important; color: #fff !important;
+}
+:is(#root, body) button[class*="bg-emerald-600"]:not([class*="bg-emerald-600/"]) { background: #15803d !important; }
+:is(#root, body) button[class*="bg-red-600"]:not([class*="bg-red-600/"]), :is(#root, body) button[class*="bg-destructive"]:not([class*="bg-destructive/"]) { background: #c81e3a !important; color: #fff !important; }
+:is(#root, body) button:is([class*="bg-primary"], [class*="bg-blue-600"], [class*="bg-indigo-600"], [class*="bg-emerald-600"], [class*="bg-red-600"], [class*="bg-destructive"]):not([class*="-600/"]):not([class*="bg-primary/"]):not([class*="bg-destructive/"]) :where(span, svg, div) { color: inherit !important; }
+:is(#root, body) [data-slot="button"][class*="bg-primary"]:hover:not(:disabled) { background: var(--ops-btn-hover) !important; filter: none; }
+
+/* top bar */
+.odin-go-workspace-shell > header.app-head { position: relative; z-index: 60; display: flex; align-items: center; gap: 10px; min-height: 62px; margin: 0; padding: 8px 20px; border: 0 !important; border-radius: 0; background: var(--ds-surface) !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.app-brand { display: flex; flex: none; align-items: center; gap: 11px; margin-right: auto; }
+.app-brand img { width: auto; height: 44px; object-fit: contain; }
+.app-brand b { display: block; color: var(--ds-text); font: 680 16.5px/1.2 var(--ds-font-display); letter-spacing: -.01em; white-space: nowrap; }
+.app-brand small { display: block; color: var(--ds-text-2); font-size: 12.5px; line-height: 1.3; white-space: nowrap; }
+.app-crew { display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 14px; border-radius: 11px; background: var(--ds-surface-2); }
+
+.app-crew span { display: inline-flex; align-items: center; gap: 6px; color: var(--ds-text-2); font-size: 13px; white-space: nowrap; }
+.app-crew em { font-style: normal; }
+.app-crew i { width: 9px; height: 9px; border-radius: 3px; }
+.app-crew b, .app-crew b * { color: var(--ds-text); font-size: 15px; font-weight: 680; font-variant-numeric: tabular-nums; }
+:is(#root, body) .app-head .odin-chip { height: 44px; border: 0 !important; border-radius: 11px !important; background: var(--ds-surface-2) !important; box-shadow: none !important; transform: none !important; }
+:is(#root, body) .app-head .odin-chip::after { display: none; }
+:is(#root, body) .app-head .odin-chip:hover { background: color-mix(in srgb, var(--ds-text) 8%, var(--ds-surface)) !important; }
+:is(#root, body) .app-head .odin-chip [class*="text-[9px]"] { font-size: 11.5px; letter-spacing: 0; }
+:is(#root, body) .app-head .odin-chip [class*="max-w-24"] { max-width: 124px; }
+.app-lang { display: flex; padding: 3px; border-radius: 11px; background: var(--ds-surface-2); }
+.app-lang button { min-width: 38px; height: 38px; padding: 0 9px; border: 0; border-radius: 9px; background: none; color: var(--ds-text-2); font: 650 13px/1 var(--ds-font-sans); cursor: pointer; }
+.app-lang button:hover { color: var(--ds-text); }
+.app-lang button[aria-pressed="true"] { background: var(--ds-surface); color: var(--ds-text); box-shadow: 0 1px 3px rgba(10, 20, 40, .16); cursor: default; }
+.dark .app-lang button[aria-pressed="true"] { background: #2a3b56; }
+.app-tools { display: flex; align-items: center; gap: 2px; }
+.app-tools button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 40px; height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--ds-text-2); font: 600 13.5px/1 var(--ds-font-sans); cursor: pointer; }
+.app-tools button:hover { background: var(--ds-surface-2); color: var(--ds-text); }
+.app-tools button[aria-pressed="true"] { background: var(--ds-accent-soft); color: var(--ds-accent); }
+.app-tools svg { width: 19px; height: 19px; }
+.app-admin { padding: 4px 9px; border-radius: 7px; background: var(--ds-accent-soft); color: var(--ds-accent); font-size: 12px; font-weight: 650; white-space: nowrap; }
+
+/* navigation: areas on the left, pages of the area next to them */
+.odin-go-workspace-shell > nav.app-nav { position: relative; z-index: 50; display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 52px; margin: 0; padding: 5px 20px; border: 0 !important; border-bottom: 1px solid var(--ds-border) !important; background: var(--ds-surface) !important; }
+.app-nav-areas { display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: color-mix(in srgb, var(--ds-text) 7%, transparent) !important; }
+.app-nav-pages { display: flex; flex-wrap: wrap; gap: 2px; background: none !important; }
+.app-nav button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 13px; border: 0; border-radius: 9px; background: none; color: var(--ds-text-2); font: 600 14px/1.2 var(--ds-font-sans); white-space: nowrap; cursor: pointer; }
+.app-nav button svg { width: 17px; height: 17px; flex: none; }
+.app-nav button:hover { color: var(--ds-text); }
+.odin-go-workspace-shell nav.app-nav button[aria-current="page"] { box-shadow: none; }
+.app-nav-areas button[aria-current="page"], .light .odin-go-workspace-shell .app-nav-areas button[aria-current="page"], .odin-go-workspace-shell .app-nav-areas button[aria-current="page"] { background: var(--ops-btn) !important; color: #fff !important; }
+.app-nav-pages button { padding: 0 11px; font-weight: 550; }
+.app-nav-pages button:hover { background: var(--ds-surface-2); }
+.app-nav-pages button[aria-current="page"] { background: var(--ds-accent-soft); color: var(--ds-accent); font-weight: 650; }
+.app-help { display: flex; align-items: flex-start; gap: 12px; margin: 14px 20px 0; padding: 12px 16px; border-radius: 12px; background: var(--ds-accent-soft); color: var(--ds-text); font: 500 14.5px/1.5 var(--ds-font-sans); }
+.app-help svg { width: 20px; height: 20px; flex: none; margin-top: 1px; color: var(--ds-accent); }
+.app-help b { font-weight: 650; }
+
+@media (max-width: 1500px) { .app-brand small { display: none; } }
+@media (max-width: 1380px) { .app-nav-pages button svg { display: none; } }
+@media (max-width: 1180px) { :is(#root, body) .app-head [class*="lg:block"] { display: none; } .app-tools button span { display: none; } }
+@media (max-width: 1023px) { .app-hide-md { display: none !important; } }
+@media (max-width: 767px) {
+  .odin-go-workspace-shell > header.app-head { gap: 6px; padding: 6px 12px; }
+  .app-brand b, .app-hide-sm { display: none !important; }
+  .app-brand img { height: 38px; }
+  .app-crew { gap: 9px; height: 40px; padding: 0 9px; }
+  .app-crew em { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .app-lang button { min-width: 32px; height: 34px; padding: 0 6px; }
+  .app-tools { gap: 0; }
+  .app-tools button { min-width: 36px; padding: 0 7px; }
+  .odin-go-workspace-shell > nav.app-nav { gap: 6px; padding: 5px 12px 7px; }
+  .app-nav-areas { width: 100%; }
+  .app-nav-areas button { flex: 1; justify-content: center; padding: 0 8px; }
+  .app-nav-pages { position: relative; flex-wrap: nowrap; width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .app-nav-pages button { flex: none; }
+}
+
+/* help mode */
+.field-help { position: relative; display: inline-flex; vertical-align: middle; }
+.field-help > button { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ds-accent); cursor: pointer; }
+.field-help > button:hover { background: var(--ds-accent-soft); }
+.field-help svg { width: 16px; height: 16px; }
+.field-help > span { position: absolute; z-index: 90; top: calc(100% + 6px); left: 50%; width: 280px; padding: 12px 14px; transform: translateX(-50%); border: 1px solid var(--ds-border-strong); border-radius: 12px; background: var(--ds-surface); box-shadow: 0 18px 44px -16px rgba(8, 16, 34, .45); color: var(--ds-text); font: 500 14px/1.5 var(--ds-font-sans); text-align: left; text-transform: none; letter-spacing: 0; white-space: normal; }
+.field-help > span.is-left { left: 0; transform: none; }
+.field-help > span.is-right { right: 0; left: auto; transform: none; }
+@media (prefers-reduced-motion: reduce) { .odin-go-workspace-main > *, :is(#root, body) [data-slot="dialog-content"] { animation: none; } }
+
+/* Older theme rules sit in a cascade layer with !important, which beats every rule outside of it.
+   The base layer comes before it, so these few corrections really apply. */
+@layer base {
+  :is(#root, body) :is(button, a, label, [role="tab"]):is([class*="bg-blue-600"], [class*="bg-blue-700"], [class*="bg-indigo-600"], [class*="bg-indigo-500"], [class*="bg-emerald-600"], [class*="bg-green-600"], [class*="bg-red-600"], [class*="bg-primary"], [class*="bg-destructive"]):not([class*="00/"]):not([class*="bg-primary/"]):not([class*="bg-destructive/"]), :is(#root, body) :is(button, a, label, [role="tab"]):is([class*="bg-blue-600"], [class*="bg-blue-700"], [class*="bg-indigo-600"], [class*="bg-indigo-500"], [class*="bg-emerald-600"], [class*="bg-green-600"], [class*="bg-red-600"], [class*="bg-primary"], [class*="bg-destructive"]):not([class*="00/"]):not([class*="bg-primary/"]):not([class*="bg-destructive/"]) * { color: #fff !important; }
+  :is(#root, body) :is(button, a):is([class*="bg-blue-600"], [class*="bg-blue-700"], [class*="bg-indigo-600"], [class*="bg-indigo-500"], [class*="bg-emerald-600"], [class*="bg-green-600"], [class*="bg-red-600"], [class*="bg-primary"], [class*="bg-destructive"]):not([class*="00/"]):not([class*="bg-primary/"]):not([class*="bg-destructive/"]) { border-color: transparent !important; }
+  .light :is(#root, body) :is(.text-red-50, .text-red-100, .text-red-200, .text-red-300, .text-red-400, .text-rose-50, .text-rose-100, .text-rose-200, .text-rose-300, .text-rose-400) { color: var(--tone-critical) !important; }
+  .light :is(#root, body) :is(.text-amber-50, .text-amber-100, .text-amber-200, .text-amber-300, .text-amber-400, .text-yellow-50, .text-yellow-100, .text-yellow-200, .text-yellow-300, .text-yellow-400, .text-orange-50, .text-orange-100, .text-orange-200, .text-orange-300, .text-orange-400) { color: #8a5200 !important; }
+  .light :is(#root, body) :is(.text-emerald-50, .text-emerald-100, .text-emerald-200, .text-emerald-300, .text-emerald-400, .text-green-50, .text-green-100, .text-green-200, .text-green-300, .text-green-400, .text-teal-50, .text-teal-100, .text-teal-200, .text-teal-300, .text-teal-400, .text-lime-50, .text-lime-100, .text-lime-200, .text-lime-300, .text-lime-400) { color: var(--tone-good) !important; }
+  .light :is(#root, body) :is(.text-blue-50, .text-blue-100, .text-blue-200, .text-blue-300, .text-blue-400, .text-sky-50, .text-sky-100, .text-sky-200, .text-sky-300, .text-sky-400, .text-cyan-50, .text-cyan-100, .text-cyan-200, .text-cyan-300, .text-cyan-400, .text-indigo-50, .text-indigo-100, .text-indigo-200, .text-indigo-300, .text-indigo-400) { color: var(--tone-info) !important; }
+  .light :is(#root, body) :is(.text-violet-50, .text-violet-100, .text-violet-200, .text-violet-300, .text-violet-400, .text-purple-50, .text-purple-100, .text-purple-200, .text-purple-300, .text-purple-400, .text-fuchsia-50, .text-fuchsia-100, .text-fuchsia-200, .text-fuchsia-300, .text-fuchsia-400, .text-pink-50, .text-pink-100, .text-pink-200, .text-pink-300, .text-pink-400) { color: #6b3fc4 !important; }
+}
+
+/* page building blocks used by every page outside of Operations */
+.page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 24px; }
+.page-head-text { min-width: 0; }
+.page-head h1 { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--ds-text); font: 650 clamp(24px, 2.2vw, 30px)/1.2 var(--ds-font-display); letter-spacing: -.015em; }
+.page-head-icon { display: inline-flex; color: var(--ds-accent); }
+.page-head-icon svg { width: 26px; height: 26px; }
+.page-head p { margin: 6px 0 0; max-width: 96ch; color: var(--ds-text-2); font-size: 15px; line-height: 1.5; }
+.page-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.page-h2 { display: flex; align-items: center; gap: 9px; margin: 0; color: var(--ds-text); font: 650 18px/1.3 var(--ds-font-display); letter-spacing: -.008em; }
+.page-h2 svg { width: 20px; height: 20px; color: var(--ds-accent); }
+
+.page-tabs { display: flex; flex-wrap: wrap; align-self: flex-start; max-width: 100%; gap: 3px; padding: 3px; border-radius: 12px; background: color-mix(in srgb, var(--ds-text) 7%, transparent); }
+.page-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 15px; border: 0; border-radius: 9px; background: none; color: var(--ds-text-2); font: 600 14px/1.25 var(--ds-font-sans); cursor: pointer; }
+.page-tabs button svg { width: 17px; height: 17px; flex: none; }
+.page-tabs button:hover { color: var(--ds-text); }
+.page-tabs button:is([aria-selected="true"], [aria-pressed="true"]) { background: var(--ds-surface); color: var(--ds-text); box-shadow: 0 1px 3px rgba(10, 20, 40, .16); }
+.dark .page-tabs button:is([aria-selected="true"], [aria-pressed="true"]) { background: #2a3b56; }
+.page-tabs button i { min-width: 22px; padding: 2px 7px; border-radius: 20px; background: color-mix(in srgb, var(--ds-text) 9%, transparent); font: 650 12.5px/1.3 var(--ds-font-sans); text-align: center; }
+
+.page-areas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1100px) { .page-areas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .page-areas { grid-template-columns: minmax(0, 1fr); } }
+.page-areas button { display: flex; align-items: flex-start; gap: 12px; padding: 15px 16px; border: 1px solid var(--ds-border); border-radius: 14px; background: var(--ds-surface); color: var(--ds-text); font-family: var(--ds-font-sans); text-align: left; cursor: pointer; transition: border-color .14s, background-color .14s; }
+.page-areas button:hover { border-color: var(--ds-border-strong); background: var(--ds-surface-2); }
+.page-areas button[aria-current="page"] { border-color: var(--ds-accent); background: var(--ds-accent-soft); }
+.page-areas svg { width: 21px; height: 21px; flex: none; margin-top: 1px; color: var(--ds-accent); }
+.page-areas b { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 15px; line-height: 1.35; }
+.page-areas b em { padding: 1px 8px; border-radius: 20px; background: var(--fill-warning); color: #241700; font: 700 12.5px/1.4 var(--ds-font-sans); }
+.page-areas small { display: block; margin-top: 3px; color: var(--ds-text-2); font-size: 13.5px; line-height: 1.4; }
+
+/* shift plan: one calm line above the table */
+.plan-months { display: flex; align-items: center; gap: 14px; padding: 8px 12px; border: 1px solid var(--ds-border); border-radius: 14px; background: var(--ds-surface); }
+.plan-year { display: flex; flex: none; align-items: center; gap: 2px; color: var(--ds-text); font: 650 15px/1 var(--ds-font-sans); font-variant-numeric: tabular-nums; }
+.plan-year button { display: grid; width: 36px; height: 36px; place-items: center; border: 0; border-radius: 9px; background: none; color: var(--ds-text-2); cursor: pointer; }
+.plan-year button:hover { background: var(--ds-surface-2); color: var(--ds-text); }
+.plan-year svg { width: 19px; height: 19px; }
+.plan-month-list { display: flex; flex: 1; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.plan-month-list button { flex: 1 0 auto; min-height: 36px; padding: 0 11px; border: 0; border-radius: 9px; background: none; color: var(--ds-text); font: 600 14px/1.2 var(--ds-font-sans); white-space: nowrap; cursor: pointer; }
+.plan-month-list button:hover { background: var(--ds-surface-2); }
+.plan-month-list button[data-plan="no"] { color: var(--ds-text-2); font-weight: 450; }
+.plan-month-list button[aria-current="true"] { background: var(--ops-btn); color: #fff; font-weight: 650; opacity: 1; }
+.plan-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 9px 4px 8px; color: var(--ds-text-2); font: 500 13px/1.4 var(--ds-font-sans); }
+.plan-key span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.plan-key .colo-mark { border: 1.5px solid var(--ds-accent); color: var(--ds-accent); }
+/* The plan is wider than the screen: heading and months stay in view, only the table moves sideways. */
+.shiftplan-enterprise { --plan-pad: 1rem; width: max-content; min-width: 100%; }
+@media (min-width: 1024px) { .shiftplan-enterprise { --plan-pad: 1.5rem; } }
+.shiftplan-enterprise > div > :not(.plan-card, .fixed) { max-width: calc(var(--plan-view, 100vw) - 2 * var(--plan-pad)); }
+.shiftplan-enterprise > div > :is(.page-head, .plan-bar, .plan-key) { position: sticky; left: var(--plan-pad); width: calc(var(--plan-view, 100vw) - 2 * var(--plan-pad)); }
+.plan-bar { background: var(--ds-bg); box-shadow: -1.5rem 0 var(--ds-bg), 1.5rem 0 var(--ds-bg); }
+.plan-bar::before { content: ""; position: absolute; inset: -12px 0 auto; height: 12px; background: var(--ds-bg); }
+.plan-key i { display: inline-grid; min-width: 30px; height: 21px; padding: 0 6px; place-items: center; border-radius: 6px; font: 700 12px/1 var(--ds-font-sans); }
+
+@layer base {
+  /* one set of corners and readable sizes; the dense plan table keeps its own */
+  :is(#root, body) .rounded-3xl { border-radius: 20px !important; }
+  :is(#root, body) .rounded-2xl { border-radius: 16px !important; }
+  :is(#root, body) .rounded-xl { border-radius: 12px !important; }
+  :is(#root, body) .rounded-lg { border-radius: 10px !important; }
+  :is(#root, body) .rounded-md { border-radius: 8px !important; }
+  :is(#root, body) :is([class*="text-[8px]"], [class*="text-[9px]"], [class*="text-[10px]"], [class*="text-[11px]"]):not(.shiftplan-schedule-table *) { font-size: 12.5px !important; }
+  :is(#root, body) .text-xs:not(.shiftplan-schedule-table *) { font-size: 13px !important; }
+  :is(#root, body) .uppercase { text-transform: none !important; }
+  .light :is(#root, body) :is(.text-emerald-500, .text-green-500, .text-emerald-600) { color: var(--tone-good) !important; }
+  .light :is(#root, body) :is(.text-red-500, .text-rose-500) { color: var(--tone-critical) !important; }
+  .light :is(#root, body) :is(.text-amber-500, .text-yellow-500, .text-orange-500) { color: #8a5200 !important; }
+  .light :is(#root, body) :is(.text-sky-500, .text-blue-500, .text-cyan-500) { color: var(--tone-info) !important; }
+  :is(#root, body) button:is(.bg-emerald-500, .bg-green-500), :is(#root, body) button:is(.bg-emerald-500, .bg-green-500) * { color: #fff !important; }
+  :is(#root, body) button:is(.bg-emerald-500, .bg-green-500) { background: #15803d !important; border-color: transparent !important; }
+  /* blurred areas are repainted on every scroll step; solid ones are not */
+  :is(#root, body) [class*="backdrop-blur"] { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  /* fields and quiet texts of older pages: same surface and readable contrast in the dark */
+  .dark :is(#root, body) :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), textarea, select, [role="combobox"]):is([class*="bg-slate-9"], [class*="bg-black"]), .dark :is(#root, body) button[class*="bg-slate-950"] { background-color: var(--ds-surface-2) !important; border-color: var(--ds-border-strong) !important; }
+  .dark :is(#root, body) :is(.text-slate-500, .text-slate-600) { color: var(--ds-text-3) !important; }
+  :is(#root, body) [class*="tracking-"] { letter-spacing: normal !important; }
+  :is(#root, body) .font-black { font-weight: 680 !important; }
+  :is(#root, body) [data-slot="button"].bg-primary, :is(#root, body) [data-slot="button"].bg-primary * { color: #fff !important; }
+  :is(#root, body) [data-slot="table-head"] { text-transform: none !important; }
+  /* the main action of a page has one colour, whichever colour an older page gave it */
+  :is(#root, body) button:is(.bg-sky-500, .bg-sky-600, .bg-cyan-400, .bg-cyan-500, .bg-cyan-600, .bg-teal-500, .bg-teal-600, .bg-blue-500), :is(#root, body) button:is(.bg-sky-500, .bg-sky-600, .bg-cyan-400, .bg-cyan-500, .bg-cyan-600, .bg-teal-500, .bg-teal-600, .bg-blue-500) * { color: #fff !important; }
+  :is(#root, body) button:is(.bg-sky-500, .bg-sky-600, .bg-cyan-400, .bg-cyan-500, .bg-cyan-600, .bg-teal-500, .bg-teal-600, .bg-blue-500) { background: var(--ops-btn) !important; border-color: transparent !important; }
+  :is(#root, body) .page-head-actions :is(button, [data-slot="button"]):not(.field-help *) { min-height: 40px; height: auto; padding: 8px 15px; font-size: 14px; font-weight: 600; }
+}
+@layer base {
+  :is(#root, body) .shiftplan-schedule-table { border-color: var(--ds-border) !important; background: var(--ds-surface) !important; }
+  :is(#root, body) .shiftplan-schedule-table thead, :is(#root, body) .shiftplan-schedule-table thead th:not([class*="bg-red"], [class*="bg-amber"], [class*="bg-indigo"]) { background-color: var(--ds-surface) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  :is(#root, body) .shiftplan-schedule-table thead th.is-weekend:not([class*="bg-red"], [class*="bg-amber"], [class*="bg-indigo"]) { background-color: color-mix(in srgb, var(--ds-text) 7%, var(--ds-surface)) !important; }
+  :is(#root, body) .shiftplan-schedule-table tbody td.is-weekend:not([class*=" bg-red"], [class*=" bg-amber"], [class*=" bg-indigo"], [class*=" bg-orange"]) { background-color: color-mix(in srgb, var(--ds-text) 4%, transparent) !important; }
+}
+@media (max-width: 767px) { .page-head-actions { width: 100%; } .plan-months { flex-wrap: wrap; gap: 4px; } .plan-month-list { flex-basis: 100%; } .page-tabs { flex-wrap: nowrap; overflow-x: auto; } .page-tabs button { white-space: nowrap; } }
+
+/* hours of one person (opened from the plan) */
+.person-hours { position: sticky; left: calc(var(--plan-pad, 0px) + 12px); width: min(760px, calc(var(--plan-view, 100vw) - 2 * var(--plan-pad, 0px) - 24px)); display: grid; gap: 18px; padding: 20px 22px; border: 1px solid var(--ds-border); border-radius: 16px; background: var(--ds-surface); color: var(--ds-text); font: 500 14.5px/1.5 var(--ds-font-sans); }
+.person-hours h3 { margin: 0; font: 650 18px/1.3 var(--ds-font-display); }
+.person-hours h4 { margin: 0 0 8px; color: var(--ds-text-2); font: 600 14px/1.4 var(--ds-font-sans); }
+.person-hours p { margin: 0; color: var(--ds-text-2); }
+.person-hours dl { display: flex; flex-wrap: wrap; gap: 12px 36px; margin: 0; }
+.person-hours dt { color: var(--ds-text-2); font-size: 13px; }
+.person-hours dd { margin: 0; font-size: 21px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.person-hours ul { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 12px 0 0; padding: 0; list-style: none; }
+.person-hours li i { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 3px; }
+.person-hours-bar { height: 8px; margin-bottom: 10px; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--ds-text) 10%, transparent); }
+.person-hours-bar span { display: block; height: 100%; border-radius: 6px; background: var(--ds-accent); }
+
+/* ================================================================ */
+/* Nordlicht: light behind the page, cards one step brighter         */
+/* ================================================================ */
+.light, .dark { --glass-shadow: var(--ds-card-shadow); }
+.odin-go-workspace-shell::before, .light .odin-go-workspace-shell::before { inset: 0 0 auto; height: 560px; background: var(--aurora); }
+.odin-go-workspace-main { will-change: scroll-position; font-size: 15px; }
+@layer base {
+  .odin-go-workspace-shell { background: var(--ds-bg) !important; color: var(--ds-text) !important; }
+  .odin-go-workspace-shell > main.odin-go-workspace-main { background: transparent !important; color: var(--ds-text) !important; }
+  :is(#root, body) .text-sm:not(.shiftplan-schedule-table *) { font-size: 14px !important; }
+  .light .odin-go-workspace-shell main :is(header:not(.dp-header, .wk-header), .draft-head) { background: transparent !important; }
+  :is(#root, body) :is([data-slot="input"], [data-slot="select-trigger"], [data-slot="textarea"]) { border-color: var(--ds-border-strong) !important; border-radius: 12px !important; background: var(--ds-surface) !important; color: var(--ds-text) !important; }
+  .dark :is(#root, body) :is([data-slot="input"], [data-slot="select-trigger"], [data-slot="textarea"]) { background: #0d1626 !important; }
+}
+:is(#root, body) [data-slot="button"] { border-radius: 12px !important; }
+:is(#root, body) [data-slot="button"][class*="bg-primary"] { background: var(--ops-btn-bg) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 10px 20px -12px rgba(35, 83, 204, .8) !important; }
+:is(#root, body) :is([data-slot="dialog-content"], [data-slot="popover-content"], [data-slot="select-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"]) { box-shadow: var(--ds-pop-shadow) !important; }
+:is(#root, body) [data-slot="dialog-content"] { border-radius: 20px !important; }
+.page-head { padding-top: 6px; }
+.page-head h1 { gap: 16px; font-size: clamp(28px, 2.6vw, 38px); font-weight: 680; line-height: 1.12; letter-spacing: -.026em; }
+.page-head p { margin-top: 8px; font-size: 16px; }
+.page-head-icon { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: 17px; background: var(--area-plan-fill); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 14px 26px -14px rgba(35, 83, 204, .75); }
+.page-h2 { font-size: 19.5px; }
+.page-areas button { border-radius: 18px; box-shadow: var(--ds-card-shadow); transition: transform .18s, border-color .18s; }
+.page-areas button:hover { transform: translateY(-2px); }
+.plan-months, .person-hours { border-radius: 18px; box-shadow: var(--ds-card-shadow); }
+.plan-month-list button[aria-current="true"] { background: var(--ops-btn-bg); }
+.page-tabs { border-radius: 14px; padding: 4px; }
+.page-tabs button { border-radius: 11px; }
+@media (max-width: 767px) { .page-head h1 { font-size: 27px; } .page-head-icon { width: 46px; height: 46px; border-radius: 14px; } }
+@media (prefers-reduced-motion: reduce) { .page-areas button { transition: none; } .page-areas button:hover { transform: none; } }
+/* the month bar of the plan is solid, so the light ends above it */
+.odin-go-workspace-shell:has(.shiftplan-enterprise)::before { height: 230px !important; }

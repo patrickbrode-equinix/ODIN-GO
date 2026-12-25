@@ -81,7 +81,7 @@ export async function updateKpiDefinition(id, input, actor) {
        target_range_min=$16, target_range_max=$17, warning_threshold=$18, critical_threshold=$19,
        evaluation_direction=$20, reporting_interval=$21, data_source=$22, responsible_user_id=$23,
        visibility_extension=$24, visibility_web=$25, visibility_tv=$26, sort_order=$27, active=$28,
-       comment=$29, updated_by=$30
+       comment=$29, updated_by=$30, archived_at = CASE WHEN $28 THEN NULL ELSE archived_at END
      WHERE id = $31 RETURNING ${DEFINITION_COLUMNS}`,
     [
       f.key, f.name, f.shortLabel, f.description, f.category, f.location, f.orgUnit, f.unit, f.unitLabel,
@@ -369,11 +369,29 @@ export async function getKpiHistory({ kpiId, periodType, start, end }) {
  * visibility flag, with computed status/trend/staleness — the single read
  * model shared by extension, web and TV so they never diverge.
  */
+/** The last published values per KPI (oldest first), used for the small trend lines. */
+async function loadRecentValues(kpiIds, limit = 12) {
+  const byKpi = new Map();
+  if (kpiIds.length === 0) return byKpi;
+  const { rows } = await pool.query(
+    `SELECT kpi_id AS "kpiId", period_type AS "periodType", period_start AS "periodStart", value FROM (
+       SELECT kpi_id, period_type, period_start, value,
+              ROW_NUMBER() OVER (PARTITION BY kpi_id, period_type ORDER BY period_start DESC) AS position
+         FROM ops_kpi_values
+        WHERE kpi_id = ANY($1::int[]) AND status = 'published' AND superseded_at IS NULL AND deleted_at IS NULL AND value IS NOT NULL
+     ) recent WHERE position <= $2 ORDER BY period_start ASC`,
+    [kpiIds, limit]
+  );
+  for (const row of rows) byKpi.set(row.kpiId, [...(byKpi.get(row.kpiId) || []), row]);
+  return byKpi;
+}
+
 export async function getKpiOverview({ surface = "web", category = null } = {}) {
   const visibilityColumn = { extension: "visibility_extension", web: "visibility_web", tv: "visibility_tv" }[surface] || "visibility_web";
   const definitions = await listKpiDefinitions({ category });
   const visible = definitions.filter((d) => d[`visibility${capitalize(surface)}`] !== false);
 
+  const recentValues = await loadRecentValues(visible.map((kpi) => Number(kpi.id)));
   const results = [];
   for (const kpi of visible) {
     const latest = await getLatestPublished(kpi.id);
@@ -386,6 +404,9 @@ export async function getKpiOverview({ surface = "web", category = null } = {}) 
       status,
       trend,
       stale: isKpiValueStale(latest?.publishedAt, kpi.reportingInterval),
+      history: (recentValues.get(Number(kpi.id)) || [])
+        .filter((entry) => entry.periodType === latest?.periodType)
+        .map((entry) => ({ periodStart: entry.periodStart, value: Number(entry.value) })),
     });
   }
   return results;

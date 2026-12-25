@@ -1,0 +1,30 @@
+/* Übergabe and Andere Teams. Colours come from the shared tokens. */
+.ho-filter, .ho-filter-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ho-filter { justify-content: space-between; gap: 12px 20px; }
+.ho-filter .ops-switch { align-self: auto; }
+#root .ho-filter-fields input.ops-input.is-small { width: auto; min-height: 38px; padding: 6px 12px; font-size: 14px; }
+.ho-chip { padding: 3px 11px; border-radius: 99px; font-size: 13.5px; font-weight: 680; line-height: 1.4; }
+.ho-from-to { display: inline-flex; align-items: center; gap: 8px; color: var(--ds-text-2); font-size: 14px; }
+.ho-now { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--ds-border); border-top: 4px solid var(--ho-shift); border-radius: 18px; background: color-mix(in srgb, var(--ho-shift) 7%, var(--ds-surface)); }
+.ho-now[data-shift="early"] { --ho-shift: var(--sh-early); }
+.ho-now[data-shift="late"] { --ho-shift: var(--sh-late); }
+.ho-now[data-shift="night"] { --ho-shift: var(--sh-night); }
+.ho-head h2 { margin: 0; font: 650 20px/1.3 var(--ds-font-display); }
+.ho-head p { margin: 3px 0 0; color: var(--ds-text-2); }
+.ho-clear { display: flex; align-items: center; gap: 10px; margin: 0; }
+.ho-clear svg { width: 21px; height: 21px; flex: none; color: var(--tone-good); }
+.ho-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 10px; color: var(--ds-text-2); font-size: 14px; }
+.ho-item .ho-about { color: var(--ds-text); font-size: 15.5px; }
+.ho-item .ho-todo { margin-top: 10px; padding: 10px 14px; border-radius: 12px; background: var(--ds-surface-2); color: var(--ds-text); }
+.ho-item .ho-todo b { display: block; color: var(--ds-text-2); font-size: 13.5px; }
+.ho-more { align-self: center; }
+.ho-directions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ho-directions button { display: grid; place-items: center; min-height: 52px; padding: 8px; border: 1.5px solid var(--ds-border-strong); border-radius: 12px; background: var(--ds-surface); color: inherit; font: inherit; cursor: pointer; }
+.ho-directions button:hover { border-color: var(--ds-accent); }
+.ho-directions button[aria-pressed="true"] { border-color: var(--ds-accent); background: var(--ds-accent-soft); }
+@media (max-width: 640px) {
+  .ho-filter-fields, .ho-filter-fields .plan-search { width: 100%; }
+  #root .ho-filter-fields .ops-input.is-small { flex: 1 1 130px; min-width: 0; }
+  .ho-directions { grid-template-columns: minmax(0, 1fr); }
+  .ho-now { padding: 14px; }
+}

@@ -3,6 +3,7 @@
 /* ------------------------------------------------ */
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../../api/api";
 
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
@@ -129,18 +130,16 @@ export function AddUserModal({ open, onClose, onCreated }: AddUserModalProps) {
 
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
-      <Card className="w-full max-w-lg border border-border/50 bg-background/90 backdrop-blur-xl shadow-2xl">
+  // Outside of the page area, so that the window also covers the top bar.
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label={copy.title} onKeyDown={(event) => { if (event.key === "Escape" && !loading) onClose(); }} className="fixed inset-0 z-[180] flex items-center justify-center overflow-y-auto bg-black/60 px-4 py-6">
+      <Card className="w-full max-w-lg border border-border bg-card shadow-2xl">
         <CardHeader className="space-y-2">
           <CardTitle className="text-2xl font-bold">
             {copy.title}
           </CardTitle>
           <p className="text-sm text-muted-foreground">
             {copy.subtitle}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {copy.note}
           </p>
         </CardHeader>
 
@@ -155,6 +154,7 @@ export function AddUserModal({ open, onClose, onCreated }: AddUserModalProps) {
                 </div>
                 <Input
                   value={form.firstName}
+                  autoFocus
                   onChange={(e) =>
                     setForm({ ...form, firstName: e.target.value })
                   }
@@ -181,16 +181,15 @@ export function AddUserModal({ open, onClose, onCreated }: AddUserModalProps) {
 
             <div className="space-y-2">
               <div className="flex items-center gap-1.5">
-                <Label>{copy.email} / Nutzerkennung</Label>
+                <Label>{isGerman ? "Kennung für die Anmeldung" : "Identity for signing in"}</Label>
                 <FieldHelp text={isGerman ? "Die Nutzerkennung wird automatisch aus Vor- und Nachname gebildet und für die Anmeldung über Jarvis SSO verwendet. Sie kann nicht von Hand geändert werden." : "The user ID is created automatically from first and last name and used to sign in via Jarvis SSO. It cannot be edited by hand."} />
               </div>
               <Input
                 value={generatedEmail}
                 readOnly
-                placeholder="wird automatisch erzeugt"
+                placeholder={isGerman ? "entsteht aus Vor- und Nachname" : "built from first and last name"}
                 className="bg-muted/40"
               />
-              <p className="text-xs text-muted-foreground">Wird automatisch aus Vor- und Nachname erzeugt und für Jarvis SSO verwendet.</p>
             </div>
 
             {error && (
@@ -223,6 +222,7 @@ export function AddUserModal({ open, onClose, onCreated }: AddUserModalProps) {
           </form>
         </CardContent>
       </Card>
-    </div>
+    </div>,
+    document.body,
   );
 }

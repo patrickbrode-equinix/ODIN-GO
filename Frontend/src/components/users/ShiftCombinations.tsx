@@ -14,9 +14,9 @@ interface Combination {
 interface CombinationResult { shiftDays: number; totalCombinations: number; combinations: Combination[] }
 
 const TYPE_LABEL: Record<string, { de: string; en: string; color: string }> = {
-  early: { de: "Früh", en: "Early", color: "#f5b942" },
-  late: { de: "Spät", en: "Late", color: "#e4695a" },
-  night: { de: "Nacht", en: "Night", color: "#7b6cf6" },
+  early: { de: "Früh", en: "Early", color: "#ec6a35" },
+  late: { de: "Spät", en: "Late", color: "#eda100" },
+  night: { de: "Nacht", en: "Night", color: "#4a8bea" },
 };
 const MONTHS_DE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const dateText = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;

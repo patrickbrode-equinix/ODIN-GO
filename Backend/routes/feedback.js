@@ -226,7 +226,7 @@ router.post(
     } catch (err) {
       console.error("[FEEDBACK] Fehler beim Speichern:", err);
       res.status(500).json({
-        error: "Feedback konnte nicht gespeichert werden. Bitte versuchen Sie es spaeter erneut.",
+        error: "Feedback konnte nicht gespeichert werden. Bitte versuchen Sie es später erneut.",
       });
     }
   }

@@ -58,8 +58,3 @@ export function normalizeFreeDaysAfter(value) {
   if (!Number.isFinite(parsed)) return null;
   return Math.max(0, Math.min(14, parsed));
 }
-
-/** Short-night block length, 1..7, default 3. */
-export function normalizeShortNightSeriesDays(value, fallback = 3) {
-  return clampInt(value, 1, 7, fallback);
-}

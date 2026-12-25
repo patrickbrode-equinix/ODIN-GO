@@ -5,9 +5,10 @@
 /* ------------------------------------------------ */
 
 import db from "../db.js";
+import { NEWEST_FIRST, pageOf } from "../lib/logQuery.js";
 
 /**
- * @param {string} domain   - 'kpi_definition' | 'kpi_value' | 'escalation' | 'idea' | 'handover' | 'weekly_action' | 'display' | 'display_profile'
+ * @param {string} domain  - 'kpi_definition' | 'kpi_value' | 'escalation' | 'idea' | 'handover' | 'weekly_action' | 'display' | 'display_profile'
  * @param {number|null} entityId
  * @param {string} action   - 'create' | 'update' | 'publish' | 'status_change' | 'delete' | 'revoke'
  * @param {string} actor    - display name / email of whoever made the change
@@ -63,14 +64,15 @@ export async function queryOperationsAuditLog({ domain, entityId, actor, start, 
   }
 
   const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-  params.push(Math.min(parseInt(limit, 10) || 200, 1000), parseInt(offset, 10) || 0);
+  const page = pageOf({ limit, offset }, { fallback: 200 });
+  params.push(page.limit, page.offset);
 
   const { rows } = await db.query(
     `SELECT id, domain, entity_id AS "entityId", action, actor,
             old_value AS "oldValue", new_value AS "newValue",
             publication_status AS "publicationStatus", created_at AS "createdAt"
        FROM ops_audit_log ${where}
-      ORDER BY created_at DESC
+      ${NEWEST_FIRST}
       LIMIT $${idx++} OFFSET $${idx}`,
     params
   );

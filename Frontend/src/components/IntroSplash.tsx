@@ -53,7 +53,7 @@ export default function IntroSplash() {
     <div className={`odin-intro ${leaving ? "is-leaving" : ""}`} role="presentation" onClick={() => setLeaving(true)}>
       <div className="odin-intro-glow" />
       <div className="odin-intro-stage">
-        <img src="/odin-assets/odin-go-hero.png" alt="ODIN GO" className="odin-intro-logo" />
+        <img src="/odin-assets/odin-go-hero.webp" alt="ODIN GO" className="odin-intro-logo" />
         <div className="odin-intro-grid" aria-hidden="true">
           {cells.map((c) => (
             <span key={c.key} className="odin-intro-cell" data-kind={c.kind} style={{ animationDelay: `${c.delay}ms` }} />

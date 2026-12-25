@@ -82,7 +82,7 @@ export class ErrorBoundary extends Component<Props, State> {
                         <X />
                     </Button>
                     <img
-                        src="/odin-assets/odin-unavailable.png"
+                        src="/odin-assets/odin-unavailable.webp"
                         alt={copy.title}
                         className="w-full max-w-2xl rounded-2xl border border-border object-cover shadow-2xl"
                     />

@@ -19,11 +19,13 @@ type DayContext = "weekday" | "saturday" | "sunday" | "holiday_national" | "holi
 interface Limit {
   min_count: number;
   max_count: number | null;
+  /** Wanted staffing between minimum and maximum; null = no target. */
+  target_count: number | null;
 }
 
 type LimitMap = Record<DayContext, Partial<Record<ShiftType, Limit>>>;
 
-const EMPTY_LIMIT: Limit = { min_count: 0, max_count: null };
+const EMPTY_LIMIT: Limit = { min_count: 0, max_count: null, target_count: null };
 const DAY_CONTEXTS: DayContext[] = ["weekday", "saturday", "sunday", "holiday_national", "holiday_international"];
 
 function emptyLimits(): LimitMap {
@@ -34,9 +36,9 @@ function emptyLimits(): LimitMap {
 const SHIFT_CODES: Record<DayContext, Record<"early" | "late", string>> = {
   weekday: { early: "E1 + E2", late: "L1 + L2" },
   saturday: { early: "E1SA + E2SA + E1WE + E2WE", late: "L1WE" },
-  sunday: { early: "E1WE + E2WE", late: "L1WE (nur L1)" },
-  holiday_national: { early: "alle Frühschichten des Tages", late: "alle Spätschichten des Tages" },
-  holiday_international: { early: "alle Frühschichten des Tages", late: "alle Spätschichten des Tages" },
+  sunday: { early: "E1WE + E2WE", late: "L1WE" },
+  holiday_national: { early: "", late: "" },
+  holiday_international: { early: "", late: "" },
 };
 
 export default function StaffingLimitsTab() {
@@ -66,12 +68,12 @@ export default function StaffingLimitsTab() {
       for (const rule of data?.rules || []) {
         const type = rule.shift_type as ShiftType;
         // Weekday early/late and the single night value come from staffing_rules.
-        if (type === "night") next.weekday.night = { min_count: Number(rule.min_count) || 0, max_count: rule.max_count ?? null };
-        else next.weekday[type] = { min_count: Number(rule.min_count) || 0, max_count: rule.max_count ?? null };
+        if (type === "night") next.weekday.night = { min_count: Number(rule.min_count) || 0, max_count: rule.max_count ?? null, target_count: rule.target_count ?? null };
+        else next.weekday[type] = { min_count: Number(rule.min_count) || 0, max_count: rule.max_count ?? null, target_count: rule.target_count ?? null };
       }
       for (const row of data?.day_limits || []) {
         const context = row.day_context as DayContext;
-        if (next[context]) next[context][row.shift_type as ShiftType] = { min_count: Number(row.min_count) || 0, max_count: row.max_count ?? null };
+        if (next[context]) next[context][row.shift_type as ShiftType] = { min_count: Number(row.min_count) || 0, max_count: row.max_count ?? null, target_count: row.target_count ?? null };
       }
       setLimits(next);
     } catch (error: any) {
@@ -98,6 +100,9 @@ export default function StaffingLimitsTab() {
       const limit = limits[context][type] || EMPTY_LIMIT;
       if (limit.max_count !== null && limit.max_count < limit.min_count) {
         found.push(isGerman ? `${label}: Das Maximum ist kleiner als das Minimum.` : `${label}: maximum is lower than minimum.`);
+      }
+      if (limit.target_count !== null && (limit.target_count < limit.min_count || (limit.max_count !== null && limit.target_count > limit.max_count))) {
+        found.push(isGerman ? `${label}: Das Ziel muss zwischen Minimum und Maximum liegen.` : `${label}: the target must be between minimum and maximum.`);
       }
     };
     for (const context of DAY_CONTEXTS) {
@@ -147,17 +152,17 @@ export default function StaffingLimitsTab() {
 
   const numberInput = (context: DayContext, type: ShiftType, field: keyof Limit) => {
     const limit = getLimit(context, type);
-    const value = field === "min_count" ? limit.min_count : limit.max_count;
+    const value = limit[field];
     return (
       <input
         type="number"
         min={0}
         disabled={!writable || saving}
         value={value ?? ""}
-        placeholder={field === "max_count" ? (isGerman ? "unbegrenzt" : "unlimited") : undefined}
+        placeholder={field === "max_count" ? "∞" : field === "target_count" ? "–" : undefined}
         onChange={(event) => {
           const raw = event.target.value;
-          if (field === "max_count") setLimit(context, type, field, raw === "" ? null : Math.max(Number.parseInt(raw, 10) || 0, 0));
+          if (field !== "min_count") setLimit(context, type, field, raw === "" ? null : Math.max(Number.parseInt(raw, 10) || 0, 0));
           else setLimit(context, type, field, Math.max(Number.parseInt(raw, 10) || 0, 0));
         }}
         className="w-20 rounded-lg border border-border bg-background px-2 py-1.5 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
@@ -167,9 +172,10 @@ export default function StaffingLimitsTab() {
 
   const cell = (context: DayContext, type: "early" | "late") => (
     <td className="px-3 py-3 align-top">
-      <div className="mb-2 text-[11px] text-muted-foreground">{SHIFT_CODES[context][type]}</div>
-      <div className="flex items-center gap-2">
+      <div className="mb-2 text-[11px] text-muted-foreground">{context.startsWith("holiday") ? (isGerman ? `alle ${type === "early" ? "Frühschichten" : "Spätschichten"} des Tages` : `all ${type} shifts of the day`) : SHIFT_CODES[context][type]}</div>
+      <div className="flex flex-wrap items-center gap-2">
         <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Min {numberInput(context, type, "min_count")}</label>
+        <label className="text-[10px] uppercase tracking-wider text-muted-foreground">{isGerman ? "Ziel" : "Target"} {numberInput(context, type, "target_count")}</label>
         <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Max {numberInput(context, type, "max_count")}</label>
       </div>
     </td>
@@ -189,11 +195,11 @@ export default function StaffingLimitsTab() {
         <div className="flex items-start gap-3">
           <Users className="mt-0.5 h-5 w-5 text-sky-400" />
           <div>
-            <h3 className="text-lg font-semibold text-foreground">{isGerman ? "Besetzung (Minimum / Maximum)" : "Staffing (minimum / maximum)"}</h3>
+            <h3 className="text-lg font-semibold text-foreground">{isGerman ? "Besetzung (Minimum / Ziel / Maximum)" : "Staffing (minimum / target / maximum)"}</h3>
             <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
               {isGerman
-                ? "Globale Werte je Tagesart. Jeder Wert ist die Summe aller Schichten dieser Art an dem Tag (z. B. Früh = E1 + E2). Ein leeres Maximum bedeutet unbegrenzt. Die Werte gelten nicht mehr je einzelne Schicht. Hinweis: Montag bis Freitag (ohne Feiertag) dient die Frühschicht als Auffangbecken – ihr Maximum wird dort nicht angewendet, damit Mitarbeitende nicht ohne Schicht bleiben, wenn Spät und Nacht voll sind."
-                : "Global values per day type. Each value is the sum of all shifts of that type on the day (e.g. early = E1 + E2). An empty maximum means unlimited. They no longer apply per individual shift."}
+                ? "Globale Werte je Tagesart. Jeder Wert ist die Summe aller Schichten dieser Art an dem Tag (z. B. Früh = E1 + E2). Ein leeres Maximum bedeutet unbegrenzt. Das Ziel ist die gewünschte Besetzung; leer bedeutet kein Ziel. Die Werte gelten nicht mehr je einzelne Schicht. Hinweis: Montag bis Freitag (ohne Feiertag) dient die Frühschicht als Auffangbecken – ihr Maximum wird dort nicht angewendet, damit Mitarbeitende nicht ohne Schicht bleiben, wenn Spät und Nacht voll sind."
+                : "Global values per day type. Each value is the sum of all shifts of that type on the day (e.g. early = E1 + E2). An empty maximum means unlimited. The target is the wanted staffing; empty means no target. They no longer apply per individual shift."}
             </p>
           </div>
         </div>
@@ -238,9 +244,9 @@ export default function StaffingLimitsTab() {
 
       <div className="mt-4 rounded-xl border border-border p-4">
         <div className="mb-1 text-sm font-semibold text-foreground">{isGerman ? "Nachtschicht (alle Tage)" : "Night shift (all days)"}</div>
-        <div className="mb-2 text-[11px] text-muted-foreground">{isGerman ? "N und NK teilen sich diese Grenzen." : "N and NK share these limits."}</div>
         <div className="flex items-center gap-3">
           <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Min {numberInput("weekday", "night", "min_count")}</label>
+          <label className="text-[10px] uppercase tracking-wider text-muted-foreground">{isGerman ? "Ziel" : "Target"} {numberInput("weekday", "night", "target_count")}</label>
           <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Max {numberInput("weekday", "night", "max_count")}</label>
         </div>
       </div>

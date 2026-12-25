@@ -45,7 +45,7 @@ function buildEmployees() {
     const harsh = args.mix === 'harsh';
     let preferred = [];
     let unwanted = [];
-    let nightModel = rng.chance(harsh ? 0.5 : 0.2) && !args.seven ? 'SHORT' : 'SEVEN_DAY';
+    rng.chance(harsh ? 0.5 : 0.2); // keeps the random sequence of the earlier reports
     let maxNights = null;
     // typical: most people are flexible; harsh: many hard wishes (stress test)
     const limits = harsh ? [0.12, 0.40, 0.55] : [0.03, 0.16, 0.26];
@@ -67,7 +67,6 @@ function buildEmployees() {
       blocked,
       maxNights,
       maxWeekends: rng.pick([null, null, 1, 2]),
-      nightModel,
       holidays: rng.chance(0.15) ? ['Neujahr'] : [],
       colleagues: [],
     };
@@ -116,7 +115,7 @@ if (args.lnonly) {
   const dbsNames = new Set(dbsPool.map((entry) => entry.employee.name));
   const candidates = employees.filter((employee) => !dbsNames.has(employee.name));
   for (const employee of candidates.slice(0, Number(args.lnonly))) {
-    Object.assign(employee, { preferred: ['L1', 'L2', 'N'], unwanted: ['E1', 'E2'], blocked: [], maxNights: null, nightModel: 'SEVEN_DAY' });
+    Object.assign(employee, { preferred: ['L1', 'L2', 'N'], unwanted: ['E1', 'E2'], blocked: [], maxNights: null });
   }
 }// --coloeasy: pool members that accept every shift type (realistic admin choice: people who can do Colo nights)
 const coloCandidates = args.coloeasy ? employees.filter((employee) => !employee.unwanted.includes('N') && !employee.preferred.length && employee.maxNights !== 0) : employees;
@@ -141,7 +140,6 @@ db.preferences = employees.map((employee) => ({
   blocked_days: employee.blocked,
   max_nights_per_month: employee.maxNights,
   max_weekends_per_month: employee.maxWeekends,
-  night_model: employee.nightModel,
   monthly_preferences: {},
   preferred_colleagues: employee.colleagues,
   updated_at: new Date(),
@@ -200,7 +198,7 @@ function addAbsences(year, month) {
 
 const typeByCode = new Map(db.definitions.map((definition) => [definition.code, definition.shift_type]));
 const seriesByCode = new Map(db.definitions.map((definition) => [definition.code, definition.series_days]));
-const baseCode = (code) => ({ E1SA: 'E1', E1WE: 'E1', E2SA: 'E2', E2WE: 'E2', L1WE: 'L1', NK: 'N', NS: 'N' }[code] || code);
+const baseCode = (code) => ({ E1SA: 'E1', E1WE: 'E1', E2SA: 'E2', E2WE: 'E2', L1WE: 'L1', NS: 'N' }[code] || code);
 const dbsByName = new Map(dbsPool.map((entry) => [entry.employee.name, entry]));
 
 function classify(employee) {

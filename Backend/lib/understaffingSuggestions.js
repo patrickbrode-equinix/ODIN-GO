@@ -6,7 +6,6 @@
 /* ================================================ */
 
 import {
-  NIGHT_MODELS,
   buildStaffingMaximumsByShiftType,
   buildStaffingRulesByShiftType,
   isDayBlockedByEmployeePreference,
@@ -14,13 +13,13 @@ import {
   isShiftDefinitionApplicable,
   isShiftDefinitionDraftPlannable,
   normalizePlanningShiftTypeKey,
-  resolveEmployeeNightModel,
 } from './shiftplanGeneration.js';
 import {
   classifyPreferenceViolation,
   parsePreferenceStrengths,
   resolveSingleWish,
 } from './preferenceStrength.js';
+import { currentShiftCode } from './legacyShiftCodes.js';
 import { buildDayLimitMap, buildStaffingForContext, resolveStaffingDayContext } from './staffingLimits.js';
 
 export const WISH_VIOLATION_REASON = 'entgegen Wunsch (gewichtet)';
@@ -31,7 +30,7 @@ const RUN_SCAN_LIMIT = 62;
 
 const EARLY_CODES = new Set(['E1', 'E2', 'E1SA', 'E1WE', 'E2SA', 'E2WE']);
 const LATE_CODES = new Set(['L1', 'L2', 'L1WE']);
-const NIGHT_CODES = new Set(['N', 'NK']);
+const NIGHT_CODES = new Set(['N']);
 const FREE_CODES = new Set(['', 'FS', 'FREI']);
 const ABSENCE_CODES = new Set(['ABW', 'K', 'U', 'S', 'SEMINAR', 'URLAUB', 'KRANK', 'VACATION', 'SICK', 'TRAINING']);
 const TYPE_LABELS = { early: 'E', late: 'L', night: 'N' };
@@ -42,7 +41,7 @@ const DEFAULT_REPRESENTATIVE_CODE = { early: 'E1', late: 'L1', night: 'N' };
 /* ------------------------------------------------ */
 
 function normalizeCode(code) {
-  return String(code ?? '').trim().toUpperCase();
+  return currentShiftCode(code);
 }
 
 function intOr(value, fallback) {
@@ -173,9 +172,8 @@ function getApplicableDefinitions(definitions, shiftType, dayOfWeek) {
 /**
  * Maximum staffing of one shift type on a weekday:
  * sum of max_staff over the applicable active definitions, capped by
- * staffing_rules.max_count when set (> 0). For nights N and NK are the same
- * operational coverage: the max_staff of 'N' is used (else the largest night
- * definition) instead of the sum.
+ * staffing_rules.max_count when set (> 0). For nights the
+ * max_staff of 'N' is used (else the largest night definition) instead of the sum.
  */
 /**
  * Global mode: when dayLimitMap is given, the global limits of the day context
@@ -208,9 +206,7 @@ export function getTypeMaximum({ definitions = [], staffingRules = [], shiftType
     if (baseNight) {
       total = maxStaffOf(baseNight);
     } else {
-      const nonShort = applicable.filter((definition) => normalizeCode(definition.code) !== 'NK');
-      const pool = nonShort.length > 0 ? nonShort : applicable;
-      total = pool.reduce((largest, definition) => Math.max(largest, maxStaffOf(definition)), 0);
+      total = applicable.reduce((largest, definition) => Math.max(largest, maxStaffOf(definition)), 0);
     }
   } else {
     total = applicable.reduce((sum, definition) => sum + maxStaffOf(definition), 0);
@@ -225,7 +221,7 @@ export function getTypeMaximum({ definitions = [], staffingRules = [], shiftType
 /**
  * Minimum staffing of one shift type on a weekday. Same rule as the generator's
  * understaffed audit: max(staffing_rules.min_count, sum of min_staff of the
- * applicable active definitions). NK is not added on top of N.
+ * applicable active definitions).
  */
 export function getTypeMinimum({ definitions = [], staffingRules = [], shiftType, dayOfWeek, dayLimitMap = null, holidayName = null } = {}) {
   const type = normalizePlanningShiftTypeKey(shiftType);
@@ -234,8 +230,7 @@ export function getTypeMinimum({ definitions = [], staffingRules = [], shiftType
       ? getGlobalTypeLimits({ staffingRules, dayLimitMap, shiftType: type, dayOfWeek, holidayName }).min
       : 0;
   }
-  const applicable = getApplicableDefinitions(definitions, type, dayOfWeek)
-    .filter((definition) => !(type === 'night' && normalizeCode(definition.code) === 'NK'));
+  const applicable = getApplicableDefinitions(definitions, type, dayOfWeek);
   const definitionMinimum = applicable.reduce((sum, definition) => sum + nonNegativeInt(definition?.min_staff), 0);
   const rows = Array.isArray(staffingRules) ? staffingRules : [];
   const configured = buildStaffingRulesByShiftType(rows)[type];
@@ -294,7 +289,6 @@ function normalizeRotationRules(rules) {
     maxWeekendsPerMonth: Number.isInteger(intOr(source.max_weekends_per_month, NaN))
       ? intOr(source.max_weekends_per_month, NaN)
       : 2,
-    nightPlanningMode: source.night_planning_mode,
   };
 }
 
@@ -369,8 +363,6 @@ export function computeUnderstaffingSuggestions(input = {}) {
   const holidayMap = input.holidayMap && typeof input.holidayMap === 'object' ? input.holidayMap : {};
   const exclusions = normalizeExclusions(input.exclusions);
   const prefStrength = parsePreferenceStrengths(input.prefStrength);
-  const shortNightSeriesDaysRaw = Number.parseInt(String(input.shortNightSeriesDays ?? 3), 10);
-  const shortNightSeriesDays = Number.isInteger(shortNightSeriesDaysRaw) && shortNightSeriesDaysRaw > 0 ? shortNightSeriesDaysRaw : 3;
 
   const schedule = normalizeSchedule(input.schedule);
   const prevSchedule = normalizeSchedule(input.prevMonthSchedule);
@@ -527,15 +519,6 @@ export function computeUnderstaffingSuggestions(input = {}) {
     const nextType = typeAt(employee, nextIso);
 
     if (type === 'night') {
-      const nightModel = resolveEmployeeNightModel({
-        planningMode: rules.nightPlanningMode,
-        employeeNightModel: prefs.night_model,
-      });
-      if (nightModel === NIGHT_MODELS.SHORT) {
-        const before = runLength(employee, iso, -1, (name, dateIso) => typeAt(name, dateIso) === 'night');
-        const after = runLength(employee, iso, 1, (name, dateIso) => typeAt(name, dateIso) === 'night');
-        if (before + 1 + after > shortNightSeriesDays) return null;
-      }
       const nightLimits = [intOr(prefs.max_nights_per_month, NaN), rules.maxNightsPerMonth > 0 ? rules.maxNightsPerMonth : NaN]
         .filter(Number.isInteger);
       if (nightLimits.some((limit) => stats.nights + 1 > limit)) return null;

@@ -16,7 +16,7 @@ function buildTeam(count, holidayWishes) {
   db.preferences = names.map((name, index) => ({
     user_id: 900 + index, first_name: name.split(' ')[0], last_name: name.split(' ').slice(1).join(' '), provisioned_employee_name: name,
     preferred_shifts: [], unwanted_shifts: [], blocked_days: [], preferred_holidays: index === 5 ? holidayWishes : [], preferred_days: [],
-    max_nights_per_month: null, max_weekends_per_month: null, night_model: 'SEVEN_DAY', monthly_preferences: {}, preferred_colleagues: [],
+    max_nights_per_month: null, max_weekends_per_month: null, monthly_preferences: {}, preferred_colleagues: [],
   }));
   db.settings.set('shiftplan.dbs_enabled', 'false');
   db.settings.set('shiftplan.pref_strength.holidays', '50');

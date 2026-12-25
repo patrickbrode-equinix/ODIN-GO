@@ -23,7 +23,7 @@ function buildTeam(count, customize = () => ({})) {
     user_id: employee.userId, first_name: 'Test', last_name: employee.name, provisioned_employee_name: employee.name,
     preferred_shifts: employee.preferred, unwanted_shifts: employee.unwanted, blocked_days: employee.blocked,
     preferred_holidays: [], preferred_days: [], max_nights_per_month: null, max_weekends_per_month: null,
-    night_model: 'SEVEN_DAY', monthly_preferences: {}, preferred_colleagues: employee.colleagues,
+    monthly_preferences: {}, preferred_colleagues: employee.colleagues,
   }));
   db.settings.set('shiftplan.dbs_enabled', 'false');
   return { db, employees };

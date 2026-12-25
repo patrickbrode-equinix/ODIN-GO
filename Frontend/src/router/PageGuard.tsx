@@ -46,13 +46,13 @@ function AdminUnlockGate() {
         <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300">
           <LockKeyhole className="h-5 w-5" />
         </div>
-        <h1 className="text-xl font-bold text-slate-100">Geschuetzter Adminbereich</h1>
+        <h1 className="text-xl font-bold text-slate-100">Geschützter Adminbereich</h1>
         <p className="mt-2 text-sm leading-6 text-slate-400">
-          Admin Settings, Generator und User Management werden mit dem Admin-Passwort freigeschaltet.
+          Hier werden Mitarbeitende, Dienstpläne und Einstellungen verwaltet. Bitte gib dafür das Admin-Passwort ein.
         </p>
         <label className="mt-6 block text-xs font-semibold uppercase tracking-wider text-slate-400" htmlFor="shiftplanner-admin-password">
           Admin-Passwort
-          <FieldHelp text={"Das Admin-Passwort schaltet den Adminbereich frei. Es ist nur für Administratoren bestimmt."} />
+          <FieldHelp text={"Das Admin-Passwort schaltet den Adminbereich frei. Du bekommst es von der Person, die ODIN GO verwaltet."} />
         </label>
         <input
           id="shiftplanner-admin-password"
@@ -70,7 +70,7 @@ function AdminUnlockGate() {
           disabled={submitting || !password}
           className="mt-5 h-11 w-full rounded-lg bg-blue-600 px-4 text-sm font-bold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {submitting ? "Freigabe wird geprüft..." : "Adminbereich öffnen"}
+          {submitting ? "Freigabe wird geprüft …" : "Adminbereich öffnen"}
         </button>
         <FieldHelp text={"Prüft das eingegebene Passwort und öffnet den Adminbereich, wenn es stimmt."} />
       </form>

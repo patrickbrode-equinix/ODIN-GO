@@ -1,14 +1,12 @@
 import type { CSSProperties } from "react";
 
-export type ShiftColorKind = "early" | "late" | "night" | "absent" | "neutral";
+export type ShiftColorKind = "early" | "late" | "night" | "special" | "absent" | "neutral";
 
-const SHIFT_STYLES: Record<ShiftColorKind, CSSProperties> = {
-  early: { backgroundColor: "#c2410c", borderColor: "#fb923c", color: "#fff7ed" },
-  late: { backgroundColor: "#a16207", borderColor: "#facc15", color: "#fefce8" },
-  night: { backgroundColor: "#1d4ed8", borderColor: "#60a5fa", color: "#eff6ff" },
-  absent: { backgroundColor: "#374151", borderColor: "#6b7280", color: "#f3f4f6" },
-  neutral: { backgroundColor: "#111827", borderColor: "#475569", color: "#cbd5e1" },
-};
+/**
+ * One colour per kind of shift, everywhere in the app (tokens --sh-* in styles/ops.css, light and dark).
+ * The four colours were checked for colour blindness; the shift code is always written next to the colour.
+ */
+const styleOf = (kind: ShiftColorKind): CSSProperties => ({ backgroundColor: `var(--sh-${kind})`, borderColor: `var(--sh-${kind})`, color: `var(--sh-${kind}-ink)` });
 
 export function getShiftColorKind(code: string): ShiftColorKind {
   const value = String(code || "").trim().toUpperCase();
@@ -16,11 +14,12 @@ export function getShiftColorKind(code: string): ShiftColorKind {
   if (/^(E|HE)/.test(value)) return "early";
   if (/^(L|HL)/.test(value)) return "late";
   if (/^N/.test(value)) return "night";
+  if (/^DBS/.test(value)) return "special";
   return "neutral";
 }
 
 export function getShiftColorStyle(code: string): CSSProperties {
-  return SHIFT_STYLES[getShiftColorKind(code)];
+  return styleOf(getShiftColorKind(code));
 }
 
 export const SHIFT_COLOR_LEGEND = [
@@ -31,5 +30,5 @@ export const SHIFT_COLOR_LEGEND = [
 ];
 
 export function getShiftKindStyle(kind: ShiftColorKind): CSSProperties {
-  return SHIFT_STYLES[kind];
+  return styleOf(kind);
 }
